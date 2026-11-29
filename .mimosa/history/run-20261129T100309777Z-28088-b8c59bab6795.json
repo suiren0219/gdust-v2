@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "mimosa-finding-history/v1",
+  "runId": "20261129T100309777Z-28088-b8c59bab6795",
+  "runStatus": "inconclusive",
+  "errors": [
+    "baseline:.: baseline_partial: baseline capture had enumeration or snapshot errors",
+    "scan:app/src/test/java/com/menglimi/gdust/v2/ui/screens/SettingsNavigationTest.kt: scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/menglimi/gdust/v2/ui/AppSurfaces.kt: scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/menglimi/gdust/v2/ui/Themes.kt: scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/menglimi/gdust/v2/ui/Wallpaper.kt: scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/menglimi/gdust/v2/ui/screens/CampusServicesScreen.kt: scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/menglimi/gdust/v2/ui/screens/Components.kt: scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/menglimi/gdust/v2/ui/screens/SettingsNavigation.kt: scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/menglimi/gdust/v2/ui/screens/SettingsScreen.kt: scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/menglimi/gdust/v2/ui/screens/TodayScreen.kt: scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/menglimi/gdust/v2/ui/schedule/SchedulePanels.kt: scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+    "scan:app/src/main/java/com/menglimi/gdust/v2/ui/nexio/NexioBottomBar.kt: scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT"
+  ],
+  "target": ".",
+  "revision": "4c762bfa784b9c77b521bab9ff1c06eb19891f7e",
+  "diffHash": "87835d9aece7b5c8098645ba1c0e883ffc2dc4b630dc165ddff03ad8992d8066",
+  "rulesVersion": "unavailable",
+  "recordedAt": "2026-11-29T10:03:09.777Z",
+  "timing": {
+    "startedAt": "2026-11-29T10:03:07.032Z",
+    "completedAt": "2026-11-29T10:03:09.777Z",
+    "durationMs": 2745
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "modelCalls": 0,
+    "measurement": "known-zero"
+  },
+  "findings": {
+    "total": 0,
+    "bySeverity": {},
+    "byStatus": {}
+  },
+  "coverage": {
+    "status": "partial",
+    "reasonCounts": {
+      "baseline_partial": 1,
+      "scanner_failed": 11,
+      "project_check_failed": 12
+    }
+  },
+  "evidenceBoundary": "static_only",
+  "immutableReport": ".mimosa/reports/task-review-sess_3bd12889-59fd-454b-b8c5-48a2cc9407ac-20261129T100309777Z-28088-b8c59bab6795.json"
+}

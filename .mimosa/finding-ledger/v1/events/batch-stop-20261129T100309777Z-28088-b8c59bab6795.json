@@ -1,0 +1,192 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20261129T100309777Z-28088-b8c59bab6795",
+  "runId": "20261129T100309777Z-28088-b8c59bab6795",
+  "runStatus": "inconclusive",
+  "coverage": {
+    "status": "partial",
+    "reasons": [
+      {
+        "code": "baseline_partial",
+        "stage": "baseline",
+        "target": ".",
+        "detail": "baseline capture had enumeration or snapshot errors",
+        "affectsCompletion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/test/java/com/menglimi/gdust/v2/ui/screens/SettingsNavigationTest.kt",
+        "detail": "spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/AppSurfaces.kt",
+        "detail": "spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/Themes.kt",
+        "detail": "spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/Wallpaper.kt",
+        "detail": "spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/screens/CampusServicesScreen.kt",
+        "detail": "spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/screens/Components.kt",
+        "detail": "spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/screens/SettingsNavigation.kt",
+        "detail": "spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/screens/SettingsScreen.kt",
+        "detail": "spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/screens/TodayScreen.kt",
+        "detail": "spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/schedule/SchedulePanels.kt",
+        "detail": "spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "scanner_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/nexio/NexioBottomBar.kt",
+        "detail": "spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "baseline",
+        "target": ".",
+        "detail": "baseline_partial: baseline capture had enumeration or snapshot errors",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/test/java/com/menglimi/gdust/v2/ui/screens/SettingsNavigationTest.kt",
+        "detail": "scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/AppSurfaces.kt",
+        "detail": "scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/Themes.kt",
+        "detail": "scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/Wallpaper.kt",
+        "detail": "scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/screens/CampusServicesScreen.kt",
+        "detail": "scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/screens/Components.kt",
+        "detail": "scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/screens/SettingsNavigation.kt",
+        "detail": "scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/screens/SettingsScreen.kt",
+        "detail": "scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/screens/TodayScreen.kt",
+        "detail": "scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/schedule/SchedulePanels.kt",
+        "detail": "scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      },
+      {
+        "code": "project_check_failed",
+        "stage": "scan",
+        "target": "app/src/main/java/com/menglimi/gdust/v2/ui/nexio/NexioBottomBar.kt",
+        "detail": "scanner_failed: spawnSync D:\\nodejs\\node-v22.14.0-win-x64\\node.exe ETIMEDOUT",
+        "affectsCompletion": true
+      }
+    ]
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": "4c762bfa784b9c77b521bab9ff1c06eb19891f7e",
+  "diffHash": "87835d9aece7b5c8098645ba1c0e883ffc2dc4b630dc165ddff03ad8992d8066",
+  "rulesVersion": "unavailable",
+  "sessionHash": "929cb14608d105e9f89c332c13b2d00ea41d88c2f6882c665f3854be3eba9efa",
+  "reportRef": ".mimosa/reports/task-review-sess_3bd12889-59fd-454b-b8c5-48a2cc9407ac-20261129T100309777Z-28088-b8c59bab6795.json",
+  "events": [],
+  "observedFindingIds": [],
+  "verifiedFiles": [],
+  "recordedAt": "2026-11-29T10:03:10.352Z"
+}
