@@ -25,7 +25,8 @@ import com.haooz.nexioui.icon.extended.Settings
 import com.haooz.nexioui.icon.extended.Tasks
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.menglimi.gdust.v2.ui.AiSparkleIcon
-import com.menglimi.gdust.v2.ui.currentPageBackdrop
+import com.menglimi.gdust.v2.ui.LocalDs
+import com.menglimi.gdust.v2.ui.rememberSurfaceBackdrop
 
 /**
  * 纯 NexioUI SoftGlass 悬浮底栏：
@@ -39,7 +40,7 @@ fun NexioBottomBar(
     onSettings: () -> Unit,
     settingsSelected: Boolean = false,
     modifier: Modifier = Modifier,
-    backdrop: GlassBackdrop = currentPageBackdrop(),
+    backdrop: GlassBackdrop = rememberSurfaceBackdrop(LocalDs.current.bg),
     onAi: (() -> Unit)? = null,
 ) {
     val items = remember {

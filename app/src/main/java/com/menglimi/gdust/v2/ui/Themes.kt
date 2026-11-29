@@ -35,17 +35,22 @@ fun rememberAppBackdrop(baseColor: Color = NexioTheme.colorScheme.surface): Laye
     )
 }
 
-/** 获取当前可用的 SoftGlass 采样层；若在独立 Activity/预览中尚未提供宿主层，则返回纯色 Canvas 兜底。 */
+/** 创建非递归的纯色 SoftGlass 采样层，供页面内联玻璃组件安全采样。 */
 @Composable
-fun currentPageBackdrop(): GlassBackdrop {
-    val hosted = LocalPageBackdrop.current ?: LocalOverlayDialogBackdrop.current
-    if (hosted != null) return hosted
-    val fallback = NexioTheme.colorScheme.surface
+fun rememberSurfaceBackdrop(color: Color = NexioTheme.colorScheme.surfaceContainerHigh): GlassBackdrop {
     return rememberCanvasBackdrop(
-        onDraw = remember(fallback) {
-            { drawRect(fallback) }
+        onDraw = remember(color) {
+            { drawRect(color) }
         },
     )
+}
+
+/** 获取安全的页面采样层；不回退到祖先覆盖层，避免 RenderNode 递归。 */
+@Composable
+fun currentPageBackdrop(fallbackColor: Color = NexioTheme.colorScheme.surface): GlassBackdrop {
+    val hosted = LocalPageBackdrop.current
+    if (hosted != null) return hosted
+    return rememberSurfaceBackdrop(fallbackColor)
 }
 
 /** 纯 NexioUI 主题宿主：不再依赖 MiuixTheme 或旧 kyant backdrop，直接驱动 SoftGlass 材质档。 */

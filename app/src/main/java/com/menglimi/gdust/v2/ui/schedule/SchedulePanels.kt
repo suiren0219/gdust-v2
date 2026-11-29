@@ -68,7 +68,7 @@ import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
-import com.menglimi.gdust.v2.ui.currentPageBackdrop
+import com.menglimi.gdust.v2.ui.rememberSurfaceBackdrop
 import com.menglimi.gdust.v2.ui.screens.SegmentedChoice
 import com.menglimi.gdust.v2.ui.screens.SettingDivider
 import com.menglimi.gdust.v2.ui.screens.nexioPagePadding
@@ -80,7 +80,7 @@ internal fun ScheduleHeader(
     currentWeek: Int,
     totalWeeks: Int,
     weekStart: LocalDate?,
-    backdrop: GlassBackdrop = currentPageBackdrop(),
+    backdrop: GlassBackdrop = rememberSurfaceBackdrop(LocalDs.current.breakBar),
     onChooseWeek: () -> Unit,
     onCurrentWeek: () -> Unit,
     onSwitchTerm: () -> Unit,
