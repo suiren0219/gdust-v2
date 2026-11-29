@@ -56,6 +56,8 @@ import com.haooz.nexioui.text.NexioText as Text
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
+import com.menglimi.gdust.v2.ui.hasActiveWallpaper
+import com.menglimi.gdust.v2.ui.wallpaperTextSurface
 
 /** 首页与服务目录共用入口定义，所有操作由 AppRoot 路由。 */
 enum class CampusService(val title: String, val description: String, val group: String) {
@@ -113,8 +115,8 @@ fun CampusServicesScreen(
             Text(
                 "学习、生活与提醒，都在这里",
                 fontSize = 14.sp,
-                color = ds.sub,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                color = if (hasActiveWallpaper()) ds.text else ds.sub,
+                modifier = Modifier.wallpaperTextSurface().padding(horizontal = 4.dp),
             )
         }
         item {

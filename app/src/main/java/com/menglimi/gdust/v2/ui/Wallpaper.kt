@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -217,6 +218,19 @@ fun AppWallpaperBackground(
         }
     }
 }
+
+/** 当前存在已加载的壁纸图片时启用底衬；无可用图片时沿用主题。 */
+@Composable
+fun hasActiveWallpaper(): Boolean = LocalWallpaperState.current?.bitmap != null
+
+@Composable
+fun wallpaperSurfaceColor(base: Color = LocalDs.current.card): Color =
+    if (hasActiveWallpaper()) base.copy(alpha = if (LocalDs.current.isDark) 0.78f else 0.84f) else base
+
+/** 裸露在壁纸上的说明文字使用主题底衬，避免依赖图片本身的明暗。 */
+@Composable
+fun Modifier.wallpaperTextSurface(): Modifier =
+    if (hasActiveWallpaper()) background(wallpaperSurfaceColor(), RoundedCornerShape(10.dp)) else this
 
 /** All business pages share the app theme surface; the wallpaper is drawn by the root background layer. */
 @Composable

@@ -19,10 +19,7 @@ import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCanvasBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 
-/**
- * 显式下发给同级悬浮覆盖层的 SoftGlass 采样层。
- * 注意：绝不要把祖先容器的 [LayerBackdrop] 通过本 Local 下发给其子树内联组件，否则会形成 RenderNode 绘制环路导致 RenderThread 栈溢出闪退。
- */
+/** 当前页面/宿主共享的 SoftGlass 采样层；悬浮底栏、玻璃按钮、分段控件和弹窗统一从这里采样。 */
 val LocalPageBackdrop = staticCompositionLocalOf<GlassBackdrop?> { null }
 
 /** 创建以给定底色打底的 SoftGlass 采样层，避免边缘或透明区域采样出黑边。 */
@@ -38,7 +35,7 @@ fun rememberAppBackdrop(baseColor: Color = NexioTheme.colorScheme.surface): Laye
     )
 }
 
-/** 创建非递归的纯色 SoftGlass 采样层，供页面内联玻璃组件（如分段选择器、内联按钮）安全采样。 */
+/** 创建非递归的纯色 SoftGlass 采样层，供页面内联玻璃组件安全采样。 */
 @Composable
 fun rememberSurfaceBackdrop(color: Color = NexioTheme.colorScheme.surfaceContainerHigh): GlassBackdrop {
     return rememberCanvasBackdrop(
@@ -48,7 +45,7 @@ fun rememberSurfaceBackdrop(color: Color = NexioTheme.colorScheme.surfaceContain
     )
 }
 
-/** 获取当前可用的安全 SoftGlass 采样层；绝不回退到根级 [LocalOverlayDialogBackdrop]，避免子树采样祖先层导致 RenderThread 递归闪退。 */
+/** 获取安全的页面采样层；不回退到祖先覆盖层，避免 RenderNode 递归。 */
 @Composable
 fun currentPageBackdrop(fallbackColor: Color = NexioTheme.colorScheme.surface): GlassBackdrop {
     val hosted = LocalPageBackdrop.current

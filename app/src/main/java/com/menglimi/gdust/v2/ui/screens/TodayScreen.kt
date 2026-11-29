@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,6 +57,8 @@ import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import com.menglimi.gdust.v2.ui.schedule.ScheduleTimes
+import com.menglimi.gdust.v2.ui.hasActiveWallpaper
+import com.menglimi.gdust.v2.ui.wallpaperTextSurface
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -190,8 +193,8 @@ fun TodayScreen(
                     text = dateSubtitle,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
-                    color = ds.sub,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    color = if (hasActiveWallpaper()) ds.text else ds.sub,
+                    modifier = Modifier.wallpaperTextSurface().padding(horizontal = 4.dp),
                 )
             }
             if (serviceSummary.isNotBlank() && onServices != null) {
@@ -223,11 +226,14 @@ fun TodayScreen(
                 SectionHeader("校园概览")
             }
             item(key = "today-shortcuts") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
+                Row(
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
+                ) {
                     CampusMetricCard(
                         label = "待完成事项",
                         value = pendingTodos.size.toString(),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         description = when {
                             overdueTodos > 0 -> "$overdueTodos 项已到期"
                             nextDue != null -> "最近到期 ${dashboardTime(nextDue.dueAt)}"
@@ -239,7 +245,7 @@ fun TodayScreen(
                     CampusMetricCard(
                         label = "宿舍电量",
                         value = if (hasPower) "已绑定" else "未绑定",
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         description = if (hasPower) store.powerRoomName.ifBlank { "查看电量与走势" } else "绑定宿舍后查看电量",
                         warning = false,
                         onClick = { shortcutTarget = CampusService.POWER },

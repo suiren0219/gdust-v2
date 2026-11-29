@@ -462,8 +462,7 @@ fun SettingsScreen(
         group.copy(entries = group.entries.filter { it.matches(search, group.title) })
             .takeIf { it.entries.isNotEmpty() }
     }
-    val showServiceStatus = subPage == "账号与服务" || (!isDirectory &&
-        "服务连接 登录状态 门户 教务 学习通 验证".contains(search, ignoreCase = true))
+    val showServiceStatus = SettingsNavigation.showServiceStatus(subPage, search)
     val showLogout = !preview && subPage == null && loggedIn &&
         (search.isBlank() || "退出登录 清除本机数据 账户".contains(search, ignoreCase = true))
     val scrollState = key(subPage) { rememberScrollState() }
@@ -493,7 +492,7 @@ fun SettingsScreen(
                     .padding(top = scaffoldPadding.calculateTopPadding(), bottom = scaffoldPadding.calculateBottomPadding()),
             ) {
                 SettingsSearchField(query = query, onQueryChange = { query = it })
-                if (showServiceStatus || isDirectory) {
+                if (showServiceStatus) {
                     ServiceStatusCard(
                         repo,
                         onReconnect = { service -> onReconnectService?.invoke(service) },

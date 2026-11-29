@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -81,13 +82,8 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ds = LocalDs.current
-    val wallpaper = LocalWallpaperState.current
-    val translucent = wallpaper?.bitmap != null && color == ds.card
-    val resolvedColor = if (translucent) {
-        color.copy(alpha = if (ds.isDark) 0.78f else 0.84f)
-    } else {
-        color.compositeOver(ds.card)
-    }
+    val base = if (color == ds.card) ds.card else color.compositeOver(ds.card)
+    val resolvedColor = wallpaperSurfaceColor(base)
     CompositionLocalProvider(LocalContentColor provides ds.text) {
         if (onClick != null) {
             Card(
@@ -129,15 +125,17 @@ fun NexioTopBarGlassIconButton(
     enabled: Boolean = true,
     iconTint: Color = Color.Unspecified,
 ) {
+    val hasWallpaper = hasActiveWallpaper()
     IconButton(
         onClick = onClick,
         backdrop = backdrop,
+        modifier = if (hasWallpaper) Modifier.background(wallpaperSurfaceColor(), CircleShape) else Modifier,
         icon = icon,
         contentDescription = contentDescription,
         backdropAlpha = backdropAlpha,
         shadowAlpha = shadowAlpha,
         enabled = enabled,
-        iconTint = iconTint,
+        iconTint = if (hasWallpaper && iconTint == Color.Unspecified) LocalDs.current.text else iconTint,
     )
 }
 
@@ -182,8 +180,7 @@ fun NexioPageScaffold(
                     .fillMaxSize()
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
             ) {
-                // 采样层：包裹背景壁纸 + 可滚动正文，供顶栏渐进模糊与顶部玻璃按钮无递归采样；
-                // content 位于采样层内部，只向其下发非递归纯色 CanvasBackdrop，杜绝绘制环路。
+                // 采样层：包裹背景壁纸 + 可滚动正文；页面内联组件使用纯色 CanvasBackdrop，避免递归采样。
                 val contentSafeBackdrop = rememberSurfaceBackdrop(ds.bg)
                 Box(
                     modifier = Modifier
@@ -199,7 +196,8 @@ fun NexioPageScaffold(
                     backdrop = pageBackdrop,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .then(if (hasActiveWallpaper()) Modifier.background(wallpaperSurfaceColor(ds.bg)) else Modifier),
                     tintColor = ds.bg,
                     blurAlpha = topBarMaterial.alpha(),
                 ) {

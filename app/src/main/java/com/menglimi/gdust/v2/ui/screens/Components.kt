@@ -71,6 +71,8 @@ import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.rememberSurfaceBackdrop
+import com.menglimi.gdust.v2.ui.hasActiveWallpaper
+import com.menglimi.gdust.v2.ui.wallpaperTextSurface
 
 @Composable
 fun nexioPagePadding(): Dp = if (LocalConfiguration.current.screenWidthDp >= 600) 20.dp else AppUiTokens.PagePadding
@@ -114,9 +116,9 @@ fun PageTitle(title: String, subtitle: String? = null, onBack: (() -> Unit)? = n
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     SmallTitle(
         text = text,
-        textColor = LocalDs.current.sub,
+        textColor = if (hasActiveWallpaper()) LocalDs.current.text else LocalDs.current.sub,
         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        modifier = modifier.padding(top = 6.dp).semantics { heading() },
+        modifier = modifier.padding(top = 6.dp).wallpaperTextSurface().semantics { heading() },
     )
 }
 
