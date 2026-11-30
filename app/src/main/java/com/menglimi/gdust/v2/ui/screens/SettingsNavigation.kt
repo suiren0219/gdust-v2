@@ -5,9 +5,10 @@ internal data class SettingsCategory(val title: String, val summary: String, val
 /** 目录与搜索复用同一份分类，防止二级页迁移遗漏原入口。 */
 internal object SettingsNavigation {
     val categories = listOf(
-        SettingsCategory("账号与服务", "个人信息、门户、教务与学习通", setOf("profile", "grades", "schoolNotices", "fiveEducation", "chx")),
+        SettingsCategory("账号与服务", "个人信息、门户与教务服务", setOf("profile", "grades", "schoolNotices", "fiveEducation")),
+        SettingsCategory("学习通", "课程、作业与通知待办", setOf("chx", "chxNotifications")),
         SettingsCategory("课表与同步", "学期、自动同步与课表切换", setOf("term", "weekend", "autoSync", "maintenanceReminder", "maintenance", "sync", "webImport", "cachedCourses", "calendar", "schedules", "shareSchedule")),
-        SettingsCategory("提醒", "课程、待办与学习通通知", setOf("reminder", "todoReminder", "chxNotifications")),
+        SettingsCategory("提醒", "课程与待办提醒", setOf("reminder", "todoReminder")),
         SettingsCategory("宿舍电量", "采样节奏与低电量预警", setOf("warn", "interval")),
         SettingsCategory("外观与数据", "启动页、图标、小部件与备份", setOf("desktop", "startTab", "widgets", "export", "import")),
         SettingsCategory("AI 与 MCP", "模型配置、公告总结与课表工具", setOf("llm", "summary", "mcp")),
