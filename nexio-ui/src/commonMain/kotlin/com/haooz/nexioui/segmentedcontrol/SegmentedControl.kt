@@ -290,14 +290,15 @@ fun SegmentedControl(
                         val startIndex = currentIndex.coerceIn(0, options.lastIndex)
                         val fling = CapsuleFlingTracker(down.uptimeMillis, downX)
 
-                        var dragging = abs(downX - capsule.centerPx) <=
+                        val grabbedSelected = abs(downX - capsule.centerPx) <=
                             tabWidthPx * CapsuleSlider.GrabHalfWidthRatio
-                        var pressedTab = -1
+                        var dragging = false
+                        var pressedTab = startIndex
                         var dragAnchorLeft = capsule.leftPx
                         var dragAnchorX = downX
                         var trailVelocity = 0f
 
-                        if (!dragging) {
+                        if (!grabbedSelected) {
                             pressedTab = floor((downX - padPx) / tabWidthPx)
                                 .toInt()
                                 .coerceIn(0, options.lastIndex)
@@ -306,46 +307,57 @@ fun SegmentedControl(
                         }
 
                         var lastX = downX
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Main)
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change == null || !change.pressed) {
-                                val positionalTarget = if (dragging) {
-                                    indexAtCapsule()
-                                } else {
-                                    pressedTab.coerceIn(0, options.lastIndex)
-                                }
-                                val flingDir = if (dragging) {
-                                    fling.flingDirection(flingVelocityThreshold, touchSlop)
-                                } else 0
-                                val target = CapsuleSlider.flingTarget(
-                                    startIndex = startIndex,
-                                    positionalTarget = positionalTarget,
-                                    indexDirection = flingDir,
-                                    lastIndex = options.lastIndex,
-                                )
-                                currentIndex = target
-                                settleToSlot(target)
-                                if (target != startIndex) {
-                                    hapticFeedback.performHapticFeedback(
-                                        HapticFeedbackType.TextHandleMove,
+                        var released = false
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.isConsumed) break
+                                val totalDx = change.position.x - downX
+                                val totalDy = change.position.y - down.position.y
+                                if (!dragging && abs(totalDy) > touchSlop &&
+                                    abs(totalDy) >= abs(totalDx)
+                                ) break
+                                if (!change.pressed) {
+                                    val positionalTarget = if (dragging) indexAtCapsule() else pressedTab
+                                    val flingDir = if (dragging) {
+                                        fling.flingDirection(flingVelocityThreshold, touchSlop)
+                                    } else 0
+                                    val target = CapsuleSlider.flingTarget(
+                                        startIndex = startIndex,
+                                        positionalTarget = positionalTarget,
+                                        indexDirection = flingDir,
+                                        lastIndex = options.lastIndex,
                                     )
+                                    currentIndex = target
+                                    settleToSlot(target)
+                                    if (target != startIndex) {
+                                        hapticFeedback.performHapticFeedback(
+                                            HapticFeedbackType.TextHandleMove,
+                                        )
+                                    }
+                                    latestOnSelect(target)
+                                    released = true
+                                    break
                                 }
-                                latestOnSelect(target)
-                                break
-                            }
 
-                            val dx = change.position.x - lastX
-                            val totalDx = change.position.x - downX
-                            fling.onMove(change.uptimeMillis, change.position, downX)
-                            if (!dragging && abs(totalDx) > touchSlop) {
-                                dragging = true
-                                dragAnchorLeft = capsule.leftPx
-                                dragAnchorX = change.position.x
-                                trailVelocity = 0f
-                                lastX = change.position.x
-                            }
-                            if (dragging) {
+                                val dx = change.position.x - lastX
+                                fling.onMove(change.uptimeMillis, change.position, downX)
+                                if (!dragging) {
+                                    if (abs(totalDx) <= touchSlop) {
+                                        val finalEvent = awaitPointerEvent(PointerEventPass.Final)
+                                        val finalChange = finalEvent.changes.firstOrNull { it.id == down.id }
+                                        if (finalChange == null || finalChange.isConsumed) break
+                                        continue
+                                    }
+                                    dragging = true
+                                    if (grabbedSelected) {
+                                        dragAnchorX = downX + if (totalDx > 0f) touchSlop else -touchSlop
+                                    } else {
+                                        dragAnchorLeft = capsule.leftPx
+                                        dragAnchorX = change.position.x
+                                    }
+                                }
                                 trailVelocity = trailVelocity * CapsuleSlider.TrailSmoothing +
                                     dx * (1f - CapsuleSlider.TrailSmoothing)
                                 val trail = (abs(trailVelocity) * CapsuleSlider.TrailGain)
@@ -360,9 +372,12 @@ fun SegmentedControl(
                                     trailPx = trail,
                                     dir = dir,
                                 )
+                                lastX = change.position.x
+                                change.consume()
                             }
-                            lastX = change.position.x
-                            change.consume()
+                        } finally {
+                            // 纵向滚动或父层接管时撤销预览，不提交误触选项。
+                            if (!released) settleToSlot(latestSelected.coerceIn(0, options.lastIndex))
                         }
                     }
                 },

@@ -1,7 +1,7 @@
 package com.haooz.nexioui.blurbottomsheet
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
@@ -9,8 +9,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** 弹窗吸附档位。 */
@@ -47,23 +50,27 @@ val LocalBlurBottomSheetContentExpanded = compositionLocalOf { false }
 /**
  * 弹窗的展开 / 收起状态机。
  *
- * 拖动时累加位移，松手后由弹簧吸附到内容高度或全屏高度，超过阈值则关闭。
+ * 拖动与吸附动画写同一组快照值；每个手势使用代次隔离，迟到的动画不能覆盖新手势。
  */
 @Stable
 class BlurBottomSheetDetentState {
-    private val dragExpansion = mutableFloatStateOf(0f)
-    private val settleExpansion = Animatable(0f)
-    private val dragDismissOffset = mutableFloatStateOf(0f)
-    private val settleDismissOffset = Animatable(0f)
+    private val expansion = mutableFloatStateOf(0f)
+    private val dismissOffset = mutableFloatStateOf(0f)
+    private var generation = 0L
+    private var dragging = false
+    private var dragMoved = false
+    private var settleJob: Job? = null
+    private var settleTarget: Float? = null
+    private var interruptedTarget: Float? = null
 
     val collapsedHeightPx = mutableIntStateOf(0)
     private var expansionRangePx = 0
 
     val expansionFraction: Float
-        get() = (dragExpansion.floatValue + settleExpansion.value).coerceIn(0f, 1f)
+        get() = expansion.floatValue
 
     val dismissOffsetPx: Float
-        get() = (dragDismissOffset.floatValue + settleDismissOffset.value).coerceAtLeast(0f)
+        get() = dismissOffset.floatValue
 
     fun updateCollapsedHeight(heightPx: Int) {
         if (
@@ -77,51 +84,79 @@ class BlurBottomSheetDetentState {
         expansionRangePx = (maxHeightPx - collapsedHeightPx.intValue).coerceAtLeast(0)
     }
 
-    suspend fun reset() {
-        settleExpansion.stop()
-        settleDismissOffset.stop()
-        settleExpansion.snapTo(0f)
-        settleDismissOffset.snapTo(0f)
-        dragExpansion.floatValue = 0f
-        dragDismissOffset.floatValue = 0f
+    fun reset() {
+        cancel()
+        expansion.floatValue = 0f
         collapsedHeightPx.intValue = 0
         expansionRangePx = 0
     }
 
-    suspend fun beginDrag() {
-        val pendingExpansion = expansionFraction
-        val pendingDismissOffset = dismissOffsetPx
-        settleExpansion.stop()
-        settleDismissOffset.stop()
-        settleExpansion.snapTo(0f)
-        settleDismissOffset.snapTo(0f)
-        dragExpansion.floatValue = pendingExpansion
-        dragDismissOffset.floatValue = pendingDismissOffset
+    /** 每次调用开启一个新手势，同步冻结吸附动画；调用方须在该手势内复用返回的代次。 */
+    fun beginDrag(): Long {
+        interruptedTarget = settleTarget ?: interruptedTarget
+        generation++
+        settleJob?.cancel()
+        settleJob = null
+        settleTarget = null
+        dragging = true
+        dragMoved = false
+        return generation
     }
 
-    fun dragBy(deltaY: Float) {
+    internal fun isCurrentSession(sessionId: Long): Boolean = generation == sessionId
+
+    fun dragBy(deltaY: Float, sessionId: Long = generation) {
+        if (!isCurrentSession(sessionId) || !dragging) return
         var remaining = deltaY
-        var expansion = expansionFraction
-        var dismissOffset = dismissOffsetPx
+        var nextExpansion = expansionFraction
+        var nextDismissOffset = dismissOffsetPx
         val range = expansionRangePx.toFloat()
 
         if (remaining < 0f) {
-            val restoredOffset = minOf(-remaining, dismissOffset)
-            dismissOffset -= restoredOffset
+            val restoredOffset = minOf(-remaining, nextDismissOffset)
+            nextDismissOffset -= restoredOffset
             remaining += restoredOffset
-            if (range > 0f) expansion = (expansion - remaining / range).coerceIn(0f, 1f)
+            if (range > 0f) nextExpansion = (nextExpansion - remaining / range).coerceIn(0f, 1f)
         } else if (remaining > 0f) {
             if (range > 0f) {
-                val collapsedDistance = expansion * range
-                val collapseDistance = minOf(remaining, collapsedDistance)
-                expansion = (expansion - collapseDistance / range).coerceIn(0f, 1f)
+                val collapseDistance = minOf(remaining, nextExpansion * range)
+                nextExpansion = (nextExpansion - collapseDistance / range).coerceIn(0f, 1f)
                 remaining -= collapseDistance
             }
-            dismissOffset += remaining
+            nextDismissOffset += remaining
         }
 
-        dragExpansion.floatValue = expansion
-        dragDismissOffset.floatValue = dismissOffset
+        if (nextExpansion != expansionFraction || nextDismissOffset != dismissOffsetPx) {
+            dragMoved = true
+            interruptedTarget = null
+        }
+        expansion.floatValue = nextExpansion
+        dismissOffset.floatValue = nextDismissOffset
+    }
+
+    /** 正文向上时只还原下拉位移，剩余量继续交给子滚动。 */
+    internal fun consumeDismissOffset(deltaY: Float, sessionId: Long = generation): Float {
+        if (!isCurrentSession(sessionId) || !dragging || deltaY >= 0f || dismissOffsetPx <= 0f) return 0f
+        val consumed = -minOf(-deltaY, dismissOffsetPx)
+        dismissOffset.floatValue = (dismissOffsetPx + consumed).coerceAtLeast(0f)
+        if (consumed != 0f) {
+            dragMoved = true
+            interruptedTarget = null
+        }
+        return consumed
+    }
+
+    /** 离开组合或关闭面板时使旧手势与动画失效，不触发关闭回调。 */
+    fun cancel() {
+        generation++
+        settleJob?.cancel()
+        settleJob = null
+        settleTarget = null
+        interruptedTarget = null
+        dragging = false
+        dragMoved = false
+        expansion.floatValue = if (expansionFraction >= 0.5f) 1f else 0f
+        dismissOffset.floatValue = 0f
     }
 
     suspend fun settle(
@@ -129,50 +164,83 @@ class BlurBottomSheetDetentState {
         velocityThresholdPx: Float,
         dismissThresholdPx: Float,
         onDismiss: () -> Unit,
+        sessionId: Long,
+        allowDismiss: Boolean = true,
     ) {
-        val target = resolveBlurBottomSheetDetent(
-            expansionFraction = expansionFraction,
-            dismissOffsetPx = dismissOffsetPx,
-            velocityY = velocityY,
-            velocityThresholdPx = velocityThresholdPx,
-            dismissThresholdPx = dismissThresholdPx,
-        )
-        if (target == BlurBottomSheetDetent.DISMISS) {
-            onDismiss()
-            return
-        }
-
-        val startExpansion = expansionFraction
-        val startDismissOffset = dismissOffsetPx
-        val targetExpansion = if (target == BlurBottomSheetDetent.EXPANDED) 1f else 0f
-        val initialVelocity = if (expansionRangePx > 0) {
-            (-velocityY / expansionRangePx).coerceIn(-4f, 4f)
-        } else {
-            0f
-        }
-        dragExpansion.floatValue = 0f
-        dragDismissOffset.floatValue = 0f
-        settleExpansion.snapTo(startExpansion)
-        settleDismissOffset.snapTo(startDismissOffset)
+        if (!isCurrentSession(sessionId) || !dragging) return
         coroutineScope {
-            launch {
-                settleExpansion.animateTo(
-                    targetValue = targetExpansion,
-                    animationSpec = spring(
-                        dampingRatio = 0.9f,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    initialVelocity = initialVelocity,
+            coroutineContext.ensureActive()
+            dragging = false
+            val target = when {
+                !dragMoved && interruptedTarget != null -> {
+                    if (interruptedTarget!! >= 0.5f) BlurBottomSheetDetent.EXPANDED
+                    else BlurBottomSheetDetent.CONTENT
+                }
+                allowDismiss -> resolveBlurBottomSheetDetent(
+                    expansionFraction = expansionFraction,
+                    dismissOffsetPx = dismissOffsetPx,
+                    velocityY = velocityY,
+                    velocityThresholdPx = velocityThresholdPx,
+                    dismissThresholdPx = dismissThresholdPx,
                 )
+                expansionFraction >= 0.5f -> BlurBottomSheetDetent.EXPANDED
+                else -> BlurBottomSheetDetent.CONTENT
             }
-            launch {
-                settleDismissOffset.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(
-                        dampingRatio = 0.9f,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                )
+            if (target == BlurBottomSheetDetent.DISMISS) {
+                if (isCurrentSession(sessionId)) onDismiss()
+                return@coroutineScope
+            }
+
+            val startExpansion = expansionFraction
+            val startDismissOffset = dismissOffsetPx
+            val targetExpansion = if (target == BlurBottomSheetDetent.EXPANDED) 1f else 0f
+            val initialVelocity = if (expansionRangePx > 0) {
+                (-velocityY / expansionRangePx).coerceIn(-4f, 4f)
+            } else {
+                0f
+            }
+            val animationJob = coroutineContext[Job]
+            settleJob = animationJob
+            settleTarget = targetExpansion
+            try {
+                coroutineScope {
+                    launch {
+                        animate(
+                            initialValue = startExpansion,
+                            targetValue = targetExpansion,
+                            initialVelocity = initialVelocity,
+                            animationSpec = spring(
+                                dampingRatio = 0.9f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                        ) { value, _ ->
+                            if (isCurrentSession(sessionId)) expansion.floatValue = value.coerceIn(0f, 1f)
+                        }
+                    }
+                    launch {
+                        animate(
+                            initialValue = startDismissOffset,
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = 0.9f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                        ) { value, _ ->
+                            if (isCurrentSession(sessionId)) dismissOffset.floatValue = value.coerceAtLeast(0f)
+                        }
+                    }
+                }
+                if (isCurrentSession(sessionId)) {
+                    expansion.floatValue = targetExpansion
+                    dismissOffset.floatValue = 0f
+                }
+            } finally {
+                if (isCurrentSession(sessionId) && settleJob === animationJob) {
+                    settleJob = null
+                    settleTarget = null
+                    interruptedTarget = null
+                    dragMoved = false
+                }
             }
         }
     }
