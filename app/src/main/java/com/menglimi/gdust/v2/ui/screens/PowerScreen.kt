@@ -65,6 +65,7 @@ import com.menglimi.gdust.v2.data.isNetworkDown
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
+import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.secondaryTextColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -77,6 +78,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun PowerScreen(repo: Repository) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val active = LocalPageActive.current
     val ds = LocalDs.current
     val secondary = secondaryTextColor()
     val preferenceSummary = BasicComponentDefaults.summaryColor(color = secondary)
@@ -124,7 +126,9 @@ fun PowerScreen(repo: Repository) {
         }
     }
 
-    LaunchedEffect(Unit) { if (queryPreset != PowerQueryPreset.MANUAL) refresh(force = false) }
+    LaunchedEffect(active) {
+        if (active && queryPreset != PowerQueryPreset.MANUAL) refresh(force = false)
+    }
     val samples = remember(detail, busy, roomName) { store.loadSamples().sortedBy { it.time } }
     val powerSamples = remember(samples) { samples.map { PowerSample(it.time, it.odd) } }
     val now = System.currentTimeMillis()
@@ -512,7 +516,7 @@ fun PowerScreen(repo: Repository) {
     } // PullToRefreshBox
     } // NexioPageScaffold
 
-    NetworkDownDialog(visible = netDown, onDismiss = { netDown = false })
+    NetworkDownDialog(visible = active && netDown, onDismiss = { netDown = false })
 }
 
 @Composable

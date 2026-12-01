@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
@@ -82,6 +83,7 @@ import com.menglimi.gdust.v2.data.UniversityKnowledge
 import com.menglimi.gdust.v2.data.buildStudentContext
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.LocalDs
+import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -103,6 +105,7 @@ fun AiChatScreen(
     offlinePreview: Boolean = false,
 ) {
     val ds = LocalDs.current
+    val active = LocalPageActive.current
     val preview = offlinePreview || com.menglimi.gdust.v2.BuildConfig.PREVIEW_TARGET
     val configured = !preview && repo.store.hasLlm
     val chatMessages = if (preview) emptyList() else messages
@@ -110,6 +113,7 @@ fun AiChatScreen(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val inputRequester = remember { FocusRequester() }
+    var inputFocused by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
     var includeContext by rememberSaveable { mutableStateOf(true) }
@@ -117,18 +121,30 @@ fun AiChatScreen(
     var error by remember { mutableStateOf("") }
     val keyboardVisible = androidx.compose.foundation.layout.WindowInsets.ime
         .getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    LaunchedEffect(keyboardVisible) { onInputFocusChanged(keyboardVisible) }
+    LaunchedEffect(active) {
+        if (!active) {
+            if (inputFocused) focus.clearFocus(force = true)
+            inputFocused = false
+            onInputFocusChanged(false)
+        }
+    }
+    LaunchedEffect(active, keyboardVisible) {
+        if (active) onInputFocusChanged(keyboardVisible)
+    }
     DisposableEffect(Unit) { onDispose { onInputFocusChanged(false) } }
     var nextId by remember(chatMessages) { mutableStateOf(chatMessages.maxOfOrNull { it.id } ?: 0L) }
     var latestTodos by remember(repo, preview) { mutableStateOf(if (preview) emptyList() else todos) }
-    DisposableEffect(repo, preview) {
-        val stop = if (preview) null else repo.store.observeTodos { latestTodos = repo.store.loadTodos() }
+    DisposableEffect(repo, preview, active) {
+        val stop = if (active && !preview) {
+            repo.store.observeTodos { latestTodos = repo.store.loadTodos() }
+        } else null
+        if (active && !preview) latestTodos = repo.store.loadTodos()
         onDispose { stop?.invoke() }
     }
 
     fun sendMessage(text: String = draft) {
         val question = text.trim()
-        if (preview || question.isEmpty() || busy || !configured) return
+        if (!active || preview || question.isEmpty() || busy || !configured) return
         draft = ""
         keyboard?.hide()
         focus.clearFocus()
@@ -164,7 +180,8 @@ fun AiChatScreen(
     }
 
     BackHandler { onBack() }
-    LaunchedEffect(chatMessages.size, busy, error) {
+    LaunchedEffect(active, chatMessages.size, busy, error) {
+        if (!active) return@LaunchedEffect
         val introItems = if (chatMessages.isEmpty()) 2 else 0
         val extraItems = (if (busy) 1 else 0) + (if (error.isNotBlank()) 1 else 0)
         val last = introItems + chatMessages.size + extraItems - 1
@@ -180,7 +197,7 @@ fun AiChatScreen(
         color = secondaryBase,
         disabledColor = secondaryBase.copy(alpha = 0.06f),
     )
-    val canSend = !preview && !busy && draft.isNotBlank() && configured
+    val canSend = active && !preview && !busy && draft.isNotBlank() && configured
     val term = calendar?.let { "${it.year} · 第${it.semester}学期" } ?: "未导入学期"
 
     Column(
@@ -286,9 +303,11 @@ fun AiChatScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             listOf("结合我的课表，安排本周学习时间", "帮我把一项作业拆成可执行步骤", "给我制定一个考前复习计划").forEach { prompt ->
                                 PromptRow(prompt) {
-                                    draft = prompt
-                                    inputRequester.requestFocus()
-                                    keyboard?.show()
+                                    if (active) {
+                                        draft = prompt
+                                        inputRequester.requestFocus()
+                                        keyboard?.show()
+                                    }
                                 }
                             }
                         }
@@ -375,7 +394,7 @@ fun AiChatScreen(
                 BasicTextField(
                     value = draft,
                     onValueChange = { draft = it.take(2000) },
-                    enabled = !busy,
+                    enabled = active && !busy,
                     minLines = 1, maxLines = 5,
                     textStyle = TextStyle(color = ds.text, fontSize = 17.sp, lineHeight = 24.sp),
                     cursorBrush = SolidColor(ds.accent),
@@ -386,6 +405,7 @@ fun AiChatScreen(
                     keyboardActions = KeyboardActions(onSend = { sendMessage() }),
                     modifier = Modifier.weight(1f).heightIn(min = 44.dp, max = 128.dp)
                         .focusRequester(inputRequester)
+                        .onFocusChanged { inputFocused = it.isFocused }
                         .padding(vertical = 10.dp)
                         .semantics { contentDescription = "输入消息" },
                     decorationBox = { inner ->

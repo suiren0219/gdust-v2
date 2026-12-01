@@ -52,6 +52,7 @@ import com.menglimi.gdust.v2.ui.AiSparkleIcon
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
+import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.LocalWallpaperState
 import com.menglimi.gdust.v2.ui.WallpaperState
 import com.menglimi.gdust.v2.ui.pageBackground
@@ -131,6 +132,7 @@ fun SettingsScreen(
     onShareSchedule: () -> Unit = onOpenMcp,
 ) {
     val ds = LocalDs.current
+    val active = LocalPageActive.current
     val preview = offlinePreview || com.menglimi.gdust.v2.BuildConfig.PREVIEW_TARGET
     val wallpaperState = LocalWallpaperState.current
     val secondary = ds.sub
@@ -473,7 +475,7 @@ fun SettingsScreen(
             SettingsBack.EXIT -> onBack()
         }
     }
-    BackHandler { backAction() }
+    BackHandler(enabled = active) { backAction() }
 
     Box(Modifier.fillMaxSize()) {
         NexioPageScaffold(
@@ -542,10 +544,10 @@ fun SettingsScreen(
                 }
             }
         }
-        if (showWidgetPicker) {
+        if (active && showWidgetPicker) {
             WidgetPreviewScreen(onBack = { showWidgetPicker = false })
         }
-        if (showDesktopAppearance) {
+        if (active && showDesktopAppearance) {
             DesktopAppearanceScreen(onBack = { showDesktopAppearance = false })
         }
     }
