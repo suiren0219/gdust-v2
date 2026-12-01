@@ -7,6 +7,8 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -52,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -68,6 +71,7 @@ import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCanvasBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -116,6 +120,7 @@ class BackdropHolder {
  * @param startAction 标题栏左侧操作按钮
  * @param endAction 标题栏右侧操作按钮
  * @param onSheetContentBackdropCreated 内容采样层创建回调
+ * @param contentCanScrollBackward 正文是否仍可向顶部回滚，为 true 时下拉优先交给正文
  * @param content 内容区域
  */
 @Composable
@@ -129,6 +134,7 @@ fun BlurBottomSheet(
     startAction: @Composable (() -> Unit)? = null,
     endAction: @Composable (() -> Unit)? = null,
     onSheetContentBackdropCreated: ((GlassBackdrop?) -> Unit)? = null,
+    contentCanScrollBackward: () -> Boolean = { false },
     content: @Composable () -> Unit,
 ) {
     val visibleState = remember { mutableStateOf(show) }
@@ -154,6 +160,7 @@ fun BlurBottomSheet(
             endAction = endAction,
             onSheetContentBackdropCreated = onSheetContentBackdropCreated,
             sheetMaxWidth = sheetMaxWidth,
+            contentCanScrollBackward = contentCanScrollBackward,
             content = content,
         )
     }
@@ -171,6 +178,7 @@ private fun BlurBottomSheetContent(
     startAction: @Composable (() -> Unit)? = null,
     endAction: @Composable (() -> Unit)? = null,
     onSheetContentBackdropCreated: ((GlassBackdrop?) -> Unit)? = null,
+    contentCanScrollBackward: () -> Boolean = { false },
     content: @Composable () -> Unit,
 ) {
     val animationProgress = remember { Animatable(0f) }
@@ -196,6 +204,16 @@ private fun BlurBottomSheetContent(
     }
     val dismissThresholdPx = with(density) { 150.dp.toPx() }
     val velocityThresholdPx = with(density) { 800.dp.toPx() }
+    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+    val currentContentCanScrollBackward by rememberUpdatedState(contentCanScrollBackward)
+    val currentShow by rememberUpdatedState(show)
+    val scrollState = rememberSheetScrollState(
+        detentState = detentState,
+        velocityThresholdPx = velocityThresholdPx,
+        dismissThresholdPx = dismissThresholdPx,
+        onDismiss = { if (currentShow) currentOnDismissRequest() },
+        enabled = show,
+    )
 
     // 圆角固定，不跟随屏幕物理圆角。
     val sheetShape = remember { ContinuousRoundedRectangle(36.dp) }
@@ -219,11 +237,20 @@ private fun BlurBottomSheetContent(
                 ),
             )
         } else {
+            detentState.cancel()
             animationProgress.animateTo(
                 targetValue = 0f,
                 animationSpec = tween(320, easing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f)),
             )
             visibleState.value = false
+        }
+    }
+
+    // 组件离场时兜底取消手势会话与吸附动画，避免残留状态影响下一次打开。
+    DisposableEffect(scrollState) {
+        onDispose {
+            scrollState.cancelActiveDrag()
+            detentState.cancel()
         }
     }
 
@@ -236,7 +263,6 @@ private fun BlurBottomSheetContent(
     }
 
     // 回调身份不稳定，不能作为手势协程的 key。
-    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
     val coroutineScope = rememberCoroutineScope()
 
     backState.handler(
@@ -287,12 +313,14 @@ private fun BlurBottomSheetContent(
                 },
             )
 
-        // 卡片整体下移：全屏态时上沿落在状态栏下方，半屏态靠这段位移把底边溢出屏幕。
-        val sheetOffsetDpValue = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 5.dp
+        // 可视高度受窗口与状态栏约束：全屏态上沿落在状态栏下方 5.dp，
+        // BottomCenter 对齐后底边不出屏，半屏态底边贴屏幕底部。
+        val statusBarsHeightDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val maxSheetHeightDp =
+            with(density) { windowInfo.containerSize.height.toDp() } - statusBarsHeightDp - 5.dp
 
         Box(
             modifier = sheetModifier
-                .offset(y = sheetOffsetDpValue)
                 .align(Alignment.BottomCenter)
                 .then(
                     if (sheetMaxWidth != Dp.Unspecified) {
@@ -301,7 +329,7 @@ private fun BlurBottomSheetContent(
                         Modifier.fillMaxWidth()
                     },
                 )
-                .heightIn(max = with(density) { windowInfo.containerSize.height.toDp() })
+                .heightIn(max = maxSheetHeightDp)
                 .blurBottomSheetDetentHeight(detentState)
                 .onGloballyPositioned { coordinates ->
                     if (imeInsets.getBottom(density) == 0) {
@@ -321,6 +349,69 @@ private fun BlurBottomSheetContent(
                     // 消费空白处点击，防止穿透到背景层触发关闭。
                     detectTapGestures(onTap = {})
                 }
+                .pointerInput(show, velocityThresholdPx, dismissThresholdPx) {
+                    if (!show) return@pointerInput
+                    // 收起态正文到顶后，在 Initial pass 接住 verticalScroll 的空下拉。
+                    // 正文已有滚动位置时整次手势交给子滚动，到顶剩余量由 nested scroll 接管。
+                    awaitEachGesture {
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial,
+                        )
+                        if (down.position.y < 100.dp.toPx() || currentContentCanScrollBackward()) {
+                            return@awaitEachGesture
+                        }
+                        val pointerId = down.id
+                        var totalX = 0f
+                        var totalY = 0f
+                        var sessionId: Long? = null
+                        var released = false
+                        try {
+                            while (currentShow) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                if (sessionId == null && change.isConsumed) break
+                                if (!change.pressed) {
+                                    released = true
+                                    break
+                                }
+                                val pointerDelta = change.position - change.previousPosition
+                                var delta = pointerDelta.y
+                                totalY += delta
+                                totalX += pointerDelta.x
+                                if (sessionId == null && abs(totalX) > viewConfiguration.touchSlop &&
+                                    abs(totalX) > abs(totalY)
+                                ) break
+                                if (sessionId == null && abs(totalY) > viewConfiguration.touchSlop) {
+                                    if (totalY <= 0f || detentState.expansionFraction > 0.001f ||
+                                        currentContentCanScrollBackward()
+                                    ) break
+                                    sessionId = detentState.beginDrag()
+                                    delta = totalY - viewConfiguration.touchSlop
+                                }
+                                val activeSession = sessionId ?: continue
+                                if (!detentState.isCurrentSession(activeSession)) break
+                                change.consume()
+                                detentState.dragBy(delta, activeSession)
+                            }
+                        } finally {
+                            val finishedSession = sessionId
+                            if (finishedSession != null) {
+                                // 先捕获原手势代次，迟到的异步收尾不能借用新手势。
+                                coroutineScope.launch {
+                                    detentState.settle(
+                                        velocityY = 0f,
+                                        velocityThresholdPx = velocityThresholdPx,
+                                        dismissThresholdPx = dismissThresholdPx,
+                                        onDismiss = { if (currentShow) currentOnDismissRequest() },
+                                        sessionId = finishedSession,
+                                        allowDismiss = released && currentShow,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 .semantics {
                     onClick(label = "关闭") {
                         onDismissRequest()
@@ -328,7 +419,6 @@ private fun BlurBottomSheetContent(
                     }
                 },
             content = {
-                val scrollState = rememberSheetScrollState()
                 val showButtonShadow by remember(scrollState) {
                     derivedStateOf { scrollState.showTopBarMaterial }
                 }
@@ -387,14 +477,17 @@ private fun BlurBottomSheetContent(
                     LocalBlurBottomSheetContentExpanded provides isDetentExpanded,
                 ) {
                     BlurBottomSheetDragHandle(
-                        onDrag = detentState::dragBy,
+                        enabled = show,
+                        onDrag = { delta, sessionId -> detentState.dragBy(delta, sessionId) },
                         onDragStarted = { detentState.beginDrag() },
-                        onDragStopped = { velocity ->
+                        onDragStopped = { velocity, sessionId, released ->
                             detentState.settle(
                                 velocityY = velocity,
                                 velocityThresholdPx = velocityThresholdPx,
                                 dismissThresholdPx = dismissThresholdPx,
-                                onDismiss = currentOnDismissRequest,
+                                onDismiss = { if (currentShow) currentOnDismissRequest() },
+                                sessionId = sessionId,
+                                allowDismiss = released && currentShow,
                             )
                         },
                     )
@@ -411,6 +504,7 @@ private fun BlurBottomSheetContent(
                                 },
                             )
                             .nestedScroll(scrollState.nestedScrollConnection)
+                            .sheetScrollGestureObserver(scrollState, coroutineScope, enabled = show)
                             .sheetTopOpacityMask(84.dp) { shadowAlpha.value }
                             .then(
                                 if (sheetBackdropMounted) {

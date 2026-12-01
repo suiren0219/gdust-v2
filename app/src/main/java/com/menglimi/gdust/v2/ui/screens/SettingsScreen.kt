@@ -52,6 +52,7 @@ import com.menglimi.gdust.v2.ui.AiSparkleIcon
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
+import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.LocalWallpaperState
 import com.menglimi.gdust.v2.ui.WallpaperState
 import com.menglimi.gdust.v2.ui.pageBackground
@@ -131,6 +132,7 @@ fun SettingsScreen(
     onShareSchedule: () -> Unit = onOpenMcp,
 ) {
     val ds = LocalDs.current
+    val active = LocalPageActive.current
     val preview = offlinePreview || com.menglimi.gdust.v2.BuildConfig.PREVIEW_TARGET
     val wallpaperState = LocalWallpaperState.current
     val secondary = ds.sub
@@ -414,8 +416,8 @@ fun SettingsScreen(
                 keywords = "通知 公告 教务 新闻 考试", onClick = onSchoolNotices,
             ),
             SettingsEntry(
-                id = "chx", title = "学习通", summary = "课程、作业与通知待办", icon = NexioIcons.Link,
-                keywords = "超星 课程 任务 作业 通知 登录 联动", onClick = onChxEntry,
+                id = "chx", title = "课程与作业", summary = "查看学习通课程、任务点与同步作业", icon = NexioIcons.Link,
+                keywords = "学习通 超星 课程 任务 作业 通知 登录 联动", onClick = onChxEntry,
             ),
             SettingsEntry(
                 id = "fiveEducation", title = "五育综合数据平台", summary = "打开校内网页查看活动与学期记录", icon = NexioIcons.Link,
@@ -439,7 +441,7 @@ fun SettingsScreen(
         )),
         SettingsSection("关于", listOf(
             SettingsEntry(
-                id = "about", title = "关于与更新", summary = "版本、项目主页与数据来源", keywords = "GitHub Star 开源 支持", icon = NexioIcons.Info,
+                id = "about", title = "关于与更新", summary = "版本、项目主页与数据来源", keywords = "GitHub 源码 开源 反馈 许可证", icon = NexioIcons.Info,
                 onClick = onAbout,
             ),
         )),
@@ -473,7 +475,7 @@ fun SettingsScreen(
             SettingsBack.EXIT -> onBack()
         }
     }
-    BackHandler { backAction() }
+    BackHandler(enabled = active) { backAction() }
 
     Box(Modifier.fillMaxSize()) {
         NexioPageScaffold(
@@ -536,19 +538,16 @@ fun SettingsScreen(
                         ))
                     }
                 }
-                val showProjectStar = !preview && subPage == null && (search.isBlank() ||
-                    "GitHub 项目主页 star 支持 开源".contains(search, ignoreCase = true))
-                if (!showServiceStatus && visibleGroups.isEmpty() && !showLogout && !isDirectory && !showProjectStar) {
+                if (!showServiceStatus && visibleGroups.isEmpty() && !showLogout && !isDirectory) {
                     Text("没有找到相关设置", fontSize = 14.sp, color = secondary,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
                 }
-                if (showProjectStar) ProjectStarEntry()
             }
         }
-        if (showWidgetPicker) {
+        if (active && showWidgetPicker) {
             WidgetPreviewScreen(onBack = { showWidgetPicker = false })
         }
-        if (showDesktopAppearance) {
+        if (active && showDesktopAppearance) {
             DesktopAppearanceScreen(onBack = { showDesktopAppearance = false })
         }
     }

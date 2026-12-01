@@ -12,10 +12,11 @@ class SettingsNavigationTest {
         val entries = SettingsNavigation.categories.flatMap { it.entries }
         assertEquals(expected, entries.toSet())
         assertEquals(entries.size, entries.distinct().size)
-        assertEquals(7, SettingsNavigation.categories.size)
+        assertEquals(8, SettingsNavigation.categories.size)
         assertEquals("AI 与 MCP", SettingsNavigation.categoryFor("mcp").title)
         assertEquals("课表与同步", SettingsNavigation.categoryFor("schedules").title)
-        assertEquals("提醒", SettingsNavigation.categoryFor("chxNotifications").title)
+        assertEquals("学习通", SettingsNavigation.categoryFor("chx").title)
+        assertEquals("学习通", SettingsNavigation.categoryFor("chxNotifications").title)
     }
 
     @Test fun serviceStatusIsHiddenFromDirectoryAndUnrelatedCategoriesWithoutSearch() {

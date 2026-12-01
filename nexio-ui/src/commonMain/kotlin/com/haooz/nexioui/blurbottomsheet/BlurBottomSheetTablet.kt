@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
@@ -175,6 +176,7 @@ private fun BlurBottomSheetTabletContent(
                 ),
             )
         } else {
+            detentState.cancel()
             animationProgress.animateTo(
                 targetValue = 0f,
                 animationSpec = tween(380, easing = CubicBezierEasing(0.34f, 1f, 0.3f, 1f)),
@@ -192,6 +194,14 @@ private fun BlurBottomSheetTabletContent(
     }
 
     val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+    val currentShow by rememberUpdatedState(show)
+    val scrollState = rememberSheetScrollState(enabled = show)
+    DisposableEffect(scrollState) {
+        onDispose {
+            scrollState.cancelActiveDrag()
+            detentState.cancel()
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
 
     backState.handler(
@@ -270,7 +280,6 @@ private fun BlurBottomSheetTabletContent(
                     }
                 },
             content = {
-                val scrollState = rememberSheetScrollState()
                 val showButtonShadow by remember(scrollState) {
                     derivedStateOf { scrollState.showTopBarMaterial }
                 }
@@ -328,14 +337,17 @@ private fun BlurBottomSheetTabletContent(
                     LocalBlurBottomSheetContentExpanded provides isDetentExpanded,
                 ) {
                     BlurBottomSheetDragHandle(
-                        onDrag = detentState::dragBy,
+                        enabled = show,
+                        onDrag = { delta, sessionId -> detentState.dragBy(delta, sessionId) },
                         onDragStarted = { detentState.beginDrag() },
-                        onDragStopped = { velocity ->
+                        onDragStopped = { velocity, sessionId, released ->
                             detentState.settle(
                                 velocityY = velocity,
                                 velocityThresholdPx = with(density) { 800.dp.toPx() },
                                 dismissThresholdPx = with(density) { 150.dp.toPx() },
-                                onDismiss = currentOnDismissRequest,
+                                onDismiss = { if (currentShow) currentOnDismissRequest() },
+                                sessionId = sessionId,
+                                allowDismiss = released && currentShow,
                             )
                         },
                     )
@@ -352,6 +364,7 @@ private fun BlurBottomSheetTabletContent(
                                 },
                             )
                             .nestedScroll(scrollState.nestedScrollConnection)
+                            .sheetScrollGestureObserver(scrollState, coroutineScope, enabled = show)
                             .sheetTopOpacityMask(82.dp) { shadowAlpha.value }
                             .then(
                                 if (sheetBackdropMounted) {

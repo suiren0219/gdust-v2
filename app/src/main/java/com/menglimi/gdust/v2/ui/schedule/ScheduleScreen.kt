@@ -65,6 +65,7 @@ import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
+import com.menglimi.gdust.v2.ui.LocalPageActive
 import java.time.LocalDate
 import java.time.LocalDateTime
 import androidx.lifecycle.Lifecycle
@@ -110,6 +111,7 @@ fun ScheduleScreen(
     fullTermImported: Boolean = false,
     onImport: () -> Unit = {},
 ) {
+    val active = LocalPageActive.current
     // One snapshot drives dates, week navigation, section markers and course status.
     val lifecycleOwner = LocalLifecycleOwner.current
     var now by remember { mutableStateOf(LocalDateTime.now()) }
@@ -245,54 +247,59 @@ fun ScheduleScreen(
                 )
             }
         }
-        WeekPickerDialog(
-            show = showWeekPicker,
-            selectedWeek = displayWeek,
-            currentWeek = currentWeek,
-            totalWeeks = totalWeeks,
-            weekCounts = weekCounts,
-            fullTermImported = fullTermImported,
-            onPick = { showWeekPicker = false; jumpToWeek(it) },
-            onDismiss = { showWeekPicker = false },
-        )
-        val selectedBlock = selected
-        val lessons = remember(selectedBlock, validBlocks) {
-            if (selectedBlock == null) emptyList() else aggregateCellLessons(selectedBlock, validBlocks)
+        // 根弹层只在活跃页组合，隐藏时保留显示标志和课程选择。
+        if (active) {
+            WeekPickerDialog(
+                show = showWeekPicker,
+                selectedWeek = displayWeek,
+                currentWeek = currentWeek,
+                totalWeeks = totalWeeks,
+                weekCounts = weekCounts,
+                fullTermImported = fullTermImported,
+                onPick = { showWeekPicker = false; jumpToWeek(it) },
+                onDismiss = { showWeekPicker = false },
+            )
+            val selectedBlock = selected
+            val lessons = remember(selectedBlock, validBlocks) {
+                if (selectedBlock == null) emptyList() else aggregateCellLessons(selectedBlock, validBlocks)
+            }
+            ScheduleLessonSheet(
+                show = showLesson,
+                lessons = lessons,
+                week = selectedBlock?.week ?: displayWeek,
+                allWeeks = totalWeeks,
+                onDismiss = { showLesson = false },
+                onDismissFinished = { selected = null },
+            )
         }
-        ScheduleLessonSheet(
-            show = showLesson,
-            lessons = lessons,
-            week = selectedBlock?.week ?: displayWeek,
-            allWeeks = totalWeeks,
-            onDismiss = { showLesson = false },
-            onDismissFinished = { selected = null },
+    }
+    if (active) {
+        ScheduleDisplayDialog(
+            show = showDisplaySettings,
+            textScale = textScale,
+            showTeacher = showTeacher,
+            showClassroom = showClassroom,
+            rowHeight = rowHeight,
+            corner = corner,
+            alignCenter = alignCenter,
+            smartWeekend = smartWeekend,
+            onScale = { textScale = it; repo.store.courseTextScale = it },
+            onTeacher = { showTeacher = it; repo.store.showTeacherOnCard = it },
+            onClassroom = { showClassroom = it; repo.store.showClassroomOnCard = it },
+            onRowHeight = { rowHeight = it; repo.store.courseRowHeight = it },
+            onCorner = { corner = it; repo.store.courseCorner = it },
+            onAlignCenter = { alignCenter = it; repo.store.cardAlignCenter = it },
+            onSmartWeekend = { smartWeekend = it; repo.store.smartHideWeekend = it },
+            onDismiss = { showDisplaySettings = false },
+        )
+        ScheduleTermDialog(
+            show = showTermSwitch,
+            year = calendar?.year.orEmpty(),
+            current = calendar?.semester.orEmpty(),
+            onPick = { showTermSwitch = false; onSwitchTerm(it) },
+            onDismiss = { showTermSwitch = false },
         )
     }
-    ScheduleDisplayDialog(
-        show = showDisplaySettings,
-        textScale = textScale,
-        showTeacher = showTeacher,
-        showClassroom = showClassroom,
-        rowHeight = rowHeight,
-        corner = corner,
-        alignCenter = alignCenter,
-        smartWeekend = smartWeekend,
-        onScale = { textScale = it; repo.store.courseTextScale = it },
-        onTeacher = { showTeacher = it; repo.store.showTeacherOnCard = it },
-        onClassroom = { showClassroom = it; repo.store.showClassroomOnCard = it },
-        onRowHeight = { rowHeight = it; repo.store.courseRowHeight = it },
-        onCorner = { corner = it; repo.store.courseCorner = it },
-        onAlignCenter = { alignCenter = it; repo.store.cardAlignCenter = it },
-        onSmartWeekend = { smartWeekend = it; repo.store.smartHideWeekend = it },
-        onDismiss = { showDisplaySettings = false },
-    )
-    ScheduleTermDialog(
-        show = showTermSwitch,
-        year = calendar?.year.orEmpty(),
-        current = calendar?.semester.orEmpty(),
-        onPick = { showTermSwitch = false; onSwitchTerm(it) },
-        onDismiss = { showTermSwitch = false },
-    )
 }
 
 @Composable

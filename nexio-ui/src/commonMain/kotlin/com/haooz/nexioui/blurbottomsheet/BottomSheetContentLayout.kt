@@ -3,15 +3,15 @@ package com.haooz.nexioui.blurbottomsheet
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,7 +33,9 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -175,7 +177,12 @@ internal fun Modifier.sheetTopOpacityMask(
  *
  * 向下滚动为负、回到顶部归零；顶部下拉时另记一份越界量，用于驱动顶栏材质。
  */
-internal class SheetScrollState {
+internal class SheetScrollState(
+    private val detentState: BlurBottomSheetDetentState? = null,
+    private val velocityThresholdPx: Float = Float.POSITIVE_INFINITY,
+    private val dismissThresholdPx: Float = Float.POSITIVE_INFINITY,
+    onDismiss: () -> Unit = {},
+) {
 
     var contentOffset by mutableFloatStateOf(0f)
         private set
@@ -183,15 +190,101 @@ internal class SheetScrollState {
     var overScrollOffset by mutableFloatStateOf(0f)
         private set
 
+    private var enabled = true
+    private var gestureId = 0L
+    private var gesturePressed = false
+    private var sessionInvalidated = false
+    private var detentOwnedGesture = false
+    private var activeSessionId: Long? = null
+    private var currentOnDismiss = onDismiss
+
     val showTopBarMaterial: Boolean
         get() = contentOffset < 0f || overScrollOffset < 0f
+
+    fun updateOnDismiss(onDismiss: () -> Unit) {
+        currentOnDismiss = onDismiss
+    }
+
+    fun setEnabled(enabled: Boolean) {
+        if (this.enabled == enabled) return
+        this.enabled = enabled
+        if (!enabled) cancelActiveDrag()
+    }
+
+    internal fun beginContentGesture(): Long {
+        cancelOwnedSession()
+        gestureId++
+        gesturePressed = enabled
+        sessionInvalidated = !enabled
+        return gestureId
+    }
+
+    internal fun endContentGesture(id: Long, cancelled: Boolean): Long? {
+        if (id != gestureId || !gesturePressed) return null
+        gesturePressed = false
+        overScrollOffset = 0f
+        if (cancelled) {
+            sessionInvalidated = true
+            cancelOwnedSession()
+            return null
+        }
+        return activeSessionId?.takeIf { detentOwnedGesture && detentState?.isCurrentSession(it) == true }
+    }
+
+    internal suspend fun settleContentGesture(sessionId: Long, velocityY: Float) {
+        val state = detentState ?: return
+        if (!enabled || !state.isCurrentSession(sessionId)) return
+        try {
+            state.settle(
+                velocityY = velocityY,
+                velocityThresholdPx = velocityThresholdPx,
+                dismissThresholdPx = dismissThresholdPx,
+                onDismiss = { if (enabled) currentOnDismiss() },
+                sessionId = sessionId,
+            )
+        } finally {
+            if (activeSessionId == sessionId) {
+                activeSessionId = null
+                detentOwnedGesture = false
+            }
+        }
+    }
+
+    private fun dragSession(state: BlurBottomSheetDetentState): Long? {
+        if (!gesturePressed || sessionInvalidated) return null
+        val sessionId = activeSessionId
+        if (sessionId != null) {
+            if (state.isCurrentSession(sessionId)) return sessionId
+            sessionInvalidated = true
+            detentOwnedGesture = false
+            return null
+        }
+        return state.beginDrag().also {
+            activeSessionId = it
+            detentOwnedGesture = true
+        }
+    }
+
+    private fun cancelOwnedSession() {
+        val sessionId = activeSessionId
+        activeSessionId = null
+        detentOwnedGesture = false
+        val state = detentState ?: return
+        if (sessionId != null && state.isCurrentSession(sessionId)) state.cancel()
+    }
 
     val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
 
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (source != NestedScrollSource.UserInput) return Offset.Zero
+            if (!enabled || !gesturePressed || source != NestedScrollSource.UserInput) return Offset.Zero
             if (available.y < 0f) overScrollOffset = available.y
-            return Offset.Zero
+
+            val state = detentState ?: return Offset.Zero
+            if (available.y >= 0f || state.dismissOffsetPx <= 0f) return Offset.Zero
+
+            val sessionId = dragSession(state) ?: return Offset.Zero
+            val consumedY = state.consumeDismissOffset(available.y, sessionId)
+            return Offset(0f, consumedY)
         }
 
         override fun onPostScroll(
@@ -199,25 +292,84 @@ internal class SheetScrollState {
             available: Offset,
             source: NestedScrollSource,
         ): Offset {
-            if (source != NestedScrollSource.UserInput) return Offset.Zero
+            if (!enabled || !gesturePressed || source != NestedScrollSource.UserInput) return Offset.Zero
             contentOffset += consumed.y
-            return Offset.Zero
+
+            val state = detentState ?: return Offset.Zero
+            if (available.y <= 0f) return Offset.Zero
+
+            // 正文先回到顶部，只有未消费的下拉量才交给面板；本手势只接管一次。
+            val sessionId = dragSession(state) ?: return Offset.Zero
+            state.dragBy(available.y, sessionId)
+            return Offset(0f, available.y)
         }
 
-        override suspend fun onPreFling(available: Velocity): Velocity {
-            overScrollOffset = 0f
-            return Velocity.Zero
-        }
+        override suspend fun onPreFling(available: Velocity): Velocity = Velocity.Zero
 
-        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            overScrollOffset = 0f
-            return Velocity.Zero
-        }
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = Velocity.Zero
+    }
+
+    /** 隐藏或离场时仅取消本正文拥有的会话，不使父级把手或 Initial pass 的 token 失效。 */
+    fun cancelActiveDrag() {
+        gestureId++
+        gesturePressed = false
+        sessionInvalidated = true
+        overScrollOffset = 0f
+        cancelOwnedSession()
     }
 }
 
 @Composable
-internal fun rememberSheetScrollState(): SheetScrollState = remember { SheetScrollState() }
+internal fun rememberSheetScrollState(
+    detentState: BlurBottomSheetDetentState? = null,
+    velocityThresholdPx: Float = Float.POSITIVE_INFINITY,
+    dismissThresholdPx: Float = Float.POSITIVE_INFINITY,
+    onDismiss: () -> Unit = {},
+    enabled: Boolean = true,
+): SheetScrollState {
+    val state = remember(detentState, velocityThresholdPx, dismissThresholdPx) {
+        SheetScrollState(detentState, velocityThresholdPx, dismissThresholdPx, onDismiss)
+    }
+    state.updateOnDismiss(onDismiss)
+    state.setEnabled(enabled)
+    DisposableEffect(state) {
+        onDispose { state.cancelActiveDrag() }
+    }
+    return state
+}
+
+/** 只观察正文物理手势边界，父级已消费的事件也照常观察，不参与事件消费。 */
+internal fun Modifier.sheetScrollGestureObserver(
+    state: SheetScrollState,
+    scope: kotlinx.coroutines.CoroutineScope,
+    enabled: Boolean = true,
+): Modifier = pointerInput(state, enabled) {
+    if (!enabled) return@pointerInput
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val tracker = VelocityTracker()
+        var pointerPosition = Offset.Zero
+        tracker.addPosition(down.uptimeMillis, pointerPosition)
+        val gestureId = state.beginContentGesture()
+        var released = false
+        try {
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.firstOrNull { it.id == down.id }?.let {
+                    pointerPosition += it.position - it.previousPosition
+                    tracker.addPosition(it.uptimeMillis, pointerPosition)
+                }
+            } while (event.changes.any { it.pressed })
+            released = true
+        } finally {
+            val sessionId = state.endContentGesture(gestureId, cancelled = !released)
+            if (sessionId != null) {
+                val velocityY = tracker.calculateVelocity().y
+                scope.launch { state.settleContentGesture(sessionId, velocityY) }
+            }
+        }
+    }
+}
 
 /** 返回手势状态；宿主未提供返回分发器时只保留点击外部关闭。 */
 internal class BlurBottomSheetBackState(
@@ -266,47 +418,85 @@ internal fun rememberBlurBottomSheetBackState(): BlurBottomSheetBackState {
 /** 顶部拖拽把手：按下放大，拖动时回传位移与松手速度。 */
 @Composable
 internal fun BlurBottomSheetDragHandle(
-    onDrag: (Float) -> Unit = {},
-    onDragStarted: suspend () -> Unit = {},
-    onDragStopped: suspend (Float) -> Unit = {},
+    enabled: Boolean = true,
+    onDrag: (Float, Long) -> Unit = { _, _ -> },
+    onDragStarted: () -> Long = { 0L },
+    onDragStopped: suspend (Float, Long, Boolean) -> Unit = { _, _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentOnDrag by rememberUpdatedState(onDrag)
+    val currentOnDragStarted by rememberUpdatedState(onDragStarted)
+    val currentOnDragStopped by rememberUpdatedState(onDragStopped)
     val pressScale = remember { Animatable(1f) }
     val pressWidth = remember { Animatable(45f) }
     var isPressing by remember { mutableStateOf(false) }
     val handleShape = remember { ContinuousRoundedRectangle(2.dp) }
+    androidx.compose.runtime.LaunchedEffect(isPressing, enabled) {
+        val pressed = isPressing && enabled
+        val duration = if (pressed) 100 else 150
+        launch { pressScale.animateTo(if (pressed) 1.15f else 1f, tween(duration)) }
+        launch { pressWidth.animateTo(if (pressed) 55f else 45f, tween(duration)) }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(22.dp)
             .zIndex(2f)
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitFirstDown(requireUnconsumed = false)
-                        isPressing = true
-                        scope.launch {
-                            launch { pressScale.animateTo(1.15f, tween(100)) }
-                            launch { pressWidth.animateTo(55f, tween(100)) }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!currentEnabled) return@awaitEachGesture
+                    val tracker = VelocityTracker()
+                    var pointerPosition = Offset.Zero
+                    tracker.addPosition(down.uptimeMillis, pointerPosition)
+                    var sessionId: Long? = null
+                    var released = false
+                    isPressing = true
+                    try {
+                        while (currentEnabled) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            // 同一事件的前后位置处于同一坐标系，避免面板移动反向抵消手指位移。
+                            val pointerDelta = change.position - change.previousPosition
+                            pointerPosition += pointerDelta
+                            tracker.addPosition(change.uptimeMillis, pointerPosition)
+                            if (!change.pressed) {
+                                released = true
+                                break
+                            }
+                            if (change.isConsumed) break
+                            var delta = pointerDelta.y
+                            if (sessionId == null) {
+                                val totalY = pointerPosition.y
+                                val totalX = pointerPosition.x
+                                if (kotlin.math.abs(totalX) > viewConfiguration.touchSlop &&
+                                    kotlin.math.abs(totalX) > kotlin.math.abs(totalY)
+                                ) break
+                                if (kotlin.math.abs(totalY) <= viewConfiguration.touchSlop) continue
+                                sessionId = currentOnDragStarted()
+                                delta = totalY - if (totalY > 0f) viewConfiguration.touchSlop
+                                else -viewConfiguration.touchSlop
+                            }
+                            val gestureSession = sessionId
+                            change.consume()
+                            currentOnDrag(delta, gestureSession ?: continue)
                         }
-                        while (awaitPointerEvent().changes.any { it.pressed }) {
-                            // 持续跟踪直到把手抬起。
-                        }
+                    } finally {
                         isPressing = false
-                        scope.launch {
-                            launch { pressScale.animateTo(1f, tween(150)) }
-                            launch { pressWidth.animateTo(45f, tween(150)) }
+                        // 局部不可变 token 随收尾协程捕获，不读取下一手势的可变状态。
+                        val gestureSession = sessionId
+                        val velocityY = if (released) tracker.calculateVelocity().y else 0f
+                        if (gestureSession != null && currentEnabled) {
+                            scope.launch {
+                                if (currentEnabled) currentOnDragStopped(velocityY, gestureSession, released)
+                            }
                         }
                     }
                 }
-            }
-            .draggable(
-                orientation = Orientation.Vertical,
-                state = rememberDraggableState(onDrag),
-                onDragStarted = { onDragStarted() },
-                onDragStopped = { onDragStopped(it) },
-            ),
+            },
         contentAlignment = Alignment.Center,
     ) {
         Box(

@@ -62,19 +62,6 @@ internal fun openSchoolSite(context: android.content.Context) {
     }
 }
 
-@Composable
-internal fun ProjectStarEntry() {
-    val context = LocalContext.current
-    SettingGroup {
-        SettingOption(
-            title = "喜欢的话，点个 Star",
-            subtitle = "在 GitHub 支持广科课程表，谢谢你的鼓励。",
-            detail = "GitHub",
-            onClick = { openProjectHomepage(context) },
-        )
-    }
-}
-
 /** 设置二级页通用骨架：NexioUI 可折叠渐进模糊顶栏 + 玻璃返回按钮 + 左缘右滑返回手势 + 弹簧越界回弹。 */
 @Composable
 internal fun SettingSubPage(title: String, subtitle: String, onBack: () -> Unit, content: @Composable () -> Unit) {
@@ -198,7 +185,7 @@ fun AboutScreen(repo: Repository, onBack: () -> Unit) {
             SettingDivider()
             SettingOption(
                 title = "项目主页",
-                subtitle = "GitHub · 源码、反馈与 Star 支持",
+                subtitle = "GitHub · 源码与问题反馈",
                 onClick = { openProjectHomepage(hostContext) },
             )
             SettingDivider()

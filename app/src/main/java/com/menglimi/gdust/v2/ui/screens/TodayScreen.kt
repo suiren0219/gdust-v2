@@ -54,6 +54,7 @@ import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
+import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import com.menglimi.gdust.v2.ui.schedule.ScheduleTimes
@@ -84,12 +85,8 @@ fun TodayScreen(
     onServices: (() -> Unit)? = null,
     scheduleSource: String = "legacy",
 ) {
+    val active = LocalPageActive.current
     val now by rememberTodayMinuteClock()
-    var shortcutTarget by remember { mutableStateOf<CampusService?>(null) }
-    LaunchedEffect(shortcutTarget) {
-        shortcutTarget?.let(onService)
-        shortcutTarget = null
-    }
     val today = now.toLocalDate()
     val currentWeek = remember(calendar, today) {
         parseScheduleDate(calendar?.startDate.orEmpty())?.let {
@@ -118,9 +115,10 @@ fun TodayScreen(
     val coverageMissing = imported && scheduleSource != "zf_term" && !cachedWeekCoversToday
     val store = remember(repo) { repo.store }
     var todos by remember(store) { mutableStateOf(store.loadTodos()) }
-    DisposableEffect(store) {
-        val stop = store.observeTodos { todos = store.loadTodos() }
-        onDispose { stop() }
+    DisposableEffect(store, active) {
+        val stop = if (active) store.observeTodos { todos = store.loadTodos() } else null
+        if (active) todos = store.loadTodos()
+        onDispose { stop?.invoke() }
     }
     val nowMs = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     val pendingTodos = todos.filterNot { it.done }
@@ -240,7 +238,7 @@ fun TodayScreen(
                             else -> "作业、考试与日常事项"
                         },
                         warning = overdueTodos > 0,
-                        onClick = { shortcutTarget = CampusService.TODO },
+                        onClick = { if (active) onService(CampusService.TODO) },
                     )
                     CampusMetricCard(
                         label = "宿舍电量",
@@ -248,7 +246,7 @@ fun TodayScreen(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         description = if (hasPower) store.powerRoomName.ifBlank { "查看电量与走势" } else "绑定宿舍后查看电量",
                         warning = false,
-                        onClick = { shortcutTarget = CampusService.POWER },
+                        onClick = { if (active) onService(CampusService.POWER) },
                     )
                 }
             }

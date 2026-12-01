@@ -67,6 +67,7 @@ import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
+import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import com.menglimi.gdust.v2.ui.rememberSurfaceBackdrop
 import com.menglimi.gdust.v2.ui.screens.SegmentedChoice
@@ -88,6 +89,7 @@ internal fun ScheduleHeader(
     onImport: () -> Unit,
 ) {
     val ds = LocalDs.current
+    val active = LocalPageActive.current
     var showMenu by remember { mutableStateOf(false) }
     Column(
         Modifier
@@ -163,7 +165,7 @@ internal fun ScheduleHeader(
                     onClick = { showMenu = true },
                     backdrop = backdrop,
                 )
-                if (showMenu) {
+                if (active && showMenu) {
                     ScheduleMenu(
                         onChooseWeek = { showMenu = false; onChooseWeek() },
                         onDisplaySettings = { showMenu = false; onDisplaySettings() },
@@ -329,6 +331,7 @@ internal fun ScheduleLessonSheet(
     onDismissFinished: () -> Unit,
 ) {
     val ds = LocalDs.current
+    val bodyScrollState = rememberScrollState()
     LaunchedEffect(show) {
         if (!show) onDismissFinished()
     }
@@ -337,11 +340,12 @@ internal fun ScheduleLessonSheet(
         title = "课程详情",
         dimBackground = true,
         onDismissRequest = onDismiss,
+        contentCanScrollBackward = { bodyScrollState.canScrollBackward },
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(bodyScrollState)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -412,16 +416,18 @@ internal fun ScheduleDisplayDialog(
     onDismiss: () -> Unit,
 ) {
     val ds = LocalDs.current
+    val bodyScrollState = rememberScrollState()
     BlurBottomSheet(
         show = show,
         title = "课表显示设置",
         dimBackground = true,
         onDismissRequest = onDismiss,
+        contentCanScrollBackward = { bodyScrollState.canScrollBackward },
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(bodyScrollState)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp),

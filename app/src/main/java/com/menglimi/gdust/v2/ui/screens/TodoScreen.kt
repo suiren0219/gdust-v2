@@ -63,6 +63,7 @@ import com.menglimi.gdust.v2.data.groupTodos
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
+import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.widget.LocalWidgetTodoId
 import androidx.compose.material3.Icon
 import com.haooz.nexioui.button.Button as NexioButton
@@ -88,13 +89,18 @@ private val dueFormat = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
 fun TodoScreen(repo: Repository) {
     val store = repo.store
     val ds = LocalDs.current
+    val active = LocalPageActive.current
     var items by remember(store) { mutableStateOf(store.loadTodos()) }
+    var todosReady by remember(store, active) { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
-    DisposableEffect(store) {
-        val stop = store.observeTodos { items = store.loadTodos() }
-        items = store.loadTodos()
-        onDispose { stop() }
+    DisposableEffect(store, active) {
+        val stop = if (active) store.observeTodos { items = store.loadTodos() } else null
+        if (active) {
+            items = store.loadTodos()
+            todosReady = true
+        }
+        onDispose { stop?.invoke() }
     }
     val nowMs = System.currentTimeMillis()
     val groups = groupTodos(items, nowMs)
@@ -117,6 +123,7 @@ fun TodoScreen(repo: Repository) {
     val widgetTodo = LocalWidgetTodoId.current
     val requestedId = widgetTodo?.value
     var highlightedId by remember { mutableStateOf<Long?>(null) }
+    var highlightRemainingMs by remember(highlightedId) { mutableStateOf(3_000L) }
     // 页头含统计卡，仍占一个 item；加上输入卡，分组起始索引保持为 2。
     val targetIndex = requestedId?.let { id ->
         var index = 2
@@ -138,7 +145,9 @@ fun TodoScreen(repo: Repository) {
         if (doneOffset >= 0 && doneExpanded) found = index + 1 + doneOffset
         found
     }
-    LaunchedEffect(requestedId, targetIndex, items) {
+    val canLocate = active && todosReady
+    LaunchedEffect(canLocate, requestedId, targetIndex, items) {
+        if (!canLocate) return@LaunchedEffect
         val id = requestedId ?: return@LaunchedEffect
         val target = items.firstOrNull { it.id == id }
         if (target == null) {
@@ -151,10 +160,15 @@ fun TodoScreen(repo: Repository) {
             widgetTodo?.value = null
         }
     }
-    LaunchedEffect(highlightedId) {
-        if (highlightedId != null) {
-            delay(3_000L)
+    LaunchedEffect(active, highlightedId) {
+        if (!active || highlightedId == null) return@LaunchedEffect
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        try {
+            delay(highlightRemainingMs)
             highlightedId = null
+        } finally {
+            highlightRemainingMs = (highlightRemainingMs -
+                (android.os.SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0L)
         }
     }
     val startOfToday = java.time.Instant.ofEpochMilli(nowMs)

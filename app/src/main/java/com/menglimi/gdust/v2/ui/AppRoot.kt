@@ -1,7 +1,5 @@
 package com.menglimi.gdust.v2.ui
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -458,7 +456,20 @@ fun AppRoot(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) {
             Box(Modifier.fillMaxSize().layerBackdrop(rootBackdrop)) {
-                Crossfade(
+                ContinuousPageHost(
+                    retainedKeys = buildSet {
+                        if (loggedIn.value || tab.intValue == 4) add("main")
+                        if (showSettings.value) add("settings")
+                        if (showChxEntry) add("chx_entry")
+                    },
+                    resetKey = chatAccount,
+                    direction = { from, to ->
+                        when {
+                            to == "main" || to == "login" -> -1
+                            to == "settings" && from != "main" && from != "login" -> -1
+                            else -> 1
+                        }
+                    },
                     targetState = when {
                         !checked.value -> "loading"
                         showWebImport -> "web_import"
@@ -481,8 +492,6 @@ fun AppRoot(
                         !loggedIn.value -> "login"
                         else -> "main"
                     },
-                    animationSpec = tween(220),
-                    label = "root",
                 ) { state ->
                     AppWallpaperBackground(wallpaperState) {
         when (state) {
@@ -804,12 +813,12 @@ private fun MainScaffold(
     val mainBackdrop = rememberAppBackdrop(LocalDs.current.bg)
     Box(Modifier.fillMaxSize().background(Color.Transparent)) {
         Box(Modifier.fillMaxSize().layerBackdrop(mainBackdrop)) {
-            Crossfade(
-                targetState = tab,
-                animationSpec = tween(220),
-                label = "tabs",
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
+                ContinuousPageHost(
+                    targetState = tab,
+                    retainedKeys = (0..4).toSet(),
+                    resetKey = chatSessionVersion to repo.store.jobNumber,
+                    direction = { from, to -> if (to >= from) 1 else -1 },
+                ) { page ->
                 when (page) {
                     0 -> TodayScreen(
                         repo = repo,
