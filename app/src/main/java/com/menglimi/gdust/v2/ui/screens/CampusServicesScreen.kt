@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -54,10 +55,9 @@ import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.switch.Switch
 import com.haooz.nexioui.text.NexioText as Text
 import com.menglimi.gdust.v2.ui.AppCard
+import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
-import com.menglimi.gdust.v2.ui.hasActiveWallpaper
-import com.menglimi.gdust.v2.ui.wallpaperTextSurface
 
 /** 首页与服务目录共用入口定义，所有操作由 AppRoot 路由。 */
 enum class CampusService(val title: String, val description: String, val group: String) {
@@ -112,15 +112,10 @@ fun CampusServicesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text(
-                "学习、生活与提醒，都在这里",
-                fontSize = 14.sp,
-                color = if (hasActiveWallpaper()) ds.text else ds.sub,
-                modifier = Modifier.wallpaperTextSurface().padding(horizontal = 4.dp),
-            )
+            PageSubtitle("学习、生活与提醒，都在这里")
         }
         item {
-            AppCard(insideMargin = PaddingValues(0.dp), cornerRadius = 20.dp) {
+            AppCard(insideMargin = PaddingValues(0.dp)) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -156,19 +151,20 @@ fun CampusServicesScreen(
             }
         }
         services.groupBy { it.group }.forEach { (group, entries) ->
-            item(key = "heading-$group") {
-                SectionHeader(group, modifier = Modifier.padding(top = 4.dp))
-            }
+            // 分组标题与所属卡片放在同一项里，避免列表 12dp 间距把标题和卡片拉开。
             item(key = group) {
-                DashboardCard {
-                    entries.forEach { service ->
-                        ServiceActionRow(service.title, service.description, onClick = { onOpen(service) })
+                Column {
+                    SectionHeader(group)
+                    DashboardCard {
+                        entries.forEach { service ->
+                            ServiceActionRow(service.title, service.description, onClick = { onOpen(service) })
+                        }
                     }
                 }
             }
         }
         if (services.isEmpty()) item {
-            DashboardCard(insideMargin = PaddingValues(20.dp)) {
+            DashboardCard(insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
                 Text("没有找到相关服务", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = ds.text)
                 Text("试试“课表”“学习通”或“提醒”。", fontSize = 14.sp, color = ds.sub,
                     modifier = Modifier.padding(top = 8.dp))
@@ -179,7 +175,7 @@ fun CampusServicesScreen(
     }
 }
 
-/** 20dp 实底卡与 12dp 分组间距，适用于 Nexio 二级设置页。 */
+/** 默认 18dp 连续圆角实底卡与 12dp 分组间距，适用于 Nexio 二级设置页。 */
 @Composable
 internal fun NexioSettingGroup(content: @Composable ColumnScope.() -> Unit) {
     DashboardCard(content = content)
@@ -232,7 +228,6 @@ internal fun DashboardCard(
 ) {
     AppCard(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
         insideMargin = insideMargin,
         color = color,
         onClick = onClick,

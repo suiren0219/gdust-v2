@@ -61,10 +61,12 @@ object ButtonDefaults {
         // 取主题自身背景的明暗，而不是宿主的「是否深色」：宿主用强制深色覆盖主题时，
         // 按钮文字色会与背景对不上。
         color: Color = if (NexioTheme.colorScheme.background.luminance() < 0.5f) Color.White else Color.Black,
-        disabledColor: Color = NexioTheme.colorScheme.disabledSecondaryVariant,
+        // gdust-v2 修改：禁用底与可用底同为低透明覆盖，只靠文字变淡表达禁用，避免深色下出现实心灰块。
+        disabledColor: Color = color.copy(alpha = if (NexioTheme.colorScheme.background.luminance() < 0.5f) 0.12f else 0.06f),
         textColor: Color = NexioTheme.colorScheme.onSecondaryVariant,
         disabledTextColor: Color = NexioTheme.colorScheme.disabledOnSecondaryVariant,
-        alpha: Float = 0.06f,
+        // gdust-v2 修改：深色卡面上 6% 白底几乎不可见，可用态反而比禁用态更淡，深色改为 12%。
+        alpha: Float = if (NexioTheme.colorScheme.background.luminance() < 0.5f) 0.12f else 0.06f,
     ): TextButtonColors = remember(color, disabledColor, textColor, disabledTextColor, alpha) {
         TextButtonColors(
             color = color,

@@ -5,7 +5,6 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import com.haooz.nexioui.text.NexioText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -65,12 +63,11 @@ fun ChxNotificationScreen(repo: Repository, onBack: () -> Unit) {
             )
         }
         CardExpand(visible = error) {
-            Text("无法打开系统设置，请在设置中手动开启通知使用权。", fontSize = 13.sp, color = ds.danger)
+            FootnoteText("无法打开系统设置，请在设置中手动开启通知使用权。", color = ds.danger)
         }
         Spacer(Modifier.height(8.dp))
-        Text(
+        FootnoteText(
             "仅新收到的通知会加入待办。学习通未推送或通知未包含具体事项时不会生成待办；截止时间以原通知为准。关闭开关后不再采集，已有待办可手动删除。",
-            fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub,
         )
     }
 }

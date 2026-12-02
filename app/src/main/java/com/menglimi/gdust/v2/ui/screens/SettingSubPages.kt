@@ -4,15 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.haooz.nexioui.overscroll.overScrollVertical
@@ -26,7 +23,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -66,7 +62,6 @@ internal fun openSchoolSite(context: android.content.Context) {
 @Composable
 internal fun SettingSubPage(title: String, subtitle: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     androidx.activity.compose.BackHandler { onBack() }
-    val ds = LocalDs.current
 
     NexioPageScaffold(
         title = title,
@@ -84,13 +79,7 @@ internal fun SettingSubPage(title: String, subtitle: String, onBack: () -> Unit,
                 .padding(top = scaffoldPadding.calculateTopPadding(), bottom = scaffoldPadding.calculateBottomPadding()),
         ) {
             if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = ds.sub,
-                    modifier = Modifier.padding(horizontal = 4.dp).padding(bottom = 12.dp),
-                )
+                PageSubtitle(subtitle, Modifier.padding(bottom = AppUiTokens.CardGap))
             }
             content()
         }
@@ -117,7 +106,11 @@ fun ProfileScreen(repo: Repository, onBack: () -> Unit, offlinePreview: Boolean 
         SettingGroup {
             SettingOption(title = "生日祝福", subtitle = "仅保存教务返回的月日，生日当天祝福一次；不推算年龄。", detail = birthdayStatus)
             SettingEditor {
-                NexioActionButton(if (birthdayReading) "正在读取…" else "从教务读取生日", enabled = !offlinePreview && !birthdayReading) {
+                NexioActionButton(
+                    if (birthdayReading) "正在读取…" else "从教务读取生日",
+                    enabled = !offlinePreview && !birthdayReading,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     if (offlinePreview) return@NexioActionButton
                     birthdayReading = true
                     scope.launch {
@@ -157,11 +150,7 @@ fun ProfileScreen(repo: Repository, onBack: () -> Unit, offlinePreview: Boolean 
                 modifier = Modifier.padding(AppUiTokens.CardPadding),
             )
         }
-        Text(
-            "版本 $version · 作者 $APP_AUTHOR",
-            fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).wrapContentSize(Alignment.Center),
-        )
+        FootnoteText("版本 $version · 作者 $APP_AUTHOR")
     }
 }
 
@@ -217,7 +206,6 @@ fun AboutScreen(repo: Repository, onBack: () -> Unit) {
                 modifier = Modifier.padding(AppUiTokens.CardPadding),
             )
         }
-        Spacer(Modifier.height(10.dp))
         SectionHeader("第三方开源组件")
         SettingGroup {
             Column(Modifier.padding(AppUiTokens.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -226,12 +214,7 @@ fun AboutScreen(repo: Repository, onBack: () -> Unit) {
                     fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub)
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "广科课程表 · 由 $APP_AUTHOR 制作 · AGPL-3.0 开源\n个人项目，与广东科技学院官方无关 · 界面组件来自 NexioUI & SoftGlass",
-            fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).wrapContentSize(Alignment.Center),
-        )
+        FootnoteText("广科课程表 · 由 $APP_AUTHOR 制作 · AGPL-3.0 开源\n个人项目，与广东科技学院官方无关 · 界面组件来自 NexioUI & SoftGlass")
     }
 }
 
@@ -239,7 +222,7 @@ fun AboutScreen(repo: Repository, onBack: () -> Unit) {
 private fun UpdateItem(title: String, desc: String) {
     val ds = LocalDs.current
     Column {
-        Text("• $title", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = ds.text)
+        Text("• $title", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ds.text)
         Text(desc, fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub, modifier = Modifier.padding(start = 14.dp, top = 2.dp))
     }
 }

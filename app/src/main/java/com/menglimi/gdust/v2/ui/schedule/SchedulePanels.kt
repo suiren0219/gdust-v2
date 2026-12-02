@@ -48,9 +48,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheet
-import com.haooz.nexioui.button.Button
-import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowUpDown
 import com.haooz.nexioui.icon.basic.Check
@@ -70,7 +67,9 @@ import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import com.menglimi.gdust.v2.ui.rememberSurfaceBackdrop
+import com.menglimi.gdust.v2.ui.screens.NexioActionButton
 import com.menglimi.gdust.v2.ui.screens.SegmentedChoice
+import com.menglimi.gdust.v2.ui.screens.SettingActionText
 import com.menglimi.gdust.v2.ui.screens.SettingDivider
 import com.menglimi.gdust.v2.ui.screens.nexioPagePadding
 import java.time.LocalDate
@@ -143,14 +142,7 @@ internal fun ScheduleHeader(
                 )
             }
             if (currentWeek in 1..totalWeeks && week != currentWeek) {
-                FlatTextButton(
-                    text = "回本周",
-                    onClick = onCurrentWeek,
-                    minHeight = 38.dp,
-                    cornerRadius = 100.dp,
-                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
+                NexioActionButton(text = "回本周", onClick = onCurrentWeek)
             }
             NexioTopBarGlassIconButton(
                 icon = NexioIcons.Basic.ArrowUpDown,
@@ -209,7 +201,6 @@ private fun ScheduleMenu(
     ) {
         AppCard(
             modifier = Modifier.width(216.dp),
-            cornerRadius = 20.dp,
             insideMargin = PaddingValues(vertical = 6.dp),
         ) {
             ScheduleMenuItem("选择周次", NexioIcons.Basic.FastForward, onChooseWeek)
@@ -260,7 +251,7 @@ internal fun WeekPickerDialog(
         summary = "共 $totalWeeks 周",
         onDismissRequest = onDismiss,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 66.dp),
                 state = gridState,
@@ -271,10 +262,11 @@ internal fun WeekPickerDialog(
                 items((1..totalWeeks).toList(), key = { it }) { week ->
                     val picked = week == selectedWeek
                     val count = weekCounts[week] ?: 0
+                    // 弹窗面板内的次级底面用 ds.inset：深色下 ds.bg 是纯黑，会在面板里挖出黑洞。
                     AppCard(
                         modifier = Modifier.heightIn(min = 72.dp).semantics { selected = picked },
-                        cornerRadius = 14.dp,
-                        color = if (picked) ds.accent.copy(alpha = 0.18f).compositeOver(ds.card) else ds.bg,
+                        cornerRadius = AppUiTokens.ItemCorner,
+                        color = if (picked) ds.accent.copy(alpha = 0.18f).compositeOver(ds.card) else ds.inset,
                         onClick = { onPick(week) },
                     ) {
                         Column(
@@ -302,20 +294,18 @@ internal fun WeekPickerDialog(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FlatTextButton(
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingActionText(
                     text = "取消",
                     onClick = onDismiss,
-                    cornerRadius = 100.dp,
                     modifier = Modifier.weight(1f),
                 )
-                Button(
-                    onClick = { onPick(currentWeek) },
+                NexioActionButton(
+                    text = "回本周",
                     enabled = currentWeek in 1..totalWeeks,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                    cornerRadius = 100.dp,
                     modifier = Modifier.weight(1f),
-                ) { Text("回本周") }
+                    onClick = { onPick(currentWeek) },
+                )
             }
         }
     }
@@ -359,7 +349,7 @@ internal fun ScheduleLessonSheet(
                     insideMargin = PaddingValues(AppUiTokens.CardPadding),
                     color = surface,
                 ) {
-                    Text(lesson.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ds.text)
+                    Text(lesson.name, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
                     Text(
                         formatScheduleWeeks(lesson.weeks, allWeeks),
                         fontSize = 13.sp,
@@ -386,12 +376,11 @@ internal fun ScheduleLessonSheet(
                     }
                 }
             }
-            Button(
-                onClick = onDismiss,
+            NexioActionButton(
+                text = "知道了",
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                cornerRadius = 100.dp,
-            ) { Text("知道了") }
+                onClick = onDismiss,
+            )
         }
     }
 }
@@ -430,7 +419,7 @@ internal fun ScheduleDisplayDialog(
                 .verticalScroll(bodyScrollState)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
         ) {
             AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -479,12 +468,11 @@ internal fun ScheduleDisplayDialog(
                     title = "智能隐藏无课周末",
                 )
             }
-            Button(
-                onClick = onDismiss,
+            NexioActionButton(
+                text = "完成",
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                cornerRadius = 100.dp,
-            ) { Text("完成") }
+                onClick = onDismiss,
+            )
         }
     }
 }
@@ -513,13 +501,14 @@ internal fun ScheduleTermDialog(
         summary = if (year.isNotBlank()) "$year 学年" else "选择学期",
         onDismissRequest = onDismiss,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             listOf("3" to "第一学期", "12" to "第二学期").forEach { (code, label) ->
                 val picked = code == current
                 AppCard(
                     modifier = Modifier.fillMaxWidth().semantics { selected = picked },
+                    cornerRadius = AppUiTokens.ItemCorner,
                     insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                    color = if (picked) ds.accent.copy(alpha = 0.18f).compositeOver(ds.card) else ds.bg,
+                    color = if (picked) ds.accent.copy(alpha = 0.18f).compositeOver(ds.card) else ds.inset,
                     onClick = { if (picked) onDismiss() else onPick(code) },
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -541,10 +530,9 @@ internal fun ScheduleTermDialog(
                 lineHeight = 17.sp,
                 color = ds.sub,
             )
-            FlatTextButton(
+            SettingActionText(
                 text = "取消",
                 onClick = onDismiss,
-                cornerRadius = 100.dp,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

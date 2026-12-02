@@ -47,13 +47,8 @@ class App : Application() {
         WidgetRefreshScheduler.ensureScheduled(this)
         // 加密存储初始化较重（读 keystore 100–500ms）：挪到后台线程预热，主线程不再卡
         Thread { repo.store.warmSecure() }.start()
+        // 发布配置会统一补排电量与学校同步；无需再分别 schedule/cancel 同一调度器。
         repo.store.publishPowerWorkerConfig()
-        // 四小时学校会话维护与电量采样共用调度；只有明确认证失效才提醒重新扫码。
-        if (repo.store.autoSyncEnabled && (repo.store.hasSession || repo.store.casTicket.isNotBlank() || repo.hasTeachingSession())) {
-            com.menglimi.gdust.v2.work.ScheduleSyncWorker.schedule(this)
-        } else {
-            com.menglimi.gdust.v2.work.ScheduleSyncWorker.cancel(this)
-        }
         com.menglimi.gdust.v2.work.ClassDndAlarms.initialize(this)
         // 课程提醒（课前 + 次日）；开关在设置里控制
         if (repo.store.reminderEnabled) {

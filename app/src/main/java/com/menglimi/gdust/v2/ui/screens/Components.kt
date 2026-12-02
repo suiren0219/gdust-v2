@@ -30,6 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -67,6 +70,7 @@ import com.haooz.nexioui.textfield.TextField as NexioTextField
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.shape.ContinuousCapsule
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
@@ -112,14 +116,94 @@ fun PageTitle(title: String, subtitle: String? = null, onBack: (() -> Unit)? = n
     }
 }
 
+/** 分组标题，与折叠大标题左缘对齐；[trailing] 为右侧计数等短说明。 */
 @Composable
-fun SectionHeader(text: String, modifier: Modifier = Modifier) {
-    SmallTitle(
+fun SectionHeader(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
+    val ds = LocalDs.current
+    val color = if (hasActiveWallpaper()) ds.text else ds.sub
+    val margin = PaddingValues(horizontal = AppUiTokens.TextInset, vertical = 8.dp)
+    if (trailing == null) {
+        SmallTitle(
+            text = text,
+            textColor = color,
+            insideMargin = margin,
+            modifier = modifier.padding(top = 6.dp).wallpaperTextSurface().semantics { heading() },
+        )
+        return
+    }
+    Row(
+        modifier = modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SmallTitle(
+            text = text,
+            textColor = color,
+            insideMargin = margin,
+            modifier = Modifier.weight(1f, fill = false).wallpaperTextSurface().semantics { heading() },
+        )
+        Text(
+            text = trailing,
+            fontSize = AppUiTokens.CaptionSize,
+            color = color,
+            maxLines = 1,
+            modifier = Modifier.wallpaperTextSurface().padding(margin),
+        )
+    }
+}
+
+/** 折叠大标题下方的页面说明，作为正文第一项放置。 */
+@Composable
+fun PageSubtitle(text: String, modifier: Modifier = Modifier) {
+    val ds = LocalDs.current
+    Text(
         text = text,
-        textColor = if (hasActiveWallpaper()) LocalDs.current.text else LocalDs.current.sub,
-        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        modifier = modifier.padding(top = 6.dp).wallpaperTextSurface().semantics { heading() },
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        color = if (hasActiveWallpaper()) ds.text else ds.sub,
+        modifier = modifier
+            .padding(horizontal = AppUiTokens.TextInset - 4.dp)
+            .wallpaperTextSurface()
+            .padding(horizontal = 4.dp),
     )
+}
+
+/** 卡片之间的说明脚注，与分组标题同一左缘。 */
+@Composable
+fun FootnoteText(text: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+    val ds = LocalDs.current
+    Text(
+        text = text,
+        fontSize = AppUiTokens.CaptionSize,
+        lineHeight = 19.sp,
+        color = color.takeOrElse { if (hasActiveWallpaper()) ds.text else ds.sub },
+        modifier = modifier
+            .padding(horizontal = AppUiTokens.TextInset - 4.dp)
+            .wallpaperTextSurface()
+            .padding(horizontal = 4.dp),
+    )
+}
+
+/** 设置入口图标底色，取自 Nexio 设置页色板；不随深浅色变化。 */
+object SettingsAccents {
+    val Blue = Color(0xFF3482FF)
+    val Green = Color(0xFF1DCD3A)
+    val Purple = Color(0xFF7767F9)
+    val Red = Color(0xFFFA382E)
+    val Orange = Color(0xFFFF8A00)
+    val Gray = Color(0xFF8C9DB0)
+}
+
+/** 设置目录等列表行的彩色图标底块（28dp / 8dp 连续圆角 / 白色字形）。 */
+@Composable
+fun AppIconTile(icon: ImageVector, color: Color, modifier: Modifier = Modifier, size: Dp = 28.dp) {
+    val shape = remember(size) { ContinuousRoundedRectangle(size * (8f / 28f)) }
+    Box(
+        modifier = modifier.size(size).clip(shape).background(color),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(size * (22f / 28f)), tint = Color.White)
+    }
 }
 
 @Composable
@@ -302,6 +386,8 @@ fun <T> SegmentedChoice(
     val ds = LocalDs.current
     val haptic = LocalHapticFeedback.current
     val capsule = remember { ContinuousCapsule() }
+    // 深色下卡面比填充底更暗，选中块改为在填充底上提亮，保持“浮起”的层次。
+    val pickedColor = if (ds.isDark) Color.White.copy(alpha = 0.14f).compositeOver(ds.breakBar) else ds.card
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -318,7 +404,7 @@ fun <T> SegmentedChoice(
                     .weight(1f)
                     .heightIn(min = 40.dp)
                     .clip(capsule)
-                    .background(if (picked) ds.card else Color.Transparent)
+                    .background(if (picked) pickedColor else Color.Transparent)
                     .selectable(
                         selected = picked,
                         role = Role.RadioButton,
@@ -449,8 +535,9 @@ fun NexioActionButton(
 ) {
     val ds = LocalDs.current
     val haptic = LocalHapticFeedback.current
+    val actionColor = if (danger) ds.dangerAction else ds.primaryAction
     val colors = ButtonDefaults.buttonColorsPrimary(
-        color = if (danger) ds.danger else ds.accent,
+        color = actionColor,
         disabledColor = ds.breakBar,
         contentColor = Color.White,
         disabledContentColor = ds.sub,
@@ -505,7 +592,7 @@ fun SettingActionText(
     minHeight: Dp = 44.dp,
     cornerRadius: Dp = 100.dp,
     insideMargin: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-    textStyle: TextStyle = TextStyle(fontSize = 14.sp),
+    textStyle: TextStyle = TextStyle(fontSize = 15.sp),
     colors: TextButtonColors = ButtonDefaults.textButtonColors(),
 ) {
     FlatTextButton(

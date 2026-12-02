@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.menglimi.gdust.v2.data.Store
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -184,6 +186,9 @@ class WallpaperState internal constructor(
 
 val LocalWallpaperState = androidx.compose.runtime.staticCompositionLocalOf<WallpaperState?> { null }
 
+/** 只记录壁纸的独立兄弟图层，卡片采样不会再包含卡片自身。 */
+internal val LocalWallpaperBackdrop = androidx.compose.runtime.staticCompositionLocalOf<GlassBackdrop?> { null }
+
 /** 仅绘制主题底色与自定义壁纸图层，便于在单页 SoftGlass 采样层内复用，避免顶栏渐进模糊丢失壁纸背景。 */
 @Composable
 fun AppWallpaperLayer(
@@ -211,9 +216,13 @@ fun AppWallpaperBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    CompositionLocalProvider(LocalWallpaperState provides state) {
+    val wallpaperBackdrop = rememberAppBackdrop(LocalDs.current.bg)
+    CompositionLocalProvider(
+        LocalWallpaperState provides state,
+        LocalWallpaperBackdrop provides wallpaperBackdrop,
+    ) {
         Box(modifier.fillMaxSize()) {
-            AppWallpaperLayer(state)
+            AppWallpaperLayer(state, Modifier.layerBackdrop(wallpaperBackdrop))
             content()
         }
     }

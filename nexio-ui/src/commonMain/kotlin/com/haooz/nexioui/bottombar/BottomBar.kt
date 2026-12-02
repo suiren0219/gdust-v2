@@ -1,5 +1,7 @@
 package com.haooz.nexioui.bottombar
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -116,6 +119,10 @@ data class BottomBarAction(
  * @param tabWidthFraction 单个页签占可用宽度的比例。
  * @param iconSize 图标尺寸。
  * @param labelFontSize 标签字号。
+ * @param selectedTint 选中页签的图标与文字色；未指定时与其他页签同色。
+ * @param showSelection 是否显示选中胶囊与选中色；当前页不属于任一页签时传 false。
+ *
+ * gdust-v2 修改：新增 [selectedTint] 与 [showSelection]，默认值保持上游表现。
  */
 @Composable
 fun BottomBar(
@@ -130,6 +137,8 @@ fun BottomBar(
     tabWidthFraction: Float = BottomBarDefaults.TabWidthFraction,
     iconSize: Dp = BottomBarDefaults.IconSize,
     labelFontSize: TextUnit = BottomBarDefaults.LabelFontSize,
+    selectedTint: Color = Color.Unspecified,
+    showSelection: Boolean = true,
 ) {
     if (items.isEmpty()) return
 
@@ -306,20 +315,28 @@ fun BottomBar(
                     .then(pillHighlight.modifier)
                     .clip(ContinuousCapsule()),
             )
-            Box(
-                modifier = Modifier.capsuleSliderPill(
-                    selector = capsule,
-                    heightPx = selectorHeightPx,
-                    pressProgress = { pillHighlight.pressProgress },
-                ),
-            )
+            if (showSelection) {
+                Box(
+                    modifier = Modifier.capsuleSliderPill(
+                        selector = capsule,
+                        heightPx = selectorHeightPx,
+                        pressProgress = { pillHighlight.pressProgress },
+                    ),
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                items.forEach { item ->
+                items.forEachIndexed { index, item ->
+                    val picked = showSelection && selectedTint.isSpecified && index == currentIndex
+                    val tint by animateColorAsState(
+                        targetValue = if (picked) selectedTint else iconTint,
+                        animationSpec = tween(160),
+                        label = "bottomBarTint",
+                    )
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -333,13 +350,13 @@ fun BottomBar(
                             imageVector = item.icon,
                             contentDescription = item.contentDescription,
                             modifier = Modifier.size(iconSize),
-                            tint = iconTint,
+                            tint = tint,
                         )
                         NexioText(
                             text = item.label,
                             fontSize = labelFontSize,
                             fontWeight = FontWeight.Medium,
-                            color = iconTint,
+                            color = tint,
                             maxLines = 1,
                         )
                     }

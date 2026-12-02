@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.TextStyle
 import com.haooz.nexioui.button.ButtonDefaults
@@ -34,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +49,8 @@ import com.menglimi.gdust.v2.data.noticeWebUrl
 import com.menglimi.gdust.v2.data.readId
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.softglass.shape.ContinuousCapsule
+import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.GlassCard
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
@@ -122,12 +124,7 @@ fun NoticeScreen(
                 .padding(horizontal = nexioPagePadding())
                 .padding(top = scaffoldPadding.calculateTopPadding(), bottom = scaffoldPadding.calculateBottomPadding()),
         ) {
-            Text(
-                "学校公告与新闻 · 手动刷新",
-                fontSize = 14.sp,
-                color = ds.sub,
-                modifier = Modifier.padding(horizontal = 4.dp).padding(bottom = 12.dp),
-            )
+            PageSubtitle("学校公告与新闻 · 手动刷新", Modifier.padding(bottom = 12.dp))
             SegmentedChoice(
                 options = listOf(
                     NoticeSource.PORTAL to "门户",
@@ -137,16 +134,13 @@ fun NoticeScreen(
                 selected = source,
                 onSelect = { if (!preview && it != source) onSourceChange(it) },
             )
-            Text(
+            FootnoteText(
                 when (source) {
                     NoticeSource.PORTAL -> "门户通知 · 部分原文会打开钉钉通知列表"
                     NoticeSource.ACADEMIC -> "教务处公开公告 · 无需门户登录 · 点击刷新获取"
                     NoticeSource.CAMPUS -> "学校官网新闻"
                 },
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-                color = ds.sub,
-                modifier = Modifier.padding(vertical = 10.dp),
+                Modifier.padding(vertical = 10.dp),
             )
             SegmentedChoice(
                 options = listOf(
@@ -163,7 +157,7 @@ fun NoticeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
+                    FootnoteText(
                         when {
                             loading -> "正在更新$label…"
                             error != null -> error
@@ -172,17 +166,12 @@ fun NoticeScreen(
                             updatedAt > 0L -> "暂无$label"
                             else -> "点击刷新获取通知"
                         },
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp,
-                        color = if (error != null && !loading) ds.danger else ds.sub,
+                        color = if (error != null && !loading) ds.danger else Color.Unspecified,
                     )
                     if (updatedLabel != null) {
-                        Text(
+                        FootnoteText(
                             if (loading || error != null) "保留上次结果 · $updatedLabel 更新"
                             else "上次更新 $updatedLabel",
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                            color = ds.sub,
                         )
                     }
                 }
@@ -192,8 +181,8 @@ fun NoticeScreen(
             Spacer(Modifier.height(12.dp))
 
             GlassCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("AI 总结", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("AI 总结", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
                     Text(
                         if (preview) "离线预览 · AI 请求、配置读取与摘要读取均已禁用。"
                         else if (store.hasLlm) "将当前来源的 ${notices.size} 条公告标题交给你配置的模型"
@@ -202,8 +191,13 @@ fun NoticeScreen(
                         lineHeight = 20.sp,
                         color = ds.sub,
                     )
+                    // 主次按钮整宽同高，上方多留 4dp 与说明文字分开。
                     if (!preview && !store.hasLlm) {
-                        NexioActionButton(text = "配置 AI 服务", onClick = { if (!preview) onConfigureAi() })
+                        NexioActionButton(
+                            text = "配置 AI 服务",
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            onClick = { if (!preview) onConfigureAi() },
+                        )
                     }
                     summary?.let { Text(it, fontSize = 15.sp, lineHeight = 23.sp, color = ds.text) }
                     if (summaryError.isNotEmpty()) {
@@ -212,6 +206,7 @@ fun NoticeScreen(
                     NexioActionButton(
                         text = if (summarizing) "总结中…" else if (summary == null) "AI 总结当前公告" else "重新总结",
                         enabled = !preview && store.hasLlm && !summarizing && !loading && notices.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     ) {
                         if (preview) return@NexioActionButton
                         val session = repo.portalSession()
@@ -273,12 +268,9 @@ fun NoticeScreen(
                     }
                 }
                 else -> {
-                    Text(
+                    FootnoteText(
                         "打开浏览器后标为已读，仅作本机标记，不代表原文已加载或阅读。",
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp,
-                        color = ds.sub,
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        Modifier.padding(bottom = 8.dp),
                     )
                     if (unreadCount > 0) {
                         Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
@@ -321,12 +313,12 @@ fun NoticeScreen(
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (unread) {
-                                        Box(Modifier.size(8.dp).background(ds.accent, CircleShape))
+                                        Box(Modifier.size(8.dp).background(ds.accent, ContinuousCapsule))
                                         Spacer(Modifier.width(6.dp))
                                     }
                                     Text(
                                         notice.title,
-                                        fontSize = 17.sp,
+                                        fontSize = AppUiTokens.CardTitleSize,
                                         lineHeight = 24.sp,
                                         fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium,
                                         color = ds.text,
@@ -346,7 +338,8 @@ fun NoticeScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                     if (notice.type.isNotBlank()) {
-                                        Text(notice.type, fontSize = 13.sp, lineHeight = 20.sp, color = ds.accent)
+                                        // 分类标签不可单独点按，不用强调蓝。
+                                        Text(notice.type, fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub)
                                     }
                                     openErrors[notice]?.let {
                                         Text(it, fontSize = 13.sp, lineHeight = 20.sp, color = ds.danger)

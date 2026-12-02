@@ -3,7 +3,6 @@ package com.menglimi.gdust.v2.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +17,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -86,50 +84,44 @@ fun ChxCoursesScreen(
 
     SettingSubPage("课程与任务进度", if (offlineOverview != null) "离线演示 · 虚构课程数据" else "学习通 · 当前课程页", onBack) {
         if (offlineOverview != null) {
-            Text("离线演示 · 不访问学校账户、Cookie 或网络服务。", fontSize = 13.sp, color = ds.sub)
+            FootnoteText("离线演示 · 不访问学校账户、Cookie 或网络服务。")
             Spacer(Modifier.height(8.dp))
         }
-        Text(
-            "任务点进度与作业待办分别统计。",
-            fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub,
+        FootnoteText("任务点进度与作业待办分别统计。")
+        Spacer(Modifier.height(12.dp))
+        NexioActionButton(
+            text = if (state.loading) "重新刷新" else "刷新课程",
+            modifier = Modifier.fillMaxWidth(),
+            onClick = controller::refresh,
         )
-        Spacer(Modifier.height(16.dp))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            NexioActionButton(
-                text = if (state.loading) "重新刷新" else "刷新课程",
-                onClick = controller::refresh,
-            )
-        }
         if (state.loading) {
             Spacer(Modifier.height(12.dp))
             NexioLinearProgressIndicator(colors = NexioProgressIndicatorDefaults.progressIndicatorColors(
                 foregroundColor = ds.accent, backgroundColor = ds.breakBar,
             ))
-            Text("正在读取课程与任务点进度…", fontSize = 13.sp, color = ds.sub,
-                modifier = Modifier.padding(top = 8.dp))
+            FootnoteText("正在读取课程与任务点进度…", Modifier.padding(top = 8.dp))
         }
         requestPause?.let { stopped ->
-            Text("学习通读取已暂停。" + stopped.exception().message.orEmpty(), color = ds.danger,
-                fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp))
+            FootnoteText("学习通读取已暂停。" + stopped.exception().message.orEmpty(),
+                Modifier.padding(top = 8.dp), color = ds.danger)
         }
         if (state.authRequired || requestPause != null) {
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                NexioActionButton(
-                    if (requestPause != null) "打开网页验证并检查恢复" else "重新连接学习通",
-                    enabled = !offlineMode,
-                    onClick = {
-                        if (requestPause != null) onOpenCourse(com.menglimi.gdust.v2.data.ChxSso.HOME)
-                        else onLogin()
-                    },
-                )
-            }
+            Spacer(Modifier.height(12.dp))
+            NexioActionButton(
+                if (requestPause != null) "打开网页验证并检查恢复" else "重新连接学习通",
+                enabled = !offlineMode,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    if (requestPause != null) onOpenCourse(com.menglimi.gdust.v2.data.ChxSso.HOME)
+                    else onLogin()
+                },
+            )
         }
         state.error?.let { message ->
             Spacer(Modifier.height(AppUiTokens.CardGap))
             AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
                 Text(if (state.authRequired) "需要重新连接" else "课程读取失败", color = ds.danger,
-                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold)
                 Text(if (state.overview == null) "可重新连接或刷新后再试。" else "已保留上次读取的课程。",
                     fontSize = 13.sp, color = ds.sub, modifier = Modifier.padding(top = 8.dp))
                 ChxReadDetails(message)
@@ -138,30 +130,28 @@ fun ChxCoursesScreen(
         val overview = state.overview
         if (overview != null) {
             if (state.stale) {
-                Text("以下为上次读取的结果，刷新尚未成功。", color = ds.danger, fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 8.dp))
+                FootnoteText("以下为上次读取的结果，刷新尚未成功。", Modifier.padding(top = 8.dp), color = ds.danger)
             }
             val time = remember(overview.loadedAt) {
                 SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(overview.loadedAt))
             }
-            Text("最近读取 $time", fontSize = 13.sp, color = ds.sub, modifier = Modifier.padding(top = 12.dp))
+            FootnoteText("最近读取 $time", Modifier.padding(top = 12.dp))
             overview.progressError?.let { message ->
                 val missing = overview.courses.count { it.progress == null }
                 Spacer(Modifier.height(AppUiTokens.CardGap))
                 AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                    Text("进度读取未完成", color = ds.danger, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("进度读取未完成", color = ds.danger, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold)
                     Text("已读取 ${overview.courses.size - missing} 门 · 未读取 $missing 门",
                         fontSize = 13.sp, color = ds.sub, modifier = Modifier.padding(top = 8.dp))
                     ChxReadDetails(message)
                 }
             }
-            SectionHeader("当前课程页 · ${overview.courses.size} 门")
+            SectionHeader("当前课程页", trailing = "${overview.courses.size} 门")
             Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
                 overview.courses.forEach { course -> ChxCourseItem(course, onOpenCourse) }
             }
         } else if (!state.loading && state.error == null) {
-            Text("尚未读取课程，请刷新。", fontSize = 13.sp, color = ds.sub,
-                modifier = Modifier.padding(top = 12.dp))
+            FootnoteText("尚未读取课程，请刷新。", Modifier.padding(top = 12.dp))
         }
     }
 }
@@ -174,8 +164,8 @@ private fun ChxCourseItem(course: ChxCourse, onOpenCourse: (String) -> Unit) {
         insideMargin = PaddingValues(AppUiTokens.CardPadding),
         onClick = { onOpenCourse(course.url) },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(course.name, fontSize = 18.sp, lineHeight = 25.sp,
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(course.name, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp,
                 fontWeight = FontWeight.SemiBold, color = ds.text)
             if (course.description.isNotBlank()) {
                 Text(course.description, fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub)
@@ -187,7 +177,7 @@ private fun ChxCourseItem(course: ChxCourse, onOpenCourse: (String) -> Unit) {
                 val percent = BigDecimal.valueOf(progress.jobRate).stripTrailingZeros().toPlainString()
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("任务点完成率", fontSize = 13.sp, color = ds.sub)
-                    Text("$percent%", fontSize = 34.sp, lineHeight = 40.sp,
+                    Text("$percent%", fontSize = AppUiTokens.MetricSize, lineHeight = 40.sp,
                         fontWeight = FontWeight.Bold, color = ds.text)
                     Text("任务点 ${progress.jobFinishCount} / ${progress.jobCount}", fontSize = 13.sp, color = ds.sub)
                 }

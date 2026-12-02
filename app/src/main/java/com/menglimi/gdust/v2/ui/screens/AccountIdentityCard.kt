@@ -22,11 +22,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,8 +37,6 @@ import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import androidx.compose.material3.Icon
-import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.ContactsCircle
 import com.haooz.nexioui.text.NexioText as Text
@@ -105,7 +101,7 @@ internal fun AccountIdentityContent(
                         !hasIdentity -> "未登录"
                         revealed -> name.ifBlank { "个人信息" }
                         else -> "*****"
-                    }, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
+                    }, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
                     Text(if (hasIdentity) "广东科技学院 · " + if (revealed) account.ifBlank { "—" } else "*****"
                         else "广东科技学院 · 本机数据与偏好", fontSize = 13.sp, color = ds.sub)
                     if (hasIdentity) Text(if (revealed) "点按隐藏姓名与学号" else "点按展开姓名与学号", fontSize = 12.sp, color = ds.sub)
@@ -113,32 +109,21 @@ internal fun AccountIdentityContent(
             }
         }
         Spacer(Modifier.height(12.dp))
-        val actionColors = ButtonDefaults.textButtonColors(
-            disabledColor = (if (ds.isDark) Color.White else Color.Black).copy(alpha = 0.06f),
-        )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(state.label, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 color = if (state == AccountLoginState.EXPIRED) ds.danger else ds.text,
                 modifier = Modifier.weight(1f))
-            if (canVerify) FlatTextButton(
+            if (canVerify) SettingActionText(
                 text = "验证登录",
                 enabled = state != AccountLoginState.CHECKING,
                 onClick = onVerify,
-                minHeight = 44.dp,
-                cornerRadius = 100.dp,
                 insideMargin = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                textStyle = TextStyle(fontSize = 14.sp),
-                colors = actionColors,
             )
-            if (revealed && onOpenProfile != null) FlatTextButton(
+            if (revealed && onOpenProfile != null) SettingActionText(
                 text = "个人信息",
                 onClick = onOpenProfile,
-                minHeight = 44.dp,
-                cornerRadius = 100.dp,
                 insideMargin = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                textStyle = TextStyle(fontSize = 14.sp),
-                colors = actionColors,
             )
         }
     }

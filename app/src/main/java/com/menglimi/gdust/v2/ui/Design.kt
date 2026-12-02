@@ -25,8 +25,14 @@ data class Ds(
     val breakBar: Color,
     val danger: Color,
     val isDark: Boolean,
+    /** 卡片内嵌的次级底面（日期框、内嵌列表、输入区）；深色下不透出纯黑页面底。 */
+    val inset: Color,
 ) {
     val brandBlue: Color get() = accent
+    /** 主操作按钮白字需满足常规文字对比度；链接与选中态继续使用 accent。 */
+    val primaryAction: Color get() = Color(0xFF0066CC)
+    /** 危险操作按钮使用满足白字对比度的深红底，不影响错误状态文字色。 */
+    val dangerAction: Color get() = Color(0xFFB3261E)
     val success: Color get() = Color(0xFF36D267)
     val successTint: Color get() = if (isDark) success.copy(alpha = 0.16f).compositeOver(card) else Color(0xFFDEFAE4)
     val chartGreen: Color get() = if (isDark) Color(0xFF4ADE80) else Color(0xFF23C55E)
@@ -54,9 +60,11 @@ fun dsFor(dark: Boolean): Ds {
         sub = colors.onSurfaceVariantSummary,
         accent = colors.primary,
         accentSoft = colors.primary.copy(alpha = if (dark) 0.20f else 0.10f).compositeOver(colors.surfaceContainer),
-        breakBar = colors.surfaceContainerHigh,
+        // 深色卡面与 surfaceContainerHigh 同为 #242424，填充色需单独提亮才能在卡内辨认。
+        breakBar = if (dark) Color(0xFF363636) else colors.surfaceContainerHigh,
         danger = colors.error,
         isDark = dark,
+        inset = if (dark) Color(0xFF2E2E2E) else colors.surface,
     )
 }
 

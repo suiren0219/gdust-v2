@@ -209,10 +209,17 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             val powerAt = PowerQueryPolicy.nextSampleAt(now, prefs.getLong("last_sample", 0L),
                 prefs.getLong("last_attempt", 0L), plan(ctx, prefs, now).intervalMinutes, start, end, ZoneId.systemDefault())
             val at = ScheduleSyncPolicy.nextWakeAt(powerAt, syncAt) ?: return null
-            val generation = if (policy == ExistingWorkPolicy.REPLACE) UUID.randomUUID().toString()
+            val scheduledAt = prefs.getLong("scheduled_at", 0L).takeIf { it > 0 }
+            val nextPolicy = if (BackgroundSchedulePolicy.shouldReplace(at, scheduledAt,
+                    continuing = policy == ExistingWorkPolicy.APPEND_OR_REPLACE,
+                    replace = policy == ExistingWorkPolicy.REPLACE)) ExistingWorkPolicy.REPLACE else policy
+            val generation = if (nextPolicy == ExistingWorkPolicy.REPLACE) UUID.randomUUID().toString()
                 else prefs.getString("scheduled_generation", null) ?: UUID.randomUUID().toString()
-            prefs.edit().putString("scheduled_generation", generation).apply()
-            WorkManager.getInstance(ctx).enqueueUniqueWork(CHAIN, policy,
+            val edit = prefs.edit().putString("scheduled_generation", generation)
+            // KEEP 可能忽略新请求，不能把尚未生效的新期限覆盖到镜像。
+            if (nextPolicy != ExistingWorkPolicy.KEEP) edit.putLong("scheduled_at", at)
+            edit.apply()
+            WorkManager.getInstance(ctx).enqueueUniqueWork(CHAIN, nextPolicy,
                 OneTimeWorkRequestBuilder<PowerWorker>()
                     .setInputData(workDataOf(GENERATION to generation))
                     .setInitialDelay((at - now).coerceAtLeast(0), TimeUnit.MILLISECONDS)
@@ -225,7 +232,7 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             wm.cancelUniqueWork(CHAIN)
             wm.cancelUniqueWork(HEARTBEAT)
             wm.cancelUniqueWork(LEGACY_PERIODIC)
-            preferences(ctx).edit().remove("scheduled_config").remove("scheduled_generation").apply()
+            preferences(ctx).edit().remove("scheduled_config").remove("scheduled_generation").remove("scheduled_at").apply()
         }
 
         fun cancel(ctx: Context) = synchronized(scheduleLock) {
@@ -235,7 +242,7 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             Unit
         }
 
-        /** 同一配置 KEEP；绑定、预设、间隔、阈值或学校同步开关改变才重排。 */
+        /** 同一配置与期限 KEEP；配置变化、前台新采样或更早到期点才重排。 */
         fun schedule(ctx: Context) = schedule(ctx, afterQuery = false)
 
         private fun schedule(ctx: Context, afterQuery: Boolean) = synchronized(scheduleLock) {

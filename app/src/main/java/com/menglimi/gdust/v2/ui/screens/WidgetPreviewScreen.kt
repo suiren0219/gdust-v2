@@ -50,8 +50,10 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.glance.appwidget.compose
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
+import com.menglimi.gdust.v2.ui.wallpaperTextSurface
 import com.menglimi.gdust.v2.widget.WidgetPreset
 import com.menglimi.gdust.v2.widget.WidgetPresets
 import com.menglimi.gdust.v2.widget.WidgetStyle
@@ -77,11 +79,9 @@ fun WidgetPreviewScreen(onBack: () -> Unit) {
                 .padding(horizontal = nexioPagePadding())
                 .padding(top = scaffoldPadding.calculateTopPadding(), bottom = scaffoldPadding.calculateBottomPadding()),
         ) {
-            M3Text(
+            PageSubtitle(
                 "课表、电量与待办，随时抬眼可见。点按预览添加到桌面。",
-                fontSize = 13.sp,
-                color = ds.sub,
-                modifier = Modifier.padding(horizontal = 4.dp).padding(bottom = 12.dp),
+                Modifier.padding(bottom = AppUiTokens.CardGap),
             )
             WidgetPresets.ALL.groupBy { it.category }.forEach { (category, presets) ->
                 SectionLabel(category)
@@ -111,11 +111,14 @@ private fun PresetRow(preset: WidgetPreset, preferredSize: DpSize) {
         }
     }) {
         GlancePreview(preset, preferredSize)
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        // 预览下方的标签行在卡片外，与分组标题同一左缘；壁纸下加底衬保证可读。
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = AppUiTokens.TextInset - 4.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            M3Text(preset.label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ds.text, modifier = Modifier.weight(1f))
-            M3Text("添加到桌面", fontSize = 13.sp, color = Color(WidgetStyle.accentText(WidgetStyle.isDark(context))))
+            M3Text(preset.label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ds.text,
+                modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp).wallpaperTextSurface().padding(horizontal = 4.dp))
+            M3Text("添加到桌面", fontSize = 13.sp, color = ds.accent,
+                modifier = Modifier.wallpaperTextSurface().padding(horizontal = 4.dp))
         }
     }
     Spacer(Modifier.height(12.dp))

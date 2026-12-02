@@ -18,7 +18,7 @@ class CZeroContrastTest {
     fun bodyAndLabelsRemainReadableAcrossAllCardStates() {
         listOf(false, true).forEach { dark ->
             val ds = dsFor(dark)
-            val surfaces = listOf(ds.bg, ds.card, ds.successTint, ds.accentSoft.compositeOver(ds.card))
+            val surfaces = listOf(ds.bg, ds.card, ds.successTint, ds.accentSoft.compositeOver(ds.card), ds.breakBar, ds.inset)
             surfaces.forEach { surface ->
                 assertTrue("primary dark=$dark surface=$surface", contrast(ds.text, surface) >= 7f)
                 assertTrue("secondary dark=$dark surface=$surface", contrast(ds.sub, surface) >= 4.5f)
@@ -30,7 +30,7 @@ class CZeroContrastTest {
     fun surfacesStayOpaqueOverArbitraryWallpaper() {
         listOf(false, true).forEach { dark ->
             val ds = dsFor(dark)
-            listOf(ds.bg, ds.card, ds.successTint).forEach { surface ->
+            listOf(ds.bg, ds.card, ds.successTint, ds.breakBar, ds.inset).forEach { surface ->
                 assertEquals(1f, surface.alpha, 0.001f)
                 assertEquals(surface.compositeOver(Color.Black), surface.compositeOver(Color.White))
             }
@@ -38,9 +38,11 @@ class CZeroContrastTest {
     }
 
     @Test
-    fun primaryButtonLabelHasNormalTextContrast() {
+    fun primaryAndDangerButtonLabelsMeetNormalTextContrast() {
         listOf(false, true).forEach { dark ->
-            assertTrue("button dark=$dark", contrast(Color.Black, dsFor(dark).accent) >= 4.5f)
+            val ds = dsFor(dark)
+            assertTrue("primary button dark=$dark", contrast(Color.White, ds.primaryAction) >= 4.5f)
+            assertTrue("danger button dark=$dark", contrast(Color.White, ds.dangerAction) >= 4.5f)
         }
     }
 }

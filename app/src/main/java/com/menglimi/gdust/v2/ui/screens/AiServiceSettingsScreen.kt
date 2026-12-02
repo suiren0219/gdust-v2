@@ -3,7 +3,6 @@ package com.menglimi.gdust.v2.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,9 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -45,12 +42,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.haooz.nexioui.button.Button as NexioButton
-import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.text.NexioText as Text
-import com.haooz.nexioui.theme.NexioTheme
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.GdustApi
 import com.menglimi.gdust.v2.data.LlmException
@@ -62,6 +55,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.material3.Icon
 import com.menglimi.gdust.v2.ui.AiSparkleIcon
 import com.menglimi.gdust.v2.ui.AppCard
+import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 
 @Composable
@@ -72,7 +66,6 @@ fun AiServiceSettingsScreen(
     offlinePreview: Boolean = false,
 ) {
     val ds = LocalDs.current
-    val theme = NexioTheme.colorScheme
     val focus = LocalFocusManager.current
     val haptic = LocalHapticFeedback.current
     val preview = offlinePreview || com.menglimi.gdust.v2.BuildConfig.PREVIEW_TARGET
@@ -169,24 +162,18 @@ fun AiServiceSettingsScreen(
     }
 
     val canSave = !preview && base.isNotBlank() && key.isNotBlank() && model.isNotBlank()
-    val primaryColors = ButtonDefaults.buttonColorsPrimary()
-    val secondaryBase = if (theme.background.luminance() < 0.5f) Color.White else Color.Black
-    val secondaryColors = ButtonDefaults.textButtonColors(
-        color = secondaryBase,
-        disabledColor = secondaryBase.copy(alpha = 0.06f),
-    )
 
     SettingSubPage("AI 服务", "连接兼容 OpenAI Chat Completions 的模型", { cancelPending(); onBack() }) {
         AppCard(Modifier.fillMaxWidth()) {
             Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                Modifier.padding(AppUiTokens.CardPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(AiSparkleIcon, contentDescription = null, modifier = Modifier.size(22.dp), tint = ds.accent)
                 Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         if (configured) "已配置模型服务" else "尚未配置模型服务",
-                        fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text,
+                        fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text,
                     )
                     Text(
                         "对话与勾选的课表、待办摘要只发往你填写的地址，密钥存本机加密存储。",
@@ -195,7 +182,7 @@ fun AiServiceSettingsScreen(
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AppUiTokens.CardGap))
         SectionHeader("连接参数")
         SettingGroup {
             AiConfigField(
@@ -230,6 +217,7 @@ fun AiServiceSettingsScreen(
                 NexioActionButton(
                     if (busy == "models") "正在获取模型…" else "获取模型列表",
                     enabled = !preview && busy == null && base.isNotBlank() && key.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
                 ) { startRequest(fetchModels = true) }
                 modelsStatus?.let {
                     Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub)
@@ -264,9 +252,11 @@ fun AiServiceSettingsScreen(
                 NexioActionButton(
                     if (busy == "probe") "正在测试连接…" else "测试连接（可能计费）",
                     enabled = !preview && busy == null && base.isNotBlank() && key.isNotBlank() && model.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
                 ) { startRequest(fetchModels = false) }
                 if (busy != null) {
-                    NexioActionButton("取消请求") {
+                    // 取消属次操作：与主按钮同宽同高。
+                    SettingActionText(text = "取消请求", modifier = Modifier.fillMaxWidth(), onClick = {
                         val wasModels = busy == "models"
                         cancelPending()
                         if (wasModels) modelsStatus = "已取消获取模型，仍可手动填写。"
@@ -274,7 +264,7 @@ fun AiServiceSettingsScreen(
                             probeFailed = false
                             probeStatus = "已取消等待；已发送的测试仍可能计费。"
                         }
-                    }
+                    })
                 }
                 probeStatus?.let {
                     Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = if (probeFailed) ds.danger else ds.sub)
@@ -287,52 +277,40 @@ fun AiServiceSettingsScreen(
             )
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FlatTextButton(
+                SettingActionText(
                     text = "返回",
                     onClick = { cancelPending(); onBack() },
-                    cornerRadius = 100.dp,
-                    minWidth = 64.dp,
-                    minHeight = 44.dp,
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                    colors = secondaryColors,
-                    textStyle = TextStyle(fontSize = 14.sp),
+                    modifier = Modifier.weight(1f),
                 )
-                NexioButton(
-                    onClick = {
-                        if (preview) return@NexioButton
-                        saveError = null
-                        try {
-                            validateLlmConfiguration(base, key, model)
-                            repo.store.llmBase = base.trim()
-                            repo.store.llmKey = key.trim()
-                            repo.store.llmModel = model.trim()
-                            configured = repo.store.hasLlm
-                            saved = true
-                            focus.clearFocus()
-                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                        } catch (error: Exception) {
-                            saved = false
-                            saveError = (error as? LlmException)?.message ?: "无法保存配置，请稍后重试。"
-                        }
-                    },
+                NexioActionButton(
+                    text = if (saved) "已保存" else "保存配置",
                     enabled = canSave,
-                    cornerRadius = 100.dp,
-                    minWidth = 76.dp,
-                    minHeight = 44.dp,
-                    insideMargin = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
-                    colors = primaryColors,
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Text(
-                        if (saved) "已保存" else "保存配置",
-                        fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                        color = if (canSave) primaryColors.contentColor else primaryColors.disabledContentColor,
-                    )
+                    if (preview) return@NexioActionButton
+                    saveError = null
+                    try {
+                        validateLlmConfiguration(base, key, model)
+                        repo.store.llmBase = base.trim()
+                        repo.store.llmKey = key.trim()
+                        repo.store.llmModel = model.trim()
+                        configured = repo.store.hasLlm
+                        saved = true
+                        focus.clearFocus()
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    } catch (error: Exception) {
+                        saved = false
+                        saveError = (error as? LlmException)?.message ?: "无法保存配置，请稍后重试。"
+                    }
                 }
             }
-            saveError?.let { Text(it, fontSize = 13.sp, color = ds.danger, modifier = Modifier.padding(horizontal = 16.dp)) }
+            saveError?.let {
+                Text(it, fontSize = 13.sp, color = ds.danger,
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp))
+            }
             CardExpand(visible = saved) {
                 Text(
                     "已保存到本机；保存不会联网，连接状态请参考测试结果。",

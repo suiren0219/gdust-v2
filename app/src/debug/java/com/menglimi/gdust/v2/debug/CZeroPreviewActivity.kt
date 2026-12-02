@@ -263,7 +263,7 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                     onImport = offlineAction,
                 )
                 "power" -> OfflinePowerPreview(onBack = { tab = 0; screen = "today" }, onAction = offlineAction)
-                "todo" -> TodoScreen(repo)
+                "todo" -> TodoScreen(repo, onOpenAi = { screen = "ai" })
                 "service_status" -> {
                     openSection.value = null
                     SettingsScreen(
@@ -283,7 +283,7 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                         loggedIn = false,
                         chxSessionSaved = false,
                         openSection = openSection,
-                        openGroupState = remember { mutableStateOf("服务") },
+                        openGroupState = remember { mutableStateOf("账号与服务") },
                         onReconnectService = { offlineAction() },
                         offlinePreview = true,
                         onGrades = offlineAction,
@@ -382,7 +382,6 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                 onTabSelected = { tab = it; screen = mainPages[it] },
                 onSettings = { screen = "settings" },
                 backdrop = previewBackdrop,
-                onAi = if (screen == "ai") null else ({ screen = "ai" }),
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }

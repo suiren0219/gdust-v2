@@ -23,9 +23,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -35,14 +33,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.haooz.nexioui.cardexpand.CardExpandDefaults
-import com.haooz.softglass.platform.isRenderEffectSupported
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
@@ -56,11 +51,10 @@ internal fun <T : Any> ContinuousPageHost(
     modifier: Modifier = Modifier,
     retainedKeys: Set<T> = emptySet(),
     resetKey: Any? = Unit,
-    direction: (T, T) -> Int = { _, _ -> 1 },
     content: @Composable (T) -> Unit,
 ) {
     key(resetKey) {
-        ContinuousPageContent(targetState, modifier, retainedKeys, direction, content)
+        ContinuousPageContent(targetState, modifier, retainedKeys, content)
     }
 }
 
@@ -69,20 +63,17 @@ private fun <T : Any> ContinuousPageContent(
     targetState: T,
     modifier: Modifier,
     retainedKeys: Set<T>,
-    direction: (T, T) -> Int,
     content: @Composable (T) -> Unit,
 ) {
     val parentActive = LocalPageActive.current
     val latestActive by rememberUpdatedState(parentActive)
     val latestRetained by rememberUpdatedState(retainedKeys)
-    val latestDirection by rememberUpdatedState(direction)
     val captureLayer = rememberGraphicsLayer()
     val progress = remember { Animatable(1f) }
     val pages = remember { mutableStateListOf(targetState) }
     var displayed by remember { mutableStateOf(targetState) }
     var outgoing by remember { mutableStateOf<ImageBitmap?>(null) }
     var captureRequest by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
-    var travelDirection by remember { mutableStateOf(1) }
     var incomingReady by remember { mutableStateOf(true) }
     val focusManager = LocalFocusManager.current
     val background = LocalDs.current.bg
@@ -110,7 +101,6 @@ private fun <T : Any> ContinuousPageContent(
             } else null
             val animate = latestActive && frozen != null
             focusManager.clearFocus(force = true)
-            travelDirection = latestDirection(displayed, targetState).coerceIn(-1, 1)
             outgoing = if (animate) frozen else null
             progress.snapTo(if (animate) 0f else 1f)
             incomingReady = !animate
@@ -122,7 +112,7 @@ private fun <T : Any> ContinuousPageContent(
             // 等新页首帧完成绘制；等待期间由完整源快照覆盖。
             withFrameNanos { }
             withFrameNanos { }
-            progress.animateTo(1f, tween(CardExpandDefaults.BlurInMillis, easing = FastOutSlowInEasing))
+            progress.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
         } else {
             progress.snapTo(1f)
         }
@@ -163,16 +153,8 @@ private fun <T : Any> ContinuousPageContent(
                                 if (visible) {
                                     val placeable = measurable.measure(constraints)
                                     layout(placeable.width, placeable.height) {
-                                        if (outgoing != null) {
-                                            placeable.placeWithLayer(0, 0) {
-                                                val p = progress.value.coerceIn(0f, 1f)
-                                                val scale = 0.96f + 0.04f * p
-                                                scaleX = scale
-                                                scaleY = scale
-                                                translationX = travelDirection * 24.dp.toPx() * (1f - p)
-                                                alpha = (p * 2f).coerceAtMost(1f)
-                                            }
-                                        } else placeable.place(0, 0)
+                                        // 新页保持完整尺寸和不透明度；退出层淡出即形成交叉渐变，避免露出黑底。
+                                        placeable.place(0, 0)
                                     }
                                 } else {
                                     // 不测量、不放置隐藏页，保留 remember 与滚动状态。
@@ -196,15 +178,7 @@ private fun <T : Any> ContinuousPageContent(
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize().clearAndSetSemantics { }.graphicsLayer {
                     val p = progress.value.coerceIn(0f, 1f)
-                    val scale = 1f - 0.04f * p
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = -travelDirection * 12.dp.toPx() * p
                     alpha = 1f - p
-                    val radius = CardExpandDefaults.BlurDp.dp.toPx() * p
-                    renderEffect = if (radius > 0.01f && isRenderEffectSupported()) {
-                        BlurEffect(radius, radius, TileMode.Clamp)
-                    } else null
                 },
             )
         }

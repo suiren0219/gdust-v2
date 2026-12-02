@@ -63,7 +63,7 @@ class Store(context: Context) {
     internal fun importIndependentSchedule(document: String, revision: Long): IndependentSchedule = schedules.import(document, revision)
     internal fun selectSchedule(id: String) = schedules.select(id)
     internal fun exportCurrentSchedule(): String = selectedIndependentSchedule?.schedule?.document
-        ?: ScheduleShareCodec.export(loadCalendar(), loadBlocks(), currentScheduleName)
+        ?: error("请先切换到独立课表，再上传个人云")
     internal var automaticSyncNeedsLogin: Boolean
         get() = plain.getBoolean("auto_sync_needs_login", false)
         set(value) { plain.edit().putBoolean("auto_sync_needs_login", value).apply() }
@@ -392,6 +392,10 @@ class Store(context: Context) {
     var disclaimerAccepted: Boolean
         get() = plain.getBoolean("disclaimer_accepted", false)
         set(v) = plain.edit().putBoolean("disclaimer_accepted", v).apply()
+    /** 后台设置引导已完成或明确稍后；不代表系统权限已授予。 */
+    var backgroundGuideCompleted: Boolean
+        get() = plain.getBoolean("background_guide_completed", false)
+        set(v) = plain.edit().putBoolean("background_guide_completed", v).apply()
     /** 教务夜间关闭提醒开关（默认开：失败且处于时段内时提示）。 */
     var maintenanceReminderEnabled: Boolean
         get() = plain.getBoolean("maintenance_reminder", true)
@@ -701,9 +705,36 @@ class Store(context: Context) {
     }
 
     fun saveAiChatJson(json: String): Boolean {
-        if (runCatching { com.google.gson.JsonParser.parseString(json).isJsonArray }.getOrDefault(false).not()) return false
+        if (!com.menglimi.gdust.v2.ui.screens.isValidAiChatJson(json)) return false
         val owner = localDataOwner(create = true) ?: return false
         return secure.edit().putString(snapshotKey("ai_chat", owner), json).commit()
+    }
+
+    /** 历史对话只保存在现有加密、账号隔离的私有偏好中，不进入应用备份。 */
+    fun loadAiChatHistoryJson(): String? {
+        val owner = localDataOwner() ?: return null
+        return secure.getString(snapshotKey("ai_chat_history", owner), null)
+    }
+
+    /** 无效 JSON 拒绝写入；每账号单独存储，遵循原对话快照的清理范围。 */
+    fun saveAiChatHistoryJson(json: String): Boolean {
+        if (!com.menglimi.gdust.v2.ui.screens.isValidAiChatHistory(json)) return false
+        val owner = localDataOwner(create = true) ?: return false
+        return secure.edit().putString(snapshotKey("ai_chat_history", owner), json).commit()
+    }
+
+    /** 归档与当前快照进行会话校验，然后以一次加密偏好提交归档并清空当前。 */
+    fun archiveAiChatAndResetCurrent(historyJson: String): Boolean {
+        if (!com.menglimi.gdust.v2.ui.screens.isValidAiChatHistory(historyJson)) return false
+        val owner = localDataOwner(create = false) ?: return false
+        val historyKey = snapshotKey("ai_chat_history", owner)
+        val currentKey = snapshotKey("ai_chat", owner)
+        val currentJson = secure.getString(currentKey, null) ?: return false
+        val oldHistory = secure.getString(historyKey, null)
+        if (!com.menglimi.gdust.v2.ui.screens.isValidAiChatArchive(historyJson, currentJson, oldHistory)) return false
+        return secure.edit().putString(historyKey, historyJson)
+            .putString(currentKey, "[]")
+            .commit()
     }
 
     fun loadNoticeSummary(notices: List<Notice>): String? {
@@ -757,7 +788,8 @@ class Store(context: Context) {
             .remove("chx_cookie").remove("birthday_account").remove("birthday_month_day").remove("birthday_shown")
             .remove("teaching_snapshot_owner").remove("chx_snapshot_owner").remove("local_data_owner")
         secure.all.keys.filter { (!preserveSnapshots && it.startsWith("snapshot_")) ||
-            it.startsWith("snapshot_ai_chat_") || it.startsWith("snapshot_notice_summary_") }.forEach(secureEdit::remove)
+            it.startsWith("snapshot_ai_chat_") || it.startsWith("snapshot_ai_chat_history_") ||
+            it.startsWith("snapshot_notice_summary_") }.forEach(secureEdit::remove)
         secureEdit.apply()
         plain.edit().remove("blocks").remove("calendar").remove("schedule_source")
             .remove("web_import_page").remove("chx_cookie_at").remove("last_sync_at")

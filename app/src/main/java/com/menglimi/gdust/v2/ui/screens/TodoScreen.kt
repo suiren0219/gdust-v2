@@ -60,18 +60,19 @@ import com.menglimi.gdust.v2.data.Todo
 import com.menglimi.gdust.v2.data.TodoKind
 import com.menglimi.gdust.v2.data.classifyNotificationTodo
 import com.menglimi.gdust.v2.data.groupTodos
+import com.menglimi.gdust.v2.ui.AiSparkleIcon
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.widget.LocalWidgetTodoId
 import androidx.compose.material3.Icon
-import com.haooz.nexioui.button.Button as NexioButton
-import com.haooz.nexioui.button.ButtonDefaults as NexioButtonDefaults
 import com.haooz.nexioui.button.FlatIconButton
 import com.haooz.nexioui.checkbox.Checkbox
 import com.haooz.nexioui.checkbox.CheckboxDefaults
 import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.ChevronForward
+import com.haooz.nexioui.icon.extended.Messages
 import com.haooz.nexioui.icon.extended.Delete
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
@@ -86,7 +87,11 @@ import java.util.Locale
 private val dueFormat = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
 
 @Composable
-fun TodoScreen(repo: Repository) {
+fun TodoScreen(
+    repo: Repository,
+    onOpenAi: () -> Unit = {},
+    onOpenAiHistory: () -> Unit = {},
+) {
     val store = repo.store
     val ds = LocalDs.current
     val active = LocalPageActive.current
@@ -211,14 +216,8 @@ fun TodoScreen(repo: Repository) {
         verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
     ) {
         item(key = "todo-heading") {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "考试优先 · 按课程与截止时间整理",
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = ds.sub,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
+                PageSubtitle("考试优先 · 按课程与截止时间整理")
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
@@ -226,13 +225,43 @@ fun TodoScreen(repo: Repository) {
                     TodoMetricCard("待完成", groups.pendingCount, Modifier.weight(1f))
                     TodoMetricCard("已完成", groups.completed.size, Modifier.weight(1f))
                 }
+                AppCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = PaddingValues(AppUiTokens.CardPadding),
+                    onClick = onOpenAi,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(AiSparkleIcon, contentDescription = null, tint = ds.accent, modifier = Modifier.size(24.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("AI 学习助手", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
+                            Text("结合课表与待办整理学习计划", fontSize = AppUiTokens.CaptionSize, color = ds.sub,
+                                modifier = Modifier.padding(top = 4.dp))
+                        }
+                        Text("打开", fontSize = AppUiTokens.CaptionSize, color = ds.accent)
+                    }
+                }
+                AppCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = PaddingValues(AppUiTokens.CardPadding),
+                    onClick = onOpenAiHistory,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(NexioIcons.Messages, contentDescription = null, tint = ds.sub, modifier = Modifier.size(22.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("历史对话", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.Medium, color = ds.text)
+                            Text("查看本机保存的 AI 旧会话", fontSize = AppUiTokens.CaptionSize, color = ds.sub,
+                                modifier = Modifier.padding(top = 4.dp))
+                        }
+                        Icon(NexioIcons.ChevronForward, contentDescription = null, tint = ds.sub, modifier = Modifier.size(18.dp))
+                    }
+                }
             }
         }
         item(key = "todo-input") {
             AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                Text("添加待办", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = ds.text)
+                Text("添加待办", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -254,17 +283,7 @@ fun TodoScreen(repo: Repository) {
                             }
                         },
                     )
-                    NexioButton(
-                        onClick = { addDraft() },
-                        enabled = draft.isNotBlank(),
-                        minWidth = 64.dp,
-                        minHeight = 44.dp,
-                        cornerRadius = 100.dp,
-                        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        colors = NexioButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        Text("添加", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    }
+                    NexioActionButton("添加", enabled = draft.isNotBlank()) { addDraft() }
                 }
             }
         }
@@ -305,18 +324,18 @@ fun TodoScreen(repo: Repository) {
         if (groups.completed.isNotEmpty()) {
             item(key = "head-done") {
                 AppCard(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    modifier = Modifier.fillMaxWidth()
                         .semantics { stateDescription = if (doneExpanded) "已展开" else "已折叠" },
                     insideMargin = PaddingValues(AppUiTokens.CardPadding),
                     onClick = { doneExpanded = !doneExpanded },
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("已完成  ${groups.completed.size}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                        Text("已完成  ${groups.completed.size}", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold,
                             color = ds.text, modifier = Modifier.weight(1f).semantics { heading() })
-                        Text(if (doneExpanded) "收起" else "展开", fontSize = 13.sp,
+                        Text(if (doneExpanded) "收起" else "展开", fontSize = AppUiTokens.CaptionSize,
                             color = ds.accent, modifier = Modifier.padding(start = 12.dp))
                     }
-                    Text("已完成事项可以随时恢复", fontSize = 13.sp, lineHeight = 20.sp,
+                    Text("已完成事项可以随时恢复", fontSize = AppUiTokens.CaptionSize, lineHeight = 20.sp,
                         color = ds.sub, modifier = Modifier.padding(top = 6.dp))
                 }
             }
@@ -331,8 +350,8 @@ fun TodoScreen(repo: Repository) {
                         insideMargin = PaddingValues(AppUiTokens.CardPadding),
                         onClick = { items = store.updateTodos { c -> c.filterNot { it.done } } },
                     ) {
-                        Text("清理已完成", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = ds.text)
-                        Text("删除 ${groups.completed.size} 项已完成事项", fontSize = 13.sp, lineHeight = 20.sp,
+                        Text("清理已完成", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
+                        Text("删除 ${groups.completed.size} 项已完成事项", fontSize = AppUiTokens.CaptionSize, lineHeight = 20.sp,
                             color = ds.sub, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
@@ -346,8 +365,8 @@ fun TodoScreen(repo: Repository) {
 private fun TodoMetricCard(label: String, value: Int, modifier: Modifier = Modifier) {
     val ds = LocalDs.current
     AppCard(modifier = modifier, insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-        Text(label, fontSize = 13.sp, color = ds.sub)
-        Text(value.toString(), fontSize = 36.sp, fontWeight = FontWeight.Bold, color = ds.text,
+        Text(label, fontSize = AppUiTokens.CaptionSize, color = ds.sub)
+        Text(value.toString(), fontSize = AppUiTokens.MetricSize, fontWeight = FontWeight.Bold, color = ds.text,
             modifier = Modifier.padding(top = 8.dp))
     }
 }
@@ -358,8 +377,7 @@ private fun TodoGroupHeading(title: String, count: Int, suffix: String = "") {
     Column(Modifier.fillMaxWidth()) {
         SectionHeader("$title · $count 项")
         if (suffix.isNotBlank()) {
-            Text(suffix, fontSize = 13.sp, lineHeight = 20.sp, color = ds.danger,
-                modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp))
+            FootnoteText(suffix, color = ds.danger)
         }
     }
 }
@@ -371,7 +389,7 @@ private fun TodoItemCard(item: Todo, onToggle: (Boolean) -> Unit, onDelete: () -
     val togglePressed by toggleInteraction.collectIsPressedAsState()
     val deleteInteraction = remember { MutableInteractionSource() }
     val deletePressed by deleteInteraction.collectIsPressedAsState()
-    val cardColor = if (highlighted || togglePressed) ds.accent.copy(alpha = 0.07f).compositeOver(ds.card) else ds.card
+    val cardColor = if (highlighted || togglePressed) ds.accentSoft else ds.card
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = AppUiTokens.CardCorner,
@@ -399,24 +417,24 @@ private fun TodoItemCard(item: Todo, onToggle: (Boolean) -> Unit, onDelete: () -
                     add(label)
                     if (item.course.isNotBlank()) add(item.course)
                 }.joinToString(" · "),
-                fontSize = 13.sp,
+                fontSize = AppUiTokens.CaptionSize,
                 lineHeight = 20.sp,
                 color = ds.sub,
             )
-            Text(item.text, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
+            Text(item.text, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
                 color = ds.text, textDecoration = if (item.done) TextDecoration.LineThrough else null,
-                modifier = Modifier.padding(top = 10.dp))
+                modifier = Modifier.padding(top = 8.dp))
             Text(
                 text = if (item.dueAt > 0L) "${if (item.kind == TodoKind.EXAM) "考试时间" else "截止"} · ${dueFormat.format(Date(item.dueAt))}"
                 else "未设置截止时间",
                 fontSize = 14.sp,
                 lineHeight = 21.sp,
                 color = if (item.dueAt > 0L) ds.text else ds.sub,
-                modifier = Modifier.padding(top = 10.dp),
+                modifier = Modifier.padding(top = 8.dp),
             )
         }
         Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp),
+            Modifier.fillMaxWidth().padding(top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -449,7 +467,7 @@ private fun TodoItemCard(item: Todo, onToggle: (Boolean) -> Unit, onDelete: () -
                     ),
                     modifier = Modifier.clearAndSetSemantics { },
                 )
-                Text(if (item.done) "已完成" else "标记完成", fontSize = 13.sp, color = ds.sub)
+                Text(if (item.done) "已完成" else "标记完成", fontSize = AppUiTokens.CaptionSize, color = ds.sub)
             }
             FlatIconButton(
                 onClick = onDelete,
@@ -467,7 +485,7 @@ private fun TodoItemCard(item: Todo, onToggle: (Boolean) -> Unit, onDelete: () -
 private fun TodoEmptyCard(title: String, message: String) {
     val ds = LocalDs.current
     AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-        Text(title, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = ds.text)
+        Text(title, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = ds.text)
         Text(message, fontSize = 14.sp, lineHeight = 21.sp, color = ds.sub, modifier = Modifier.padding(top = 8.dp))
     }
 }

@@ -30,28 +30,20 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.haooz.nexioui.divider.HorizontalDivider
-import com.haooz.nexioui.smalltitle.SmallTitle
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 
 @Composable
 internal fun SettingsSectionTitle(text: String) {
-    SmallTitle(
-        text = text,
-        textColor = LocalDs.current.sub,
-        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        modifier = Modifier.semantics { heading() },
-    )
+    SectionHeader(text)
 }
 
 @Composable
 internal fun SettingsSectionCard(content: @Composable ColumnScope.() -> Unit) {
-    AppCard(Modifier.fillMaxWidth(), cornerRadius = 20.dp, insideMargin = PaddingValues(0.dp), content = content)
+    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp), content = content)
     Spacer(Modifier.height(AppUiTokens.CardGap))
 }
 

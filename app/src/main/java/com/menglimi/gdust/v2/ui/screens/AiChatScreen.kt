@@ -41,7 +41,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -60,10 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Icon
 import com.haooz.nexioui.basiccomponent.BasicComponent
-import com.haooz.nexioui.button.Button as NexioButton
-import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.button.FlatIconButton
-import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Back
 import com.haooz.nexioui.icon.extended.ChevronForward
@@ -72,7 +67,6 @@ import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.switch.Switch
 import com.haooz.nexioui.text.NexioText as Text
-import com.haooz.nexioui.theme.NexioTheme
 import com.menglimi.gdust.v2.data.AiChatMessage
 import com.menglimi.gdust.v2.data.CalendarInfo
 import com.menglimi.gdust.v2.data.CourseBlock
@@ -82,11 +76,15 @@ import com.menglimi.gdust.v2.data.Todo
 import com.menglimi.gdust.v2.data.UniversityKnowledge
 import com.menglimi.gdust.v2.data.buildStudentContext
 import com.menglimi.gdust.v2.ui.AppCard
+import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Conversation rows are kept by AppRoot so changing tabs doesn't erase the current chat. */
 data class AiChatLine(val id: Long, val role: String, val content: String)
@@ -103,12 +101,24 @@ fun AiChatScreen(
     onBack: () -> Unit,
     onSettings: () -> Unit,
     offlinePreview: Boolean = false,
+    openHistory: Boolean = false,
+    onHistoryOpened: () -> Unit = {},
+    onCurrentSessionReset: () -> Unit = { onMessagesChange(emptyList()) },
 ) {
     val ds = LocalDs.current
     val active = LocalPageActive.current
     val preview = offlinePreview || com.menglimi.gdust.v2.BuildConfig.PREVIEW_TARGET
     val configured = !preview && repo.store.hasLlm
     val chatMessages = if (preview) emptyList() else messages
+    val historyJson = if (preview) null else repo.store.loadAiChatHistoryJson()
+    var chatHistory by remember(repo, repo.store.jobNumber) {
+        mutableStateOf(restoreAiChatSessions(historyJson))
+    }
+    var historyScreen by remember(repo, repo.store.jobNumber) { mutableStateOf(false) }
+    var selectedHistoryId by remember(repo, repo.store.jobNumber) { mutableStateOf<String?>(null) }
+    var showNewChatConfirmation by remember { mutableStateOf(false) }
+    var historyError by remember { mutableStateOf("") }
+    val selectedHistory = chatHistory.firstOrNull { it.id == selectedHistoryId }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -132,6 +142,38 @@ fun AiChatScreen(
         if (active) onInputFocusChanged(keyboardVisible)
     }
     DisposableEffect(Unit) { onDispose { onInputFocusChanged(false) } }
+    fun resetCurrentSession() {
+        if (!active || preview || busy || chatMessages.isEmpty()) return
+        val archived = archiveCurrentAiChat(
+            historyJson,
+            chatMessages,
+            updatedAt = System.currentTimeMillis(),
+        ) ?: run {
+            historyError = "无法整理历史对话：内容为空或已达本机保存上限。当前对话没有清除。"
+            showNewChatConfirmation = false
+            return
+        }
+        val saved = runCatching { repo.store.archiveAiChatAndResetCurrent(archived) }.getOrDefault(false)
+        if (!saved) {
+            historyError = "无法安全保存历史对话。当前对话没有清除，请重试。"
+            showNewChatConfirmation = false
+            return
+        }
+        chatHistory = restoreAiChatSessions(archived)
+        onCurrentSessionReset()
+        draft = ""
+        error = ""
+        historyError = ""
+        showNewChatConfirmation = false
+    }
+    LaunchedEffect(active, openHistory, historyJson) {
+        if (active && openHistory) {
+            chatHistory = restoreAiChatSessions(historyJson)
+            selectedHistoryId = null
+            historyScreen = true
+            onHistoryOpened()
+        }
+    }
     var nextId by remember(chatMessages) { mutableStateOf(chatMessages.maxOfOrNull { it.id } ?: 0L) }
     var latestTodos by remember(repo, preview) { mutableStateOf(if (preview) emptyList() else todos) }
     DisposableEffect(repo, preview, active) {
@@ -144,7 +186,7 @@ fun AiChatScreen(
 
     fun sendMessage(text: String = draft) {
         val question = text.trim()
-        if (!active || preview || question.isEmpty() || busy || !configured) return
+        if (!active || preview || historyScreen || selectedHistory != null || question.isEmpty() || busy || !configured) return
         draft = ""
         keyboard?.hide()
         focus.clearFocus()
@@ -179,9 +221,12 @@ fun AiChatScreen(
         }
     }
 
-    BackHandler { onBack() }
-    LaunchedEffect(active, chatMessages.size, busy, error) {
-        if (!active) return@LaunchedEffect
+    BackHandler(enabled = historyScreen || selectedHistory != null) {
+        if (selectedHistory != null) selectedHistoryId = null else historyScreen = false
+    }
+    BackHandler(enabled = !historyScreen && selectedHistory == null) { onBack() }
+    LaunchedEffect(active, chatMessages.size, busy, error, historyScreen, selectedHistoryId) {
+        if (!active || historyScreen || selectedHistory != null) return@LaunchedEffect
         val introItems = if (chatMessages.isEmpty()) 2 else 0
         val extraItems = (if (busy) 1 else 0) + (if (error.isNotBlank()) 1 else 0)
         val last = introItems + chatMessages.size + extraItems - 1
@@ -189,60 +234,192 @@ fun AiChatScreen(
     }
 
     val pagePadding = nexioPagePadding()
-    val theme = NexioTheme.colorScheme
     val haptic = LocalHapticFeedback.current
-    val primaryColors = ButtonDefaults.buttonColorsPrimary()
-    val secondaryBase = if (theme.background.luminance() < 0.5f) Color.White else Color.Black
-    val secondaryColors = ButtonDefaults.textButtonColors(
-        color = secondaryBase,
-        disabledColor = secondaryBase.copy(alpha = 0.06f),
-    )
-    val canSend = active && !preview && !busy && draft.isNotBlank() && configured
+    val readOnlyHistory = historyScreen || selectedHistory != null
+    val canSend = active && !preview && !readOnlyHistory && !busy && draft.isNotBlank() && configured
     val term = calendar?.let { "${it.year} · 第${it.semester}学期" } ?: "未导入学期"
 
+    // 导航条避让放在整列而非输入卡内，输入卡底部不再留出被底栏遮住的空白。
     Column(
         Modifier.fillMaxSize().background(Color.Transparent).statusBarsPadding().imePadding()
-            .padding(bottom = if (keyboardVisible) 0.dp else 94.dp),
+            .padding(bottom = if (keyboardVisible) 0.dp else 72.dp)
+            .navigationBarsPadding(),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = pagePadding, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             NexioTopBarGlassIconButton(
                 icon = NexioIcons.Back,
                 contentDescription = "返回",
-                onClick = onBack,
+                onClick = {
+                    focus.clearFocus(force = true)
+                    keyboard?.hide()
+                    when {
+                        selectedHistory != null -> selectedHistoryId = null
+                        historyScreen -> historyScreen = false
+                        else -> onBack()
+                    }
+                },
             )
             Column(Modifier.weight(1f)) {
-                Text("学习助手", fontSize = 13.sp, color = ds.sub)
                 Text(
-                    "AI 对话", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text,
+                    when {
+                        selectedHistory != null -> "历史回看"
+                        historyScreen -> "历史列表"
+                        else -> "学习助手"
+                    },
+                    fontSize = 13.sp,
+                    color = ds.sub,
+                )
+                Text(
+                    if (historyScreen || selectedHistory != null) "历史对话" else "AI 对话",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = ds.text,
                     modifier = Modifier.semantics { heading() },
                 )
             }
-            NexioTopBarGlassIconButton(
-                icon = NexioIcons.Settings,
-                contentDescription = "AI 服务配置",
-                onClick = onSettings,
-            )
-            FlatTextButton(
-                text = "清空",
-                onClick = { if (!preview) onMessagesChange(emptyList()); error = ""; draft = "" },
-                enabled = !busy && chatMessages.isNotEmpty(),
-                modifier = Modifier.semantics { contentDescription = "清空对话" },
-                cornerRadius = 100.dp,
-                minWidth = 64.dp,
-                minHeight = 44.dp,
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                colors = secondaryColors,
-                textStyle = TextStyle(fontSize = 14.sp),
-            )
+            if (historyScreen || selectedHistory != null) {
+                SettingActionText(
+                    text = "返回当前",
+                    onClick = {
+                        historyScreen = false
+                        selectedHistoryId = null
+                    },
+                    modifier = Modifier.semantics { contentDescription = "返回当前对话" },
+                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                )
+            } else {
+                NexioTopBarGlassIconButton(
+                    icon = NexioIcons.Settings,
+                    contentDescription = "AI 服务配置",
+                    onClick = onSettings,
+                )
+                SettingActionText(
+                    text = "历史",
+                    onClick = {
+                        selectedHistoryId = null
+                        historyScreen = true
+                    },
+                    modifier = Modifier.semantics { contentDescription = "历史对话" },
+                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                )
+                SettingActionText(
+                    text = "新建",
+                    onClick = { showNewChatConfirmation = true },
+                    enabled = !busy && chatMessages.isNotEmpty(),
+                    modifier = Modifier.semantics { contentDescription = "新建对话并保存当前对话" },
+                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                )
+            }
         }
 
+        if (historyScreen || selectedHistory != null) {
+            if (historyScreen && selectedHistory == null) {
+                Text(
+                    "当前对话已保留。旧会话仅在本机加密保存，点击可只读回看。",
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    color = ds.sub,
+                    modifier = Modifier.padding(horizontal = pagePadding, vertical = 8.dp),
+                )
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth().overScrollVertical().scrollEndHaptic(),
+                    contentPadding = PaddingValues(horizontal = pagePadding, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (chatHistory.isEmpty()) {
+                        item(key = "ai-history-empty") {
+                            AppCard(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(AppUiTokens.CardPadding)) {
+                                    Text("还没有历史对话", fontSize = AppUiTokens.CardTitleSize,
+                                        fontWeight = FontWeight.SemiBold, color = ds.text)
+                                    Text("开启新对话时，当前内容会自动归档在这里。",
+                                        fontSize = 14.sp, lineHeight = 20.sp, color = ds.sub,
+                                        modifier = Modifier.padding(top = 6.dp))
+                                }
+                            }
+                        }
+                    }
+                    itemsIndexed(chatHistory, key = { _, session -> session.id }) { _, session ->
+                        val firstQuestion = session.messages.firstOrNull { it.role == "user" }?.content
+                        AppCard(
+                            Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(AppUiTokens.CardPadding),
+                            onClick = {
+                                focus.clearFocus(force = true)
+                                keyboard?.hide()
+                                selectedHistoryId = session.id
+                            },
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        firstQuestion?.replace("\\n", " ")?.take(72) ?: "历史对话",
+                                        fontSize = AppUiTokens.CardTitleSize,
+                                        fontWeight = FontWeight.Medium,
+                                        color = ds.text,
+                                        maxLines = 2,
+                                    )
+                                    Text(
+                                        "${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(session.updatedAt))} · ${session.messages.size} 条消息",
+                                        fontSize = AppUiTokens.CaptionSize,
+                                        color = ds.sub,
+                                        modifier = Modifier.padding(top = 6.dp),
+                                    )
+                                }
+                                Icon(NexioIcons.ChevronForward, contentDescription = null,
+                                    tint = ds.sub, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            } else {
+                val session = selectedHistory!!
+                Text(
+                    "${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(session.updatedAt))} · 只读历史",
+                    fontSize = 13.sp,
+                    color = ds.sub,
+                    modifier = Modifier.padding(horizontal = pagePadding, vertical = 8.dp),
+                )
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth().overScrollVertical().scrollEndHaptic(),
+                    contentPadding = PaddingValues(horizontal = pagePadding, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    itemsIndexed(session.messages, key = { index, line -> "${session.id}-${line.id}-$index" }) { _, line ->
+                        val mine = line.role == "user"
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment =
+                            if (mine) Alignment.End else Alignment.Start) {
+                            if (!mine) FootnoteText("助手", Modifier.padding(bottom = 6.dp))
+                            AppCard(
+                                Modifier.widthIn(max = 620.dp).fillMaxWidth(if (mine) 0.9f else 1f),
+                                color = if (mine) ds.accentSoft else ds.card,
+                            ) {
+                                Text(line.content, Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                    fontSize = 17.sp, lineHeight = 25.sp, color = ds.text)
+                            }
+                        }
+                    }
+                }
+            }
+            AppCard(Modifier.fillMaxWidth().padding(horizontal = pagePadding)) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        if (selectedHistory != null) "历史对话仅供查看，不能继续发送。" else "在历史列表中选择会话进行只读回看。",
+                        Modifier.weight(1f), fontSize = 14.sp, lineHeight = 20.sp, color = ds.sub,
+                    )
+                    NexioActionButton(text = "发送", enabled = false, modifier = Modifier.widthIn(min = 76.dp)) {}
+                }
+            }
+        } else {
         if (preview) {
-            Text("离线预览 · 网络发送已禁用。", fontSize = 13.sp, color = ds.sub,
-                modifier = Modifier.padding(horizontal = pagePadding, vertical = 8.dp))
+            FootnoteText("离线预览 · 网络发送已禁用。",
+                Modifier.padding(horizontal = pagePadding, vertical = 8.dp))
         }
         AppCard(Modifier.fillMaxWidth().padding(horizontal = pagePadding)) {
             BasicComponent(
@@ -284,10 +461,10 @@ fun AiChatScreen(
             if (chatMessages.isEmpty()) {
                 item(key = "welcome") {
                     AppCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Column(Modifier.padding(AppUiTokens.CardPadding)) {
                             Text(
-                                "你好，今天想先处理什么？", fontSize = 17.sp, lineHeight = 24.sp,
-                                fontWeight = FontWeight.Medium, color = ds.text,
+                                "你好，今天想先处理什么？", fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp,
+                                fontWeight = FontWeight.SemiBold, color = ds.text,
                             )
                             Text(
                                 "计划、作业拆解、考前复习，都可以从一个具体问题开始。",
@@ -320,10 +497,7 @@ fun AiChatScreen(
                     Modifier.fillMaxWidth(),
                     horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
                 ) {
-                    if (!mine) Text(
-                        "助手", fontSize = 13.sp, color = ds.sub,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
-                    )
+                    if (!mine) FootnoteText("助手", Modifier.padding(bottom = 6.dp))
                     AppCard(
                         Modifier.widthIn(max = 620.dp).fillMaxWidth(if (mine) 0.9f else 1f),
                         color = if (mine) ds.accentSoft else ds.card,
@@ -364,37 +538,27 @@ fun AiChatScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("先连接 AI 服务", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
+                        Text("先连接 AI 服务", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
                         Text(
                             "填写服务地址、密钥与模型后即可发送。",
                             fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
                             modifier = Modifier.padding(top = 4.dp),
                         )
                     }
-                    FlatTextButton(
-                        text = "去配置",
-                        onClick = { if (!preview) onSettings() },
-                        cornerRadius = 100.dp,
-                        minWidth = 64.dp,
-                        minHeight = 44.dp,
-                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                        colors = secondaryColors,
-                        textStyle = TextStyle(fontSize = 14.sp),
-                    )
+                    NexioActionButton(text = "去配置", onClick = { if (!preview) onSettings() })
                 }
             }
         }
         AppCard(Modifier.fillMaxWidth().padding(horizontal = pagePadding)) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)
-                    .navigationBarsPadding(),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 BasicTextField(
                     value = draft,
                     onValueChange = { draft = it.take(2000) },
-                    enabled = active && !busy,
+                    enabled = active && !busy && !readOnlyHistory,
                     minLines = 1, maxLines = 5,
                     textStyle = TextStyle(color = ds.text, fontSize = 17.sp, lineHeight = 24.sp),
                     cursorBrush = SolidColor(ds.accent),
@@ -407,30 +571,43 @@ fun AiChatScreen(
                         .focusRequester(inputRequester)
                         .onFocusChanged { inputFocused = it.isFocused }
                         .padding(vertical = 10.dp)
-                        .semantics { contentDescription = "输入消息" },
+                        .semantics {
+                            contentDescription = if (readOnlyHistory) "历史只读，不可输入" else "输入消息"
+                        },
                     decorationBox = { inner ->
                         Box {
-                            if (draft.isEmpty()) Text("写下你的问题…", fontSize = 14.sp, color = ds.sub)
+                            // 占位与输入同字号，开始输入时文字不跳变。
+                            if (draft.isEmpty()) Text("写下你的问题…", fontSize = 17.sp, lineHeight = 24.sp, color = ds.sub)
                             inner()
                         }
                     },
                 )
-                NexioButton(
-                    onClick = { sendMessage() },
+                NexioActionButton(
+                    text = if (busy) "等待" else "发送",
                     enabled = canSend,
-                    cornerRadius = 100.dp,
-                    minWidth = 76.dp,
-                    minHeight = 44.dp,
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                    colors = primaryColors,
-                ) {
-                    Text(
-                        if (busy) "等待" else "发送", fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                        color = if (canSend) primaryColors.contentColor else primaryColors.disabledContentColor,
-                    )
-                }
+                    modifier = Modifier.widthIn(min = 76.dp),
+                    onClick = { sendMessage() },
+                )
             }
         }
+        }
+        if (historyError.isNotBlank()) {
+            AppCard(
+                Modifier.fillMaxWidth().padding(horizontal = pagePadding, vertical = 8.dp),
+                color = ds.danger.copy(alpha = 0.08f),
+            ) {
+                Text(historyError, Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    fontSize = 14.sp, lineHeight = 20.sp, color = ds.danger)
+            }
+        }
+        if (showNewChatConfirmation) NexioConfirmDialog(
+            show = showNewChatConfirmation,
+            title = "开启新对话",
+            message = "当前对话将按时间归档到本机加密存储，随后清空当前会话。历史记录不会发送到 AI 服务。",
+            confirmText = "保存并新建",
+            onConfirm = { resetCurrentSession() },
+            onDismiss = { showNewChatConfirmation = false },
+        )
     }
 }
 

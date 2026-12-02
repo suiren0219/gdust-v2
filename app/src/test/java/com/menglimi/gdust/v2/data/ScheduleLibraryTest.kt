@@ -51,6 +51,86 @@ class ScheduleLibraryTest {
         assertEquals(first.id, library.snapshot().selectedId)
     }
 
+    @Test fun createAndEditKeepNameRemarksAndOnlyTouchIndependentCatalog() {
+        val cache = mutableMapOf("blocks" to "school-blocks", "calendar" to "school-calendar")
+        val library = ScheduleLibrary({ cache[ScheduleLibrary.KEY] }, { cache[ScheduleLibrary.KEY] = it })
+        val calendar = CalendarInfo(1, 16, "2026-09-07", "2026", "custom")
+        val created = library.create("辅修", "仅周三上课", calendar, now = 10)
+        assertEquals(IndependentScheduleOrigin.LOCAL, created.origin)
+        assertEquals("仅周三上课", created.schedule.remarks)
+        assertEquals(0, created.schedule.courseCount)
+        assertEquals(created.id, library.snapshot().selectedId)
+        assertEquals("school-blocks", cache["blocks"])
+        assertEquals("school-calendar", cache["calendar"])
+        val restored = ScheduleLibrary({ cache[ScheduleLibrary.KEY] }, { cache[ScheduleLibrary.KEY] = it }).snapshot()
+        assertEquals(IndependentScheduleOrigin.LOCAL, restored.selected?.origin)
+        assertEquals(created.schedule.document, restored.selected?.schedule?.document)
+
+        val updated = library.update(created.id, "第二专业", "周三与周五", now = 20)
+        assertEquals("第二专业", updated.name)
+        assertEquals("第二专业", updated.schedule.name)
+        assertEquals("周三与周五", updated.schedule.remarks)
+        assertEquals(IndependentScheduleOrigin.LOCAL, library.snapshot().selected?.origin)
+        assertEquals(calendar.startDate, updated.schedule.calendar.startDate)
+    }
+
+    @Test fun duplicateNamesAreSuffixedForNewAndEditedSchedules() {
+        var stored: String? = null
+        val library = ScheduleLibrary({ stored }, { stored = it })
+        val calendar = CalendarInfo(1, 16, "2026-09-07", "2026", "custom")
+        val first = library.create("辅修", "", calendar)
+        val second = library.create("辅修", "", calendar)
+        assertEquals("辅修", first.name)
+        assertEquals("辅修 · 2", second.name)
+        val renamed = library.update(second.id, "辅修", "memo")
+        assertEquals("辅修 · 2", renamed.name)
+        assertEquals("辅修 · 2", renamed.schedule.name)
+    }
+
+    @Test fun legacyCatalogWithoutOriginStillLoadsAsCloudImport() {
+        var stored: String? = null
+        val library = ScheduleLibrary({ stored }, { stored = it })
+        val imported = library.import(document("旧版云课表"), revision = 4)
+        val legacy = JsonParser.parseString(requireNotNull(stored)).asJsonObject.apply {
+            getAsJsonArray("schedules")[0].asJsonObject.remove("origin")
+        }.toString()
+        val restored = ScheduleLibrary({ legacy }, { stored = it }).snapshot().schedules.single()
+        assertEquals(imported.id, restored.id)
+        assertEquals(IndependentScheduleOrigin.CLOUD_IMPORT, restored.origin)
+    }
+
+    @Test fun deletingIndependentSchedulesFallsBackToSchoolAndNeverTouchesSchoolSnapshot() {
+        val cache = mutableMapOf("blocks" to "original-school-blocks", "calendar" to "original-school-calendar")
+        val library = ScheduleLibrary({ cache[ScheduleLibrary.KEY] }, { cache[ScheduleLibrary.KEY] = it })
+        val first = library.create("第一张", "", CalendarInfo(1, 16, "2026-09-07", "2026", "custom"))
+        val second = library.create("第二张", "", CalendarInfo(1, 16, "2026-09-07", "2026", "custom"))
+        library.select(first.id)
+        library.delete(first.id)
+        assertEquals(ScheduleCatalog.SCHOOL, library.snapshot().selectedId)
+        assertEquals(listOf(second.id), library.snapshot().schedules.map { it.id })
+        assertEquals("original-school-blocks", cache["blocks"])
+        assertEquals("original-school-calendar", cache["calendar"])
+    }
+
+    @Test fun schoolScheduleCannotBeEditedOrDeletedAndCloudImportKeepsOrigin() {
+        var stored: String? = null
+        val library = ScheduleLibrary({ stored }, { stored = it })
+        val calendar = CalendarInfo(1, 16, "2026-09-07", "2026", "custom")
+        assertThrows(IllegalArgumentException::class.java) { library.update(ScheduleCatalog.SCHOOL, "new", "") }
+        assertThrows(IllegalArgumentException::class.java) { library.delete(ScheduleCatalog.SCHOOL) }
+        val imported = library.import(document("云端课表"), 7)
+        assertEquals(IndependentScheduleOrigin.CLOUD_IMPORT, imported.origin)
+        assertEquals("云端课表", imported.schedule.name)
+        assertEquals(1, imported.schedule.courseCount)
+        assertThrows(IllegalArgumentException::class.java) { library.import(
+            ScheduleShareCodec.createEmpty("空表", "", calendar), revision = 8,
+        ) }
+        assertThrows(IllegalArgumentException::class.java) { library.create("", "", calendar) }
+        assertThrows(IllegalArgumentException::class.java) {
+            library.create("本地", "x".repeat(ScheduleShareCodec.MAX_REMARKS_LENGTH + 1), calendar)
+        }
+    }
+
     @Test fun selectedWeeksTakePrecedenceAndOriginalMetadataSurvives() {
         val root = JsonParser.parseString(document()).asJsonObject
         val course = root.getAsJsonArray("courses")[0].asJsonObject

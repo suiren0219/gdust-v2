@@ -24,7 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -61,12 +61,10 @@ import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.pageBackground
-import com.haooz.nexioui.button.Button as NexioButton
-import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText as Text
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
 
 @Composable
@@ -101,6 +99,7 @@ fun LoginScreen(
         if (showLegacy) login.refreshCaptcha()
         onDispose { login.cancel() }
     }
+    val insetShape = remember { ContinuousRoundedRectangle(AppUiTokens.ItemCorner) }
 
     NexioPageScaffold(
         title = "广科课程表",
@@ -115,46 +114,34 @@ fun LoginScreen(
             .padding(horizontal = pagePadding)
             .padding(top = scaffoldPadding.calculateTopPadding(), bottom = scaffoldPadding.calculateBottomPadding()),
     ) {
-        Text(
-            "课表 · 电费 · 待办 · 通知总结",
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            color = ds.sub,
-            modifier = Modifier.padding(horizontal = 4.dp).padding(bottom = 16.dp),
-        )
+        PageSubtitle("课表 · 电费 · 待办 · 通知总结", Modifier.padding(bottom = 12.dp))
 
         AppCard(
             modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 20.dp,
             insideMargin = PaddingValues(AppUiTokens.CardPadding),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("一次学校登录", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("一次学校登录", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
                 Text("在学校页面完成认证后，自动连接教务与学习通，分别确认可用状态。", fontSize = 14.sp, lineHeight = 21.sp, color = ds.sub)
                 LoginActionButton(text = "学校统一登录", onClick = onSchoolLogin)
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AppUiTokens.CardGap))
         AppCard(
             modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 20.dp,
             insideMargin = PaddingValues(AppUiTokens.CardPadding),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("其他登录方式", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("其他登录方式", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
                 Text("兼容入口登录后会继续学校网页登录，补全其他服务的认证。", fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub)
-                FlatTextButton(
+                SettingActionText(
                     text = if (showLegacy) "收起兼容登录" else "展开兼容登录",
                     onClick = { showLegacy = !showLegacy },
-                    minHeight = 48.dp,
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                    cornerRadius = 100.dp,
-                    textStyle = TextStyle(fontSize = 14.sp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
                 CardExpand(visible = showLegacy) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("账号登录（兼容）", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
+                    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("账号登录（兼容）", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
                         LoginLegacyInputField(account, { account = it }, "学号", KeyboardType.Number, enabled = !loginState.submitting)
                         LoginLegacyInputField(password, { password = it }, "密码", visual = PasswordVisualTransformation(), enabled = !loginState.submitting)
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -164,7 +151,8 @@ fun LoginScreen(
                                 Modifier
                                     .width(112.dp)
                                     .height(48.dp)
-                                    .background(ds.bg, androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                                    .clip(insetShape)
+                                    .background(ds.inset)
                                     .clickable(enabled = !loginState.submitting && !loginState.loadingCaptcha,
                                         role = Role.Button, onClickLabel = "刷新验证码") { login.refreshCaptcha() },
                                 contentAlignment = Alignment.Center,
@@ -192,21 +180,18 @@ fun LoginScreen(
             }
         }
         if (showLegacy) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(AppUiTokens.CardGap))
             DingTalkSection(repo = repo, onLoggedIn = onLoggedIn, onError = { error = it })
         }
 
         if (error.isNotEmpty()) {
-            Text(error, fontSize = 13.sp, lineHeight = 20.sp, color = ds.danger, modifier = Modifier.padding(top = 12.dp))
+            FootnoteText(error, Modifier.padding(top = 12.dp), color = ds.danger)
         }
 
-        Text(
+        FootnoteText(
             "认证直接在学校和学习通页面完成，密码不落盘。\n" +
                 "已连接的服务保留在本机；部分服务暂不可用时，可以稍后继续连接。",
-            fontSize = 13.sp,
-            lineHeight = 20.sp,
-            color = ds.sub,
-            modifier = Modifier.padding(top = 20.dp),
+            Modifier.padding(top = 20.dp),
         )
         // 免登录预览：不接触网络数据，只看界面
         Box(
@@ -214,7 +199,7 @@ fun LoginScreen(
                 .clickable(role = Role.Button, onClick = onPreview),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Text("先看看界面（不登录）›", fontSize = 13.sp, color = ds.accent)
+            FootnoteText("先看看界面（不登录）›", color = ds.accent)
         }
 
         // 未登录也能进入设置和关于页。
@@ -223,7 +208,7 @@ fun LoginScreen(
                 .clickable(role = Role.Button, onClick = onOpenSettings),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Text("设置 ›", fontSize = 13.sp, color = ds.accent)
+            FootnoteText("设置 ›", color = ds.accent)
         }
         Spacer(Modifier.height(16.dp))
     }
@@ -273,20 +258,15 @@ private fun LoginLegacyInputField(
     }
 }
 
-/** 账号登录中的操作使用共享 Nexio 按钮封装。 */
+/** 账号登录中的操作使用共享主按钮；上方多留 4dp，与卡内 8dp 段距合计 12dp。 */
 @Composable
 private fun LoginActionButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    NexioButton(
-        onClick = onClick,
+    NexioActionButton(
+        text = text,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 100.dp,
-        minHeight = 48.dp,
-        colors = ButtonDefaults.buttonColorsPrimary(),
-        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
-    ) {
-        Text(text, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = LocalContentColor.current)
-    }
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        onClick = onClick,
+    )
 }
 
 /** 钉钉扫码登录：SSE 拿 clientId → App 自绘二维码 → 钉钉扫 → ticket 回传换 TOKEN。 */
@@ -361,11 +341,10 @@ private fun DingTalkSection(repo: Repository, onLoggedIn: () -> Unit, onError: (
 
     AppCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
         insideMargin = PaddingValues(AppUiTokens.CardPadding),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("钉钉扫码登录", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("钉钉扫码登录", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
             val cid = clientId
             if (cid == null) {
                 Text("点下方按钮生成二维码，用钉钉扫一扫即可授权", fontSize = 13.sp, color = ds.sub)
@@ -417,7 +396,8 @@ private fun QrCodeImage(content: String, size: androidx.compose.ui.unit.Dp) {
         filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
         modifier = Modifier
             .size(size)
-            .background(Color.White, androidx.compose.foundation.shape.RoundedCornerShape(AppUiTokens.ItemCorner))
+            // 二维码底必须保持纯白才能被扫描，只统一为连续圆角。
+            .background(Color.White, remember { ContinuousRoundedRectangle(AppUiTokens.ItemCorner) })
             .padding(8.dp),
     )
 }

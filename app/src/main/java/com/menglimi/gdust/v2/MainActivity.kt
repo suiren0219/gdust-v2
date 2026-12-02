@@ -44,10 +44,6 @@ class MainActivity : ComponentActivity() {
         receiveWidgetIntent(intent)
     }
 
-    private val notifPermission = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (BuildConfig.PREVIEW_TARGET) {
@@ -56,17 +52,7 @@ class MainActivity : ComponentActivity() {
         }
         receiveWidgetIntent(intent)
         enableEdgeToEdge()
-        if (android.os.Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        }
         val app = application as App
-        // Activity 建立后补排；相同绑定/预设 KEEP 已有采样链，不因每次开 App 推迟查询。
-        if (app.repo.store.hasPowerBinding &&
-            app.repo.store.powerQueryPreset != com.menglimi.gdust.v2.data.PowerQueryPreset.MANUAL
-        ) com.menglimi.gdust.v2.work.PowerWorker.schedule(app)
         WidgetRefreshScheduler.ensureScheduled(app)
         // 精确闹钟链与 6h 兜底同样做一次幂等补排（防 WorkManager 迁移竞态 / 系统清闹钟）
         if (app.repo.store.reminderEnabled) com.menglimi.gdust.v2.work.LessonReminderWorker.schedule(app)

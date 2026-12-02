@@ -319,11 +319,9 @@ fun TermImportScreen(
             .padding(horizontal = pagePadding)
             .padding(top = scaffoldPadding.calculateTopPadding(), bottom = scaffoldPadding.calculateBottomPadding()),
     ) {
-        Text(
+        PageSubtitle(
             "选择学期与开学日期，读取成功后更新当前课表。",
-            fontSize = 14.sp,
-            color = ds.sub,
-            modifier = Modifier.padding(horizontal = 4.dp).padding(bottom = 12.dp),
+            modifier = Modifier.padding(bottom = AppUiTokens.CardGap),
         )
         val request = pending
         if (request != null) {
@@ -338,9 +336,9 @@ fun TermImportScreen(
             }
             Spacer(Modifier.height(AppUiTokens.CardGap))
             AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                Text("本次导入", color = ds.sub, fontSize = 13.sp)
-                Text(request.target.termLabel(), color = ds.text, fontSize = 17.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(top = 8.dp))
+                Text("本次导入", color = ds.sub, fontSize = AppUiTokens.CaptionSize)
+                Text(request.target.termLabel(), color = ds.text, fontSize = AppUiTokens.CardTitleSize,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                 Text("第一周周一 ${request.target.startDate} · 共 ${request.target.allWeek} 周",
                     color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp))
             }
@@ -355,14 +353,17 @@ fun TermImportScreen(
                 }
             }
             if (candidate && !needsLogin) {
-                Text("本机保存过教务登录，可先尝试读取。是否仍可用，会在读取时确认。",
-                    color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp,
-                    modifier = Modifier.padding(bottom = 16.dp))
+                FootnoteText(
+                    "本机保存过教务登录，可先尝试读取。是否仍可用，会在读取时确认。",
+                    modifier = Modifier.padding(bottom = AppUiTokens.CardGap),
+                )
             }
+            // 主次按钮同宽同高：主操作整宽，次操作在下方等宽。
             NexioActionButton(
                 if (awaitingLoginResult) "等待登录页返回"
                 else if (candidate && !needsLogin) "读取学期课表" else "登录教务并导入",
                 enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
             ) { beginImport(forceLogin = false) }
             SettingActionText(
                 text = "重新登录教务",
@@ -371,12 +372,18 @@ fun TermImportScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
             if (awaitingLoginResult) {
-                Text("关闭学校登录页后，即可重新开始导入。", color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp)
+                FootnoteText(
+                    "关闭学校登录页后，即可重新开始导入。",
+                    modifier = Modifier.padding(top = AppUiTokens.CardGap),
+                )
             }
         }
         if (message.isNotBlank()) {
-            Text(message, color = if (isError) ds.danger else ds.sub, fontSize = 13.sp, lineHeight = 20.sp,
-                modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            FootnoteText(
+                message,
+                color = if (isError) ds.danger else Color.Unspecified,
+                modifier = Modifier.padding(top = AppUiTokens.CardGap).semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
         Spacer(Modifier.height(16.dp))
     }
