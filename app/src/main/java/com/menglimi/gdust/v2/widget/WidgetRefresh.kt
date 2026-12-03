@@ -30,13 +30,16 @@ object WidgetRefresher {
         Provider(ScheduleMediumReceiver::class.java, Kind.SCHEDULE),
         Provider(ScheduleTallReceiver::class.java, Kind.SCHEDULE),
         Provider(ScheduleLongReceiver::class.java, Kind.SCHEDULE),
+        Provider(ScheduleRowReceiver::class.java, Kind.SCHEDULE),
         Provider(PowerWideReceiver::class.java, Kind.POWER),
         Provider(PowerMediumReceiver::class.java, Kind.POWER),
         Provider(PowerTallReceiver::class.java, Kind.POWER),
         Provider(PowerLongReceiver::class.java, Kind.POWER),
+        Provider(PowerRowReceiver::class.java, Kind.POWER),
         Provider(TodoWideReceiver::class.java, Kind.TODO),
         Provider(TodoMediumReceiver::class.java, Kind.TODO),
         Provider(TodoTallReceiver::class.java, Kind.TODO),
+        Provider(TodoRowReceiver::class.java, Kind.TODO),
     )
     private val updateMutex = Mutex()
     private val requests = Channel<Context>(Channel.CONFLATED)

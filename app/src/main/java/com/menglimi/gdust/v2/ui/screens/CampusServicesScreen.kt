@@ -71,7 +71,7 @@ enum class CampusService(val title: String, val description: String, val group: 
     FIVE_EDUCATION("五育平台", "活动与综合评价 · 需校园网", "校园生活"),
     LESSON_REMINDER("课程提醒", "课前、次日与课中提醒", "提醒与桌面"),
     TODO_REMINDER("待办提醒", "作业、考试与事项的到期提醒", "提醒与桌面"),
-    WIDGETS("桌面小部件", "课表、电量、待办 · 九款预览与添加", "提醒与桌面"),
+    WIDGETS("桌面小部件", "课表、电量、待办 · 分类预览与添加", "提醒与桌面"),
     CHX_LINK("学习通联动", "登录学习通，手动同步作业", "连接与工具"),
     CHX_NOTIFICATIONS("学习通通知识别", "从通知生成待办 · 需授予通知读取权限", "连接与工具"),
     SUMMARY("公告总结", "使用已配置的 AI 服务提炼公告", "连接与工具"),

@@ -6,6 +6,7 @@ import com.menglimi.gdust.v2.data.CourseBlock
 import com.menglimi.gdust.v2.data.Store
 import com.menglimi.gdust.v2.data.Todo
 import com.menglimi.gdust.v2.data.TodoGroups
+import com.menglimi.gdust.v2.data.TodoKind
 import com.menglimi.gdust.v2.ui.schedule.ScheduleTimes
 import java.time.Instant
 import java.time.LocalDate
@@ -96,6 +97,21 @@ object WidgetPresentation {
     }
 
     data class Metric(val text: String, val sizeSp: Float)
+
+    /** 状态环仅表达是否低于宿舍预警阈值，不代表剩余百分比。 */
+    data class PowerStatusRing(val low: Boolean, val color: Int)
+
+    fun powerStatusRing(odd: Double?, warnTh: Float): PowerStatusRing? {
+        if (odd == null || !odd.isFinite() || odd < 0.0 || !warnTh.isFinite() || warnTh <= 0f) return null
+        val low = odd < warnTh
+        return PowerStatusRing(low, if (low) WidgetStyle.danger(true) else WidgetStyle.STATUS_GREEN)
+    }
+
+    fun todoKindLabel(todo: Todo): String = when (todo.kind) {
+        TodoKind.HOMEWORK -> "作业"
+        TodoKind.EXAM -> "考试"
+        TodoKind.GENERAL -> "待办"
+    }
 
     /** 只对核心数字做适配，保留完整小数与符号；不把 19.9 度悄悄取整成 20 度。 */
     fun metric(value: String, layout: Layout): Metric {

@@ -55,6 +55,7 @@ import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.Store
 import com.menglimi.gdust.v2.data.Todo
 import com.menglimi.gdust.v2.data.TodoKind
+import com.menglimi.gdust.v2.data.PowerDetail
 import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
 import com.haooz.nexioui.scaffold.Scaffold as NexioScaffold
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
@@ -524,6 +525,13 @@ private fun seedPreview(context: Context, reset: Boolean) {
     }
     context.getSharedPreferences("gdust_power", Context.MODE_PRIVATE).edit().clear()
         .putFloat("prev_odd", 46.8f)
+        .putString("account", "preview-account")
+        .putInt("code", 1)
+        .putString("verify", "preview-binding")
+        .putString("cached_binding", Gson().toJson(listOf("preview-account", 1, "preview-binding")).toByteArray()
+            .let { bytes -> java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) } })
+        .putString("cached_detail", Gson().toJson(PowerDetail(46.8, 2.1, emptyList(), 20.0, 100.0)))
         .putString("name", "松山湖校区 · 6 栋 502")
         .putLong("last_sample", now)
         .apply()

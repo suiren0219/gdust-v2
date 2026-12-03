@@ -56,6 +56,8 @@ object WidgetStyle {
     const val ACCENT_DARK = 0xFF7AB0FF.toInt()
     const val DANGER = 0xFFEE4444.toInt()
     const val DANGER_DARK = 0xFFFF6B6B.toInt()
+    const val STATUS_GREEN = 0xFF30D158.toInt()
+    const val ROW_CARD = 0xFF000000.toInt()
 
     fun isDark(context: Context): Boolean =
         (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
@@ -108,20 +110,32 @@ object WidgetStyle {
         Color(accent(dark)).copy(alpha = if (dark) 0.24f else 0.14f)
 
     /** 卡底 bitmap：兼容旧调用名，但始终绘制纯色实底圆角卡。 */
-    fun glassCard(context: Context, widthPx: Int, heightPx: Int, radiusPx: Float): Bitmap {
-        val cardColor = if (isDark(context)) CARD_DARK else CARD_LIGHT
-        val bmp = Bitmap.createBitmap(widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+    fun glassCard(context: Context, widthPx: Int, heightPx: Int, radiusPx: Float): Bitmap =
+        solidCard(if (isDark(context)) CARD_DARK else CARD_LIGHT, widthPx, heightPx, radiusPx)
+
+    fun solidCard(color: Int, widthPx: Int, heightPx: Int, radiusPx: Float): Bitmap {
+        val width = widthPx.coerceAtLeast(1)
+        val height = heightPx.coerceAtLeast(1)
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardColor }
-        canvas.drawRoundRect(
-            0f,
-            0f,
-            widthPx.toFloat(),
-            heightPx.toFloat(),
-            radiusPx,
-            radiusPx,
-            paint,
-        )
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radiusPx, radiusPx, paint)
+        return bmp
+    }
+
+    /** 状态环为整圈颜色提示，不编码容量或百分比；低于预警阈值时变红。 */
+    fun powerStatusRing(context: Context, diameterPx: Int, low: Boolean): Bitmap? {
+        if (diameterPx <= 0) return null
+        val bmp = Bitmap.createBitmap(diameterPx, diameterPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val stroke = diameterPx * 0.09f
+        val radius = diameterPx / 2f - stroke / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (low) 0xFFFF6B6B.toInt() else STATUS_GREEN
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+        }
+        canvas.drawCircle(diameterPx / 2f, diameterPx / 2f, radius, paint)
         return bmp
     }
 

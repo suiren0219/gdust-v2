@@ -262,7 +262,7 @@ fun SettingsScreen(
                 keywords = "桌面 图标 名称 自定义 快捷方式", onClick = { showDesktopAppearance = true },
             ),
             SettingsEntry(
-                id = "widgets", title = "桌面小部件", summary = "课表 / 电量 / 待办，各三款尺寸",
+                id = "widgets", title = "桌面小部件", summary = "课表 / 电量 / 待办，分类挑选多种尺寸",
                 icon = NexioIcons.Months,
                 keywords = "小组件 widget 添加 电量 待办 课表",
                 onClick = { showWidgetPicker = true },
