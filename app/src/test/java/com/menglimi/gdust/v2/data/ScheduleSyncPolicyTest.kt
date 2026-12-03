@@ -5,6 +5,8 @@ import java.time.LocalTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScheduleSyncPolicyTest {
@@ -73,6 +75,102 @@ class ScheduleSyncPolicyTest {
         assertEquals(now + 4 * hour, ScheduleSyncPolicy.nextWakeAt(null, now + 4 * hour))
         assertNull(ScheduleSyncPolicy.nextWakeAt(null, null))
     }
+
+    @Test fun automaticSyncEligibilityExplainsEachLocalBlock() {
+        fun reason(
+            enabled: Boolean = true,
+            logoutPending: Boolean = false,
+            needsLogin: Boolean = false,
+            account: Boolean = true,
+            session: Boolean = true,
+        ) = automaticSyncBlockReason(enabled, logoutPending, needsLogin, account, session)
+
+        assertEquals(AutomaticSyncBlockReason.DISABLED, reason(enabled = false))
+        assertEquals(AutomaticSyncBlockReason.LOGOUT_PENDING, reason(logoutPending = true))
+        assertEquals(AutomaticSyncBlockReason.AUTHENTICATION_REQUIRED, reason(needsLogin = true))
+        assertEquals(AutomaticSyncBlockReason.SCHOOL_ACCOUNT_MISSING, reason(account = false))
+        assertEquals(AutomaticSyncBlockReason.SCHOOL_SESSION_MISSING, reason(session = false))
+        assertNull(reason())
+    }
+
+    @Test fun scheduledMirrorRequiresGenerationAndAValidDeadline() {
+        val valid = automaticMaintenanceMirror("generation-1", now + hour)
+        assertEquals("generation-1", valid.generation)
+        assertEquals(now + hour, valid.scheduledAt)
+        assertTrue(hasAutomaticMaintenanceScheduledMirror(valid))
+
+        val noGeneration = automaticMaintenanceMirror(null, now + hour)
+        val noDeadline = automaticMaintenanceMirror("generation-2", 0L)
+        assertFalse(hasAutomaticMaintenanceScheduledMirror(noGeneration, noDeadline))
+        assertFalse(hasAutomaticMaintenanceScheduledMirror(automaticMaintenanceMirror(" ", now + hour)))
+    }
+
+    @Test fun generationTagsExposeOnlyTheMatchingCurrentWorkerGeneration() {
+        val current = automaticMaintenanceGenerationTag("current")
+        val stale = automaticMaintenanceGenerationTag("stale")
+        assertEquals("current", automaticMaintenanceGenerationFromTags(setOf(current)))
+        assertEquals("current", automaticMaintenanceGenerationFromTags(setOf("worker", current)))
+        assertEquals("stale", automaticMaintenanceGenerationFromTags(setOf(stale)))
+        assertEquals(AutomaticMaintenanceWorkState.ENQUEUED, automaticMaintenanceWorkState("current", listOf(
+            "stale" to AutomaticMaintenanceWorkState.RUNNING,
+            "current" to AutomaticMaintenanceWorkState.ENQUEUED,
+        )))
+        assertEquals(AutomaticMaintenanceWorkState.UNKNOWN,
+            automaticMaintenanceWorkState("current", listOf("stale" to AutomaticMaintenanceWorkState.RUNNING)))
+    }
+
+    @Test fun sharedAndStandaloneWorkMirrorExposeTheirOrigin() {
+        assertEquals(AutomaticMaintenanceChain.POWER, automaticMaintenanceChain("power", null))
+        assertEquals(AutomaticMaintenanceChain.SCHEDULE, automaticMaintenanceChain(null, "schedule"))
+        assertEquals(AutomaticMaintenanceChain.MULTIPLE, automaticMaintenanceChain("power", "schedule"))
+        assertNull(automaticMaintenanceChain(null, null))
+    }
+
+    @Test fun repairNeedsAnExpectedChainAndNoMatchingActiveRequest() {
+        val eligible = maintenanceStatus(syncEligible = true, scheduleState = AutomaticMaintenanceWorkState.UNKNOWN)
+        assertTrue(automaticMaintenanceNeedsRepair(eligible))
+        assertFalse(automaticMaintenanceNeedsRepair(eligible.copy(
+            scheduleWorkState = AutomaticMaintenanceWorkState.ENQUEUED)))
+        assertFalse(automaticMaintenanceNeedsRepair(eligible.copy(
+            scheduleWorkState = AutomaticMaintenanceWorkState.RUNNING)))
+        assertFalse(automaticMaintenanceNeedsRepair(eligible.copy(
+            scheduleWorkState = AutomaticMaintenanceWorkState.BLOCKED)))
+        assertFalse(automaticMaintenanceNeedsRepair(eligible.copy(syncEligible = false)))
+        assertTrue(automaticMaintenanceNeedsRepair(eligible.copy(hasScheduledWorkMirror = false,
+            scheduleWorkState = AutomaticMaintenanceWorkState.ENQUEUED)))
+
+        val power = maintenanceStatus(powerBinding = true, powerPreset = PowerQueryPreset.BALANCED,
+            hasMirror = true, powerState = AutomaticMaintenanceWorkState.UNKNOWN)
+        assertTrue(automaticMaintenanceNeedsRepair(power))
+        assertFalse(automaticMaintenanceNeedsRepair(power.copy(
+            powerWorkState = AutomaticMaintenanceWorkState.ENQUEUED)))
+        assertFalse(automaticMaintenanceNeedsRepair(maintenanceStatus(
+            powerBinding = true, powerPreset = PowerQueryPreset.MANUAL)))
+    }
+
+    private fun maintenanceStatus(
+        syncEligible: Boolean = false,
+        scheduleState: AutomaticMaintenanceWorkState? = null,
+        powerBinding: Boolean = false,
+        powerPreset: PowerQueryPreset = PowerQueryPreset.MANUAL,
+        hasMirror: Boolean = scheduleState != null,
+        powerState: AutomaticMaintenanceWorkState? = null,
+    ) = AutomaticMaintenanceStatus(
+        enabled = syncEligible,
+        syncEligible = syncEligible,
+        blockReason = null,
+        nextSyncAt = if (syncEligible) now else null,
+        scheduledWakeAt = null,
+        hasScheduledWorkMirror = hasMirror,
+        powerBinding = powerBinding,
+        powerPreset = powerPreset,
+        lastSuccessfulSyncAt = null,
+        lastAttemptAt = null,
+        authPaused = false,
+        chain = null,
+        powerWorkState = powerState,
+        scheduleWorkState = scheduleState,
+    )
 
     @Test fun schoolMaintenanceCanWakeSharedChainDuringPowerNightPause() {
         val zone = ZoneId.of("Asia/Shanghai")

@@ -49,6 +49,7 @@ class WidgetPresentationTest {
         // 1×2 竖条横拉：宽>高且不够高的横条落到 ROW
         assertEquals(WidgetPresentation.Shape.ROW, WidgetPresentation.shapeOf(150.dp, 75.dp))
         assertEquals(WidgetPresentation.Shape.ROW, WidgetPresentation.shapeOf(300.dp, 75.dp))
+        assertEquals(WidgetPresentation.Shape.ROW, WidgetPresentation.shapeOf(340.dp, 74.dp))
     }
 
     @Test
@@ -63,6 +64,29 @@ class WidgetPresentationTest {
         listOf(long, large).forEach { layout ->
             assertTrue(layout.tallVisibleRows(8) * layout.tallLessonHeight.value < layout.contentHeight)
         }
+    }
+
+    @Test
+    fun powerStatusRingUsesThresholdStateWithoutInventingPercentage() {
+        val normal = WidgetPresentation.powerStatusRing(46.8, 20f)
+        assertEquals(WidgetStyle.STATUS_GREEN, normal?.color)
+        assertEquals(false, normal?.low)
+
+        val low = WidgetPresentation.powerStatusRing(19.9, 20f)
+        assertEquals(WidgetStyle.danger(true), low?.color)
+        assertEquals(true, low?.low)
+
+        assertNull(WidgetPresentation.powerStatusRing(null, 20f))
+        assertNull(WidgetPresentation.powerStatusRing(Double.NaN, 20f))
+        assertNull(WidgetPresentation.powerStatusRing(-1.0, 20f))
+        assertNull(WidgetPresentation.powerStatusRing(40.0, 0f))
+    }
+
+    @Test
+    fun todoKindLabelsRemainSemanticallyDistinct() {
+        assertEquals("作业", WidgetPresentation.todoKindLabel(Todo(1, "作业", false, TodoKind.HOMEWORK)))
+        assertEquals("考试", WidgetPresentation.todoKindLabel(Todo(2, "考试", false, TodoKind.EXAM)))
+        assertEquals("待办", WidgetPresentation.todoKindLabel(Todo(3, "事项", false, TodoKind.GENERAL)))
     }
 
     @Test

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/preview_row_black" android:gravity="center_vertical"
+    android:orientation="horizontal" android:paddingHorizontal="12dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:background="@drawable/preview_row_green_badge" android:paddingHorizontal="8dp" android:paddingVertical="4dp"
+        android:text="3-4节" android:textColor="#FF000000" android:textSize="12sp" android:textStyle="bold" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:orientation="vertical" android:paddingHorizontal="10dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="高等数学" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="博学楼 A203" android:textColor="#FFB8B8BD" android:textSize="11sp" android:maxLines="1" />
+    </LinearLayout>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="24 分钟后" android:textColor="#FF30D158" android:textSize="12sp" android:textStyle="bold" />
+</LinearLayout>

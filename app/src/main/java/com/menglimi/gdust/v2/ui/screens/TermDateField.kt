@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import com.haooz.nexioui.text.NexioText as Text
 import androidx.compose.runtime.Composable
@@ -40,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.numberpicker.NumberPicker
 import com.haooz.nexioui.numberpicker.NumberPickerDefaults
 import com.haooz.nexioui.overlaydialog.OverlayDialog
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -60,18 +61,20 @@ internal fun TermDateField(
         ?: if (value.isBlank()) {
             if (allowFollowCalendar) "跟随校历" else "选择开学日期"
         } else "重新选择日期"
+    // 嵌在卡片里的次级底面用 ds.inset：深色下 ds.bg 是纯黑，会在灰卡里挖出黑洞。
+    val shape = remember { ContinuousRoundedRectangle(AppUiTokens.ItemCorner) }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp))
-            .background(ds.bg).clickable(role = Role.Button, onClickLabel = "选择第一周周一") { show = true }
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape)
+            .background(ds.inset).clickable(role = Role.Button, onClickLabel = "选择第一周周一") { show = true }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("第一周周一", color = ds.sub, fontSize = 12.sp)
+            Text("第一周周一", color = ds.sub, fontSize = AppUiTokens.FootnoteSize)
             Text(text, color = ds.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         }
-        Text("选择", color = ds.text, fontSize = 14.sp)
+        Text("选择", color = ds.accent, fontSize = 14.sp)
     }
     if (show) {
         TermDateDialog(
@@ -108,7 +111,7 @@ private fun TermDateDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(Modifier.fillMaxWidth().height(itemHeight).clip(RoundedCornerShape(14.dp)).background(ds.bg))
+                Box(Modifier.fillMaxWidth().height(itemHeight).clip(ContinuousRoundedRectangle(AppUiTokens.ItemCorner)).background(ds.breakBar))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     DateWheelColumn("年", date.year, years, Modifier.weight(1.35f), itemHeight) {
                         draft = DateWheelSelection.changeMonth(date, year = it).toString()
@@ -134,9 +137,7 @@ private fun TermDateDialog(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 SettingActionText("取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                Box(Modifier.weight(1f)) {
-                    NexioActionButton("确定", enabled = monday) { onConfirm(date.toString()) }
-                }
+                NexioActionButton("确定", enabled = monday, modifier = Modifier.weight(1f)) { onConfirm(date.toString()) }
             }
         }
     }

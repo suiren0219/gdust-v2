@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -31,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.softglass.shape.ContinuousCapsule
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.Store
 import com.menglimi.gdust.v2.ui.AppCard
@@ -91,15 +94,15 @@ fun PowerHistoryScreen(repo: Repository, onBack: () -> Unit) {
                 MonthArrow("上个月") { month = month.minusMonths(1) }
                 Text(
                     month.format(monthTitle),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = AppUiTokens.CardTitleSize,
+                    fontWeight = FontWeight.SemiBold,
                     color = ds.text,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f),
                 )
                 MonthArrow("下个月", enabled = month < YearMonth.now()) { month = month.plusMonths(1) }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth()) {
                 listOf("一", "二", "三", "四", "五", "六", "日").forEach { label ->
                     Text(
@@ -122,20 +125,23 @@ fun PowerHistoryScreen(repo: Repository, onBack: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 LegendDot(ds.accent, "选中")
-                LegendDot(ds.text.copy(alpha = 0.18f), "有采样")
+                LegendDot(ds.text.copy(alpha = 0.18f).compositeOver(ds.card), "有采样")
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AppUiTokens.CardGap))
         val stat = byDay[selected]
         AppCard(Modifier.fillMaxWidth(), insideMargin = androidx.compose.foundation.layout.PaddingValues(AppUiTokens.CardPadding)) {
-            Text("${selected.monthValue} 月 ${selected.dayOfMonth} 日", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ds.text)
+            Text(
+                "${selected.monthValue} 月 ${selected.dayOfMonth} 日",
+                fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text,
+            )
             if (stat == null) {
-                Text("这一天没有本机采样记录。", fontSize = 13.sp, color = secondary, modifier = Modifier.padding(top = 6.dp))
+                Text("这一天没有本机采样记录。", fontSize = AppUiTokens.CaptionSize, color = secondary, modifier = Modifier.padding(top = 6.dp))
             } else {
                 Text(
                     "末次 %.1f 度 · 当日变化 %+.1f 度 · %d 个采样点".format(stat.lastOdd, stat.dayChange, stat.samples.size),
-                    fontSize = 13.sp, lineHeight = 19.sp, color = secondary,
+                    fontSize = AppUiTokens.CaptionSize, lineHeight = 19.sp, color = secondary,
                     modifier = Modifier.padding(top = 6.dp),
                 )
                 Spacer(Modifier.height(8.dp))
@@ -145,26 +151,26 @@ fun PowerHistoryScreen(repo: Repository, onBack: () -> Unit) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             Instant.ofEpochMilli(sample.time).atZone(ZoneId.systemDefault()).toLocalTime().format(timeFormat),
-                            fontSize = 13.sp, color = secondary, modifier = Modifier.weight(1f),
+                            fontSize = AppUiTokens.CaptionSize, color = secondary, modifier = Modifier.weight(1f),
                         )
                         Text(
                             "%.1f 度".format(sample.odd),
-                            fontSize = 13.sp, color = ds.text,
+                            fontSize = AppUiTokens.CaptionSize, color = ds.text,
                         )
+                        // 正常用电的下降不是危险状态，差值统一用辅助色，正负号表达方向。
                         Text(
                             delta?.let { " %+.1f".format(it) } ?: "",
-                            fontSize = 13.sp,
-                            color = if ((delta ?: 0.0) < 0) ds.danger else secondary,
+                            fontSize = AppUiTokens.CaptionSize,
+                            color = secondary,
                         )
                     }
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
+        Spacer(Modifier.height(8.dp))
+        FootnoteText(
             "数据由本机按采样间隔记录（设置 → 电量采样间隔），仅保留最近 30 天；" +
                 "换机、重装或清数据后历史随之清空。学校接口自带的近 7 日用电在电量页单独展示。",
-            fontSize = 13.sp, lineHeight = 17.sp, color = secondary,
         )
     }
 }
@@ -217,14 +223,15 @@ private fun DayCell(
 ) {
     val ds = LocalDs.current
     val background = when {
-        isSelected -> ds.accent.copy(alpha = 0.16f)
-        odd != null -> ds.text.copy(alpha = 0.06f)
+        isSelected -> ds.accentSoft
+        odd != null -> ds.inset
         else -> Color.Transparent
     }
+    val shape = remember { ContinuousRoundedRectangle(AppUiTokens.ItemCorner) }
     Column(
         modifier
             .height(60.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f))
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+            .clip(shape)
             .background(background)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
@@ -253,9 +260,10 @@ private fun DayCell(
 @Composable
 private fun MonthArrow(description: String, enabled: Boolean = true, onClick: () -> Unit) {
     val ds = LocalDs.current
+    // 卡内胶囊按钮底用 breakBar；禁用态底色不变，只淡化字形。
     Box(
-        Modifier.size(48.dp).clip(CircleShape)
-            .background(ds.text.copy(alpha = if (enabled) 0.08f else 0.03f))
+        Modifier.size(48.dp).clip(ContinuousCapsule)
+            .background(ds.breakBar)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,

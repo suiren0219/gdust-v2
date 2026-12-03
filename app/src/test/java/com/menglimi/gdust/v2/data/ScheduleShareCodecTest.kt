@@ -51,6 +51,38 @@ class ScheduleShareCodecTest {
         assertThrows(IllegalArgumentException::class.java) { ScheduleShareCodec.inspect(cross.toString()) }
     }
 
+    @Test fun localEmptyScheduleAndRemarksRoundTripButCannotBeSharedToCloud() {
+        val calendar = CalendarInfo(2, 16, "2026-09-07", "2026", "自定义")
+        val document = ScheduleShareCodec.createEmpty("辅修课表", "每周三与五上课", calendar)
+        val parsed = ScheduleShareCodec.parse(document)
+        assertEquals("辅修课表", parsed.name)
+        assertEquals("每周三与五上课", parsed.remarks)
+        assertEquals(calendar.startDate, parsed.calendar.startDate)
+        assertEquals(0, parsed.courseCount)
+        assertThrows(IllegalArgumentException::class.java) { ScheduleShareCodec.inspect(document) }
+        assertThrows(IllegalArgumentException::class.java) {
+            ScheduleShareCodec.export(calendar, emptyList(), "非法空表")
+        }
+        val unmarked = JsonParser.parseString(document).asJsonObject.apply { remove("schedule_empty") }
+        assertThrows(IllegalArgumentException::class.java) { ScheduleShareCodec.parse(unmarked.toString()) }
+    }
+
+    @Test fun metadataEditKeepsOriginalCoursesAndRejectsOversizedRemarks() {
+        val original = ScheduleShareCodec.export(
+            CalendarInfo(1, 4, "2026-09-07", "2026", "1"),
+            listOf(block(1, 1, 1, 1, date = "2026-09-07")),
+        )
+        val edited = ScheduleShareCodec.withMetadata(original, "新名称", "备注")
+        val parsed = ScheduleShareCodec.parse(edited)
+        assertEquals("新名称", parsed.name)
+        assertEquals("备注", parsed.remarks)
+        assertEquals(1, parsed.courseCount)
+        assertEquals("示例课程", parsed.blocks.single().name)
+        assertThrows(IllegalArgumentException::class.java) {
+            ScheduleShareCodec.withMetadata(original, "新名称", "x".repeat(ScheduleShareCodec.MAX_REMARKS_LENGTH + 1))
+        }
+    }
+
     @Test fun rejectsMoreThanSupportedAcademicWeeks() {
         assertThrows(IllegalArgumentException::class.java) {
             ScheduleShareCodec.export(CalendarInfo(1, 61, "2026-09-07", "2026", "1"), listOf(block(1, 1, 1, 1)))

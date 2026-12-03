@@ -19,14 +19,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.R
 import com.menglimi.gdust.v2.launcher.DesktopShortcut
+import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -68,20 +71,32 @@ internal fun DesktopAppearanceScreen(onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     val bitmap = icon
-                    if (bitmap != null) Image(bitmap.asImageBitmap(), "桌面图标预览", Modifier.size(72.dp))
-                    else Image(painterResource(R.drawable.desktop_icon_default), "桌面图标预览", Modifier.size(72.dp))
+                    val iconModifier = Modifier.size(72.dp).clip(ContinuousRoundedRectangle(AppUiTokens.ItemCorner))
+                    if (bitmap != null) Image(bitmap.asImageBitmap(), "桌面图标预览", iconModifier)
+                    else Image(painterResource(R.drawable.desktop_icon_default), "桌面图标预览", iconModifier)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(name.ifBlank { "桌面名称" }, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ds.text)
+                        Text(name.ifBlank { "桌面名称" }, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
                         Text("预览", fontSize = 13.sp, color = ds.sub)
                     }
                 }
                 NexioField(name, { if (it.codePointCount(0, it.length) <= 30) name = it }, "桌面显示名称")
-                NexioActionButton(if (busy) "正在读取图片…" else "选择图标图片", enabled = !busy) { picker.launch("image/*") }
-                if (icon != null) NexioActionButton("使用默认人物图标", enabled = !busy) {
-                    runCatching { DesktopShortcut.useDefaultIcon(context) }.onSuccess { icon = null }
-                        .onFailure { failed = true; message = "恢复默认图标失败，请重试" }
-                }
-                NexioActionButton("添加到桌面", enabled = !busy && name.isNotBlank()) {
+                // 选图与恢复默认是次操作，添加到桌面是本页唯一主操作；按原顺序排列，三者同宽同高。
+                SettingActionText(
+                    text = if (busy) "正在读取图片…" else "选择图标图片",
+                    enabled = !busy,
+                    onClick = { picker.launch("image/*") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (icon != null) SettingActionText(
+                    text = "使用默认人物图标",
+                    enabled = !busy,
+                    onClick = {
+                        runCatching { DesktopShortcut.useDefaultIcon(context) }.onSuccess { icon = null }
+                            .onFailure { failed = true; message = "恢复默认图标失败，请重试" }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                NexioActionButton("添加到桌面", enabled = !busy && name.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                     runCatching { DesktopShortcut.pin(context, name) }
                         .onSuccess { supported ->
                             failed = !supported
@@ -95,8 +110,7 @@ internal fun DesktopAppearanceScreen(onBack: () -> Unit) {
                 if (message.isNotEmpty()) Text(message, color = if (failed) ds.danger else ds.sub, fontSize = 13.sp)
             }
         }
-        Text("自定义后会添加一个桌面快捷方式。应用列表中的原图标和安装标识保持固定；你可以从桌面移走旧入口。",
-            fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub)
+        FootnoteText("自定义后会添加一个桌面快捷方式。应用列表中的原图标和安装标识保持固定；你可以从桌面移走旧入口。")
         Spacer(Modifier.height(12.dp))
         SettingGroup {
             SettingOption(title = "应用标识", subtitle = context.packageName)

@@ -19,9 +19,23 @@ object ScheduleShareCodec {
         when (section) { in 1..4 -> section; in 5..8 -> section - 4; else -> section - 8 }
     }
 
-    fun export(calendar: CalendarInfo?, blocks: List<CourseBlock>, name: String = "广科课表"): String {
-        require(blocks.isNotEmpty()) { "当前没有课程，不能上传空课表" }
+    fun export(
+        calendar: CalendarInfo?,
+        blocks: List<CourseBlock>,
+        name: String = "广科课表",
+        remarks: String = "",
+    ): String = exportDocument(calendar, blocks, name, remarks, allowEmpty = false)
+
+    private fun exportDocument(
+        calendar: CalendarInfo?,
+        blocks: List<CourseBlock>,
+        name: String,
+        remarks: String,
+        allowEmpty: Boolean,
+    ): String {
+        require(blocks.isNotEmpty() || (allowEmpty && calendar != null)) { "当前没有课程，不能上传空课表" }
         require(name.isNotBlank() && name.length <= 128)
+        require(remarks.length <= MAX_REMARKS_LENGTH) { "课表备注过长" }
         val start = LocalDate.parse(calendar?.startDate ?: inferredStart(blocks))
         require(start.dayOfWeek.value == 1) { "开学日期不是周一，拒绝导出" }
         val totalWeeks = calendar?.allWeek ?: blocks.maxOf { it.week }
@@ -66,6 +80,7 @@ object ScheduleShareCodec {
             }
         return gson.toJson(JsonObject().apply {
             addProperty("schedule_name", name)
+            if (remarks.isNotBlank()) addProperty("schedule_remarks", remarks.trim())
             add("settings", JsonObject().apply {
                 addProperty("class_start_time", start.toString()); addProperty("current_week", currentWeek)
                 addProperty("total_weeks", totalWeeks)
@@ -84,14 +99,26 @@ object ScheduleShareCodec {
         })
     }
 
-    fun inspect(document: String): ScheduleShareInfo = parse(document).let { ScheduleShareInfo(it.name, it.courseCount) }
+    fun inspect(document: String): ScheduleShareInfo {
+        require(!McpJson.objectFrom(document, MAX_DOCUMENT_BYTES).has("schedule_empty")) { "空白独立课表不能分享至个人云" }
+        return parse(document).let { ScheduleShareInfo(it.name, it.courseCount) }
+    }
 
     internal fun parse(document: String): ParsedSchedule {
         val root = McpJson.objectFrom(document, MAX_DOCUMENT_BYTES)
         val name = McpJson.text(root, "schedule_name", 128).trim().also { require(it.isNotEmpty()) }
+        val remarks = root.get("schedule_remarks")?.let {
+            require(it.isJsonPrimitive && it.asJsonPrimitive.isString) { "课表备注无效" }
+            it.asString.trim().also { text -> require(text.length <= MAX_REMARKS_LENGTH) { "课表备注过长" } }
+        }.orEmpty()
         val settings = root.getAsJsonObject("settings") ?: error("课表设置缺失")
         val courses = root.getAsJsonArray("courses") ?: error("课程列表缺失")
-        require(courses.size() in 1..MAX_COURSES) { "课程列表为空或数量超限" }
+        require(courses.size() in (if (root.has("schedule_empty")) 0..MAX_COURSES else 1..MAX_COURSES)) {
+            "课程列表为空或数量超限"
+        }
+        if (root.has("schedule_empty")) require(McpJson.bool(root, "schedule_empty") && courses.isEmpty()) {
+            "空课表标记无效"
+        }
         val start = LocalDate.parse(McpJson.text(settings, "class_start_time", 10).replace('/', '-'))
         require(start.dayOfWeek.value == 1 && start.year in 1970..2100) { "开学日期必须为有效周一" }
         val totalWeeks = McpJson.int(settings, "total_weeks", 1..60)
@@ -148,7 +175,7 @@ object ScheduleShareCodec {
                 start.plusDays((week - 1L) * 7 + day - 1L).toString(), parity) }
         }
         val current = if (settings.has("current_week")) McpJson.int(settings, "current_week", -104..104).coerceIn(1, totalWeeks) else 1
-        return ParsedSchedule(name, CalendarInfo(current, totalWeeks, start.toString(), start.year.toString(), "云端"),
+        return ParsedSchedule(name, remarks, CalendarInfo(current, totalWeeks, start.toString(), start.year.toString(), "云端"),
             blocks.distinct(), courses.size(), root.toString())
     }
     private fun inferredStart(blocks: List<CourseBlock>): String {
@@ -158,9 +185,38 @@ object ScheduleShareCodec {
         return date.minusDays((block.day - 1).toLong()).minusWeeks((block.week - 1).toLong()).toString()
     }
 
-    internal data class ParsedSchedule(val name: String, val calendar: CalendarInfo, val blocks: List<CourseBlock>,
-        val courseCount: Int, val document: String)
+    internal data class ParsedSchedule(
+        val name: String,
+        val remarks: String,
+        val calendar: CalendarInfo,
+        val blocks: List<CourseBlock>,
+        val courseCount: Int,
+        val document: String,
+    )
     data class ScheduleShareInfo(val name: String, val courseCount: Int)
+
+    internal fun createEmpty(name: String, remarks: String, calendar: CalendarInfo): String = exportDocument(
+        calendar = calendar,
+        blocks = emptyList(),
+        name = name,
+        remarks = remarks,
+        allowEmpty = true,
+    ).let { document ->
+        val root = McpJson.objectFrom(document)
+        root.addProperty("schedule_empty", true)
+        root.toString()
+    }
+
+    internal fun withMetadata(document: String, name: String, remarks: String): String {
+        require(name.isNotBlank() && name.length <= 128)
+        require(remarks.length <= MAX_REMARKS_LENGTH) { "课表备注过长" }
+        return McpJson.objectFrom(document, MAX_DOCUMENT_BYTES).apply {
+            addProperty("schedule_name", name.trim())
+            if (remarks.isBlank()) remove("schedule_remarks") else addProperty("schedule_remarks", remarks.trim())
+        }.toString()
+    }
+
     private const val MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
+    internal const val MAX_REMARKS_LENGTH = 1000
     private const val MAX_COURSES = 5000
 }

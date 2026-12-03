@@ -15,6 +15,7 @@ import androidx.work.workDataOf
 import com.menglimi.gdust.v2.App
 import com.menglimi.gdust.v2.R
 import com.menglimi.gdust.v2.data.AuthFailed
+import com.menglimi.gdust.v2.data.automaticMaintenanceGenerationTag
 import com.menglimi.gdust.v2.widget.WidgetRefresher
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -104,11 +105,18 @@ class ScheduleSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
                 return null
             }
             val prefs = preferences(ctx)
-            val generation = prefs.getString(GENERATION, null) ?: UUID.randomUUID().toString().also {
-                prefs.edit().putString(GENERATION, it).apply()
-            }
-            wm.enqueueUniqueWork(CHAIN, policy, OneTimeWorkRequestBuilder<ScheduleSyncWorker>()
+            val scheduledAt = prefs.getLong("scheduled_at", 0L).takeIf { it > 0 }
+            val nextPolicy = if (BackgroundSchedulePolicy.shouldReplace(at, scheduledAt,
+                    continuing = policy == ExistingWorkPolicy.APPEND_OR_REPLACE,
+                    replace = policy == ExistingWorkPolicy.REPLACE)) ExistingWorkPolicy.REPLACE else policy
+            val generation = if (nextPolicy == ExistingWorkPolicy.REPLACE) UUID.randomUUID().toString()
+                else prefs.getString(GENERATION, null) ?: UUID.randomUUID().toString()
+            val edit = prefs.edit().putString(GENERATION, generation)
+            if (nextPolicy != ExistingWorkPolicy.KEEP) edit.putLong("scheduled_at", at)
+            edit.apply()
+            wm.enqueueUniqueWork(CHAIN, nextPolicy, OneTimeWorkRequestBuilder<ScheduleSyncWorker>()
                 .setInputData(workDataOf(GENERATION to generation))
+                .addTag(automaticMaintenanceGenerationTag(generation))
                 .setInitialDelay((at - now).coerceAtLeast(0), TimeUnit.MILLISECONDS)
                 .setConstraints(constraints).build())
             return at
@@ -118,7 +126,7 @@ class ScheduleSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
             val wm = WorkManager.getInstance(ctx)
             wm.cancelUniqueWork(CHAIN)
             wm.cancelUniqueWork(LEGACY_PERIODIC)
-            preferences(ctx).edit().remove(GENERATION).apply()
+            preferences(ctx).edit().remove(GENERATION).remove("scheduled_at").apply()
         }
     }
 }

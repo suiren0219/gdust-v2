@@ -197,7 +197,6 @@ fun ChxEntryScreen(
 
     val connection = chxConnectionPresentation(saved, checkResult, checking, authRequired)
     val canSync = saved && checkResult != false && !authRequired && !busy && requestPause == null
-    val themeColors = NexioTheme.colorScheme
     NexioPageScaffold(
         title = "学习通",
         onBack = onBack,
@@ -221,38 +220,40 @@ fun ChxEntryScreen(
                 if (offlinePreview) "离线演示 · 不读取学校账户或会话"
                 else if (account.isBlank()) "尚未保存学校账户" else "当前学校账户 · " +
                     if (account.length > 4) "****${account.takeLast(4)}" else "****",
-                fontSize = 13.sp, color = themeColors.onSurfaceVariantSummary,
+                fontSize = 13.sp, color = ds.sub,
             )
+            // 文字型状态用 StatusSize，不与页面大标题争视觉分量。
             Text(
                 when {
                     logoutPending -> "正在退出"
                     clearPending -> "正在清理"
                     else -> connection.title
                 },
-                fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
-                color = if (connection.verified) themeColors.primary else themeColors.onSurface,
+                fontSize = AppUiTokens.StatusSize, fontWeight = FontWeight.SemiBold,
+                color = if (connection.verified) ds.accent else ds.text,
                 modifier = Modifier.padding(top = 8.dp),
             )
             if (!offlinePreview && saved && repo.store.chxCookieAt > 0) {
                 Text("连接保存于 ${SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(repo.store.chxCookieAt))}",
-                    fontSize = 13.sp, color = themeColors.onSurfaceVariantSummary,
+                    fontSize = 13.sp, color = ds.sub,
                     modifier = Modifier.padding(top = 6.dp))
             }
             if (message.isNotBlank()) {
                 Text(message, fontSize = 13.sp, lineHeight = 20.sp,
-                    color = if (isError || authRequired) themeColors.error else themeColors.onSurfaceVariantSummary,
+                    color = if (isError || authRequired) ds.danger else ds.sub,
                     modifier = Modifier.padding(top = 8.dp))
             }
         }
         requestPause?.let { stopped ->
             Spacer(Modifier.height(AppUiTokens.CardGap))
             AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                Text("学习通读取已暂停", color = ds.danger, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("学习通读取已暂停", color = ds.danger, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold)
                 Text(stopped.exception().message.orEmpty(), fontSize = 13.sp, lineHeight = 20.sp,
                     color = ds.sub, modifier = Modifier.padding(top = 8.dp))
                 Text("请在网页完成验证；冷却结束后，点网页工具栏的“完成验证，检查恢复”。",
                     fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub, modifier = Modifier.padding(top = 8.dp))
             }
+            Spacer(Modifier.height(AppUiTokens.CardGap))
             ChxActionButton("打开学习通网页处理", !busy, "完成后明确检查原受阻业务") {
                 webLogin.launch(Intent(context, ChxWebActivity::class.java)
                     .putExtra(ChxWebActivity.EXTRA_URL, ChxSso.HOME))
@@ -319,7 +320,7 @@ fun ChxEntryScreen(
         }
         Spacer(Modifier.height(AppUiTokens.CardGap))
         if (offlinePreview) {
-            Text("离线演示 · 所有学校服务操作均已禁用。", fontSize = 13.sp, color = ds.sub)
+            FootnoteText("离线演示 · 所有学校服务操作均已禁用。")
             Spacer(Modifier.height(AppUiTokens.CardGap))
         }
         AppCard(modifier = Modifier.fillMaxWidth()) {
@@ -328,7 +329,7 @@ fun ChxEntryScreen(
                 insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 onClick = { helpExpanded = !helpExpanded }, role = Role.Button,
                 title = "连接与帮助",
-                endActions = { Text(if (helpExpanded) "收起" else "展开", fontSize = 13.sp, color = themeColors.primary) },
+                endActions = { Text(if (helpExpanded) "收起" else "展开", fontSize = 13.sp, color = ds.accent) },
             )
             CardExpand(visible = helpExpanded) {
                 onNotifications?.let { callback ->
@@ -384,17 +385,17 @@ internal fun ChxSyncResult(message: String, failed: Boolean) {
     val ds = LocalDs.current
     val summary = remember(message, failed) { chxWorkSyncSummary(message, failed) }
     AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-        Text(summary.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+        Text(summary.title, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold,
             color = if (summary.needsAttention) ds.danger else ds.text)
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("成功课程", fontSize = 13.sp, color = ds.sub)
-                Text(summary.successfulCourses?.toString() ?: "—", fontSize = 34.sp,
+                Text(summary.successfulCourses?.toString() ?: "—", fontSize = AppUiTokens.MetricSize,
                     fontWeight = FontWeight.Bold, color = ds.text)
             }
             Column(Modifier.weight(1f)) {
                 Text("失败课程", fontSize = 13.sp, color = if (summary.needsAttention) ds.danger else ds.sub)
-                Text(summary.failedCourses?.toString() ?: "—", fontSize = 34.sp,
+                Text(summary.failedCourses?.toString() ?: "—", fontSize = AppUiTokens.MetricSize,
                     fontWeight = FontWeight.Bold, color = ds.text)
             }
         }
@@ -439,7 +440,8 @@ private fun ChxActionButton(text: String, enabled: Boolean, subtitle: String, on
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
             .semantics { if (!enabled) disabled() },
-        cornerRadius = AppUiTokens.ItemCorner,
+        // 与上下的页面级卡片同为主卡圆角。
+        cornerRadius = AppUiTokens.CardCorner,
         minHeight = 68.dp,
         insideMargin = PaddingValues(horizontal = AppUiTokens.CardPadding, vertical = 10.dp),
         colors = ButtonDefaults.buttonColorsPrimary(
@@ -450,8 +452,8 @@ private fun ChxActionButton(text: String, enabled: Boolean, subtitle: String, on
         ),
     ) {
         Column(Modifier.fillMaxWidth()) {
-            Text(text, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium,
-                color = if (enabled) NexioTheme.colorScheme.onSurface else NexioTheme.colorScheme.disabledOnSurface)
+            Text(text, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp, fontWeight = FontWeight.Medium,
+                color = if (enabled) ds.text else NexioTheme.colorScheme.disabledOnSurface)
             Text(subtitle, fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub,
                 modifier = Modifier.padding(top = 4.dp))
         }
@@ -460,6 +462,7 @@ private fun ChxActionButton(text: String, enabled: Boolean, subtitle: String, on
 
 @Composable
 private fun ChxEntryOption(text: String, enabled: Boolean, danger: Boolean = false, onClick: () -> Unit) {
+    val ds = LocalDs.current
     BasicComponent(
         modifier = Modifier.semantics { if (!enabled) disabled() },
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -468,7 +471,7 @@ private fun ChxEntryOption(text: String, enabled: Boolean, danger: Boolean = fal
         role = Role.Button,
         title = text,
         titleColor = com.haooz.nexioui.basiccomponent.BasicComponentDefaults.titleColor(
-            color = if (danger) NexioTheme.colorScheme.error else NexioTheme.colorScheme.onSurface,
+            color = if (danger) ds.danger else ds.text,
         ),
     )
 }

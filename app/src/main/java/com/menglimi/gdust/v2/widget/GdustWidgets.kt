@@ -61,7 +61,11 @@ abstract class GdustGlanceWidget : GlanceAppWidget() {
 private fun c(day: Color, night: Color) = ColorProvider(day, night)
 
 @Composable
-private fun dark() = WidgetStyle.isDark(LocalContext.current)
+private fun dark(): Boolean {
+    val size = LocalSize.current
+    val row = WidgetPresentation.shapeOf(size.width, size.height) == WidgetPresentation.Shape.ROW
+    return row || WidgetStyle.isDark(LocalContext.current)
+}
 
 @Composable
 private fun widgetLayout(): WidgetPresentation.Layout {
@@ -94,6 +98,11 @@ private fun accentFg(dark: Boolean) = c(Color(WidgetStyle.accentText(dark)), Col
 private fun textColor(dark: Boolean) = c(WidgetStyle.text(dark), WidgetStyle.text(dark))
 private fun subColor(dark: Boolean) = c(WidgetStyle.sub(dark), WidgetStyle.sub(dark))
 private fun dangerColor() = c(Color(WidgetStyle.dangerText(false)), Color(WidgetStyle.dangerText(true)))
+private val ROW_BG = c(Color(WidgetStyle.ROW_CARD), Color(WidgetStyle.ROW_CARD))
+private val ROW_TEXT = c(Color.White, Color.White)
+private val ROW_SUB = c(Color(0xFFB8B8BD), Color(0xFFB8B8BD))
+private val ROW_GREEN = c(Color(WidgetStyle.STATUS_GREEN), Color(WidgetStyle.STATUS_GREEN))
+private val ROW_RED = c(Color(0xFFFF6B6B), Color(0xFFFF6B6B))
 
 /** 实底卡容器；整卡进入对应页面，内部待办完成与电量切换保留自己的点击行为。 */
 @Composable
@@ -101,7 +110,13 @@ private fun SolidCard(openTab: Int, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val size = LocalSize.current
     val density = context.resources.displayMetrics.density
-    val bmp = WidgetStyle.glassCard(
+    val isRow = WidgetPresentation.shapeOf(size.width, size.height) == WidgetPresentation.Shape.ROW
+    val bmp = if (isRow) WidgetStyle.solidCard(
+        WidgetStyle.ROW_CARD,
+        (size.width.value * density).toInt(),
+        (size.height.value * density).toInt(),
+        WidgetStyle.radius.value * density,
+    ) else WidgetStyle.glassCard(
         context,
         (size.width.value * density).toInt(),
         (size.height.value * density).toInt(),
@@ -179,7 +194,11 @@ private fun ScheduleWide(data: WidgetData) {
                     Row(modifier = GlanceModifier.fillMaxWidth().height(layout.rowHeight), verticalAlignment = Alignment.CenterVertically) {
                         Badge(WidgetPresentation.sectionLabel(b), accentSoftBg(dark), accentFg(dark), 44.dp)
                         Spacer(GlanceModifier.width(Space.gap.dp))
-                        WText(b.name, Type.body.sp, ongoing, if (ongoing) accentFg(dark) else textColor(dark), modifier = GlanceModifier.defaultWeight())
+                        Row(modifier = GlanceModifier.defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(GlanceModifier.width(3.dp).height(20.dp).background(if (ongoing) ROW_GREEN else accentSoftBg(dark))) {}
+                            Spacer(GlanceModifier.width(Space.smallGap.dp))
+                            WText(b.name, Type.body.sp, ongoing, if (ongoing) accentFg(dark) else textColor(dark), modifier = GlanceModifier.defaultWeight())
+                        }
                         if (layout.showColumns) {
                             Spacer(GlanceModifier.width(Space.gap.dp))
                             WText(b.room, Type.label.sp, false, subColor(dark),
@@ -320,6 +339,20 @@ private fun ScheduleRow(data: WidgetData) {
     SolidCard(openTab = 1) {
         Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (next != null) {
+                if (layout.shape == WidgetPresentation.Shape.ROW) {
+                    Badge(WidgetPresentation.sectionLabel(next), ROW_GREEN, ROW_BG)
+                    Spacer(GlanceModifier.width(Space.gap.dp))
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        WText(next.name, Type.body.sp, true, ROW_TEXT)
+                        if (layout.contentHeight >= layout.line(Type.body) + layout.line(Type.caption)) {
+                            WText(next.room.ifBlank { ScheduleTimes.start(next.startSection) }, Type.caption.sp, false, ROW_SUB)
+                        }
+                    }
+                    Spacer(GlanceModifier.width(Space.gap.dp))
+                    WText(WidgetPresentation.nextCountdown(data.scope, next, data.now.toLocalTime()),
+                        Type.caption.sp, true, ROW_GREEN, align = TextAlign.End)
+                    return@Row
+                }
                 if (layout.contentWidth >= 180f * layout.fontScale) {
                     Badge(WidgetPresentation.sectionLabel(next), accentSoftBg(dark), accentFg(dark))
                     Spacer(GlanceModifier.width(Space.gap.dp))
@@ -417,6 +450,36 @@ private fun PowerCard(data: WidgetData, days: Int, wide: Boolean) {
         if (wide && layout.showColumns) 90f * layout.fontScale else 0f
     val metric = WidgetPresentation.metric(WidgetPresentation.powerValue(data.odd), layout.copy(contentWidth = valueWidth.coerceAtLeast(1f)))
     SolidCard(openTab = 2) {
+        if (layout.shape == WidgetPresentation.Shape.ROW) {
+            val status = WidgetPresentation.powerStatusRing(data.odd, data.warnTh)
+            val ring = status?.let {
+                WidgetStyle.powerStatusRing(context, WidgetStyle.dp2px(context, 42), it.low)
+            }
+            Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                if (ring != null) {
+                    Box(modifier = GlanceModifier.width(42.dp).height(42.dp), contentAlignment = Alignment.Center) {
+                        Image(ImageProvider(ring), "电量状态", modifier = GlanceModifier.fillMaxSize())
+                        WText(WidgetPresentation.powerValue(data.odd), Type.caption.sp, true,
+                            if (status?.low == true) ROW_RED else ROW_GREEN)
+                    }
+                    Spacer(GlanceModifier.width(Space.gap.dp))
+                }
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    WText(if (status == null) "宿舍电量" else data.roomName.substringAfterLast('·').trim().ifBlank { "宿舍电量" },
+                        Type.caption.sp, false, ROW_SUB)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        WText(WidgetPresentation.powerValue(data.odd), Type.headline.sp, true,
+                            if (status?.low == true) ROW_RED else ROW_TEXT)
+                        Spacer(GlanceModifier.width(Space.smallGap.dp))
+                        WText("度", Type.caption.sp, false, ROW_SUB)
+                    }
+                }
+                Spacer(GlanceModifier.width(Space.gap.dp))
+                WText(if (data.powerStale) "旧读数" else if (status?.low == true) "电量偏低" else "正常",
+                    Type.caption.sp, true, if (status?.low == true) ROW_RED else ROW_GREEN, align = TextAlign.End)
+            }
+            return@SolidCard
+        }
         Column(modifier = GlanceModifier.fillMaxSize()) {
             Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val room = data.roomName.ifEmpty { "宿舍电量" }
@@ -504,24 +567,30 @@ private fun PowerRow(data: WidgetData, days: Int) {
         PowerEmpty(data)
         return
     }
-    val showBadge = layout.contentWidth >= 180f * layout.fontScale
-    val occupied = layout.line(Type.label) + 8f +
-        (if (showBadge) Type.caption * 2 * layout.fontScale + 22f else 0f) +
-        (if (layout.showRowDetail) Type.caption * 4 * layout.fontScale + 8f else 0f)
-    val metric = WidgetPresentation.metric(WidgetPresentation.powerValue(data.odd),
-        layout.copy(contentWidth = (layout.contentWidth - occupied).coerceAtLeast(1f)))
+    val status = WidgetPresentation.powerStatusRing(data.odd, data.warnTh)
+    val ring = status?.let { WidgetStyle.powerStatusRing(LocalContext.current, WidgetStyle.dp2px(LocalContext.current, 42), it.low) }
     SolidCard(openTab = 2) {
         Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            if (showBadge) {
-                Badge("电量", accentSoftBg(dark), accentFg(dark))
+            if (ring != null) {
+                Box(modifier = GlanceModifier.width(42.dp).height(42.dp), contentAlignment = Alignment.Center) {
+                    Image(ImageProvider(ring), "电量状态", modifier = GlanceModifier.fillMaxSize())
+                    WText(WidgetPresentation.powerValue(data.odd), Type.caption.sp, true,
+                        if (status.low) ROW_RED else ROW_GREEN)
+                }
                 Spacer(GlanceModifier.width(Space.gap.dp))
             }
-            WText(metric.text, minOf(metric.sizeSp, layout.contentHeight / (layout.fontScale * 1.3f)).sp, true,
-                if (WidgetPresentation.powerLow(data.odd, data.warnTh)) dangerColor() else textColor(dark))
-            Spacer(GlanceModifier.width(Space.smallGap.dp))
-            WText("度", Type.label.sp, false, subColor(dark))
-            Spacer(GlanceModifier.defaultWeight())
-            if (layout.showRowDetail) WText(if (days == 7) "近 7 天" else "近半月", Type.caption.sp, false, subColor(dark))
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                WText(data.roomName.substringAfterLast('·').trim().ifBlank { "宿舍电量" }, Type.caption.sp, false, ROW_SUB)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    WText(WidgetPresentation.powerValue(data.odd), Type.headline.sp, true,
+                        if (status?.low == true) ROW_RED else ROW_TEXT)
+                    Spacer(GlanceModifier.width(Space.smallGap.dp))
+                    WText("度", Type.caption.sp, false, ROW_SUB)
+                }
+            }
+            Spacer(GlanceModifier.width(Space.gap.dp))
+            WText(if (data.powerStale) "旧读数" else if (status?.low == true) "电量偏低" else "正常",
+                Type.caption.sp, true, if (status?.low == true) ROW_RED else ROW_GREEN, align = TextAlign.End)
         }
     }
 }
@@ -581,7 +650,15 @@ private fun TodoWide(groups: TodoGroups) {
                                 .clickable(actionRunCallback<CompleteWidgetTodoAction>(actionParametersOf(CompleteWidgetTodoAction.TODO_ID to item.todo.id))))
                             Spacer(GlanceModifier.width(Space.gap.dp))
                         }
-                        WText(item.todo.text, Type.body.sp, false, textColor(dark), modifier = GlanceModifier.defaultWeight())
+                        Column(modifier = GlanceModifier.defaultWeight()) {
+                            WText(item.todo.text, Type.body.sp, false, textColor(dark))
+                            if (layout.contentHeight >= layout.rowHeight.value + layout.line(Type.caption) &&
+                                (item.todo.course.isNotBlank() || item.todo.kind != com.menglimi.gdust.v2.data.TodoKind.GENERAL)
+                            ) {
+                                val course = item.todo.course.takeIf { it.isNotBlank() } ?: WidgetPresentation.todoKindLabel(item.todo)
+                                WText(course, Type.caption.sp, false, subColor(dark))
+                            }
+                        }
                         if (layout.showColumns) {
                             Spacer(GlanceModifier.width(Space.gap.dp))
                             WText(item.dueLabel, Type.caption.sp, item.overdue, if (item.overdue) dangerColor() else subColor(dark),
@@ -659,6 +736,21 @@ private fun TodoRow(groups: TodoGroups) {
     val items = WidgetPresentation.pendingTodos(groups, System.currentTimeMillis())
     SolidCard(openTab = 3) {
         Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            if (layout.shape == WidgetPresentation.Shape.ROW) {
+                val nearest = items.firstOrNull()
+                Badge("${items.size}", ROW_GREEN, ROW_BG, 38.dp)
+                Spacer(GlanceModifier.width(Space.gap.dp))
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    WText(nearest?.todo?.text ?: "暂无待办，轻松一下", Type.body.sp, nearest != null, ROW_TEXT)
+                    if (nearest != null && layout.contentHeight >= layout.line(Type.body) + layout.line(Type.caption)) {
+                        WText("${WidgetPresentation.todoKindLabel(nearest.todo)} · ${nearest.dueLabel}", Type.caption.sp,
+                            nearest.overdue, if (nearest.overdue) ROW_RED else ROW_SUB)
+                    }
+                }
+                Spacer(GlanceModifier.width(Space.gap.dp))
+                if (items.isNotEmpty()) WText("查看", Type.caption.sp, true, ROW_GREEN)
+                return@Row
+            }
             if (layout.contentWidth >= 180f * layout.fontScale) {
                 Badge("${items.size}", accentSoftBg(dark), accentFg(dark), 36.dp)
                 Spacer(GlanceModifier.width(Space.gap.dp))
@@ -681,12 +773,15 @@ class ScheduleWideReceiver : GdustWidgetReceiver() { override val glanceAppWidge
 class ScheduleMediumReceiver : GdustWidgetReceiver() { override val glanceAppWidget = ScheduleWidget() }
 class ScheduleTallReceiver : GdustWidgetReceiver() { override val glanceAppWidget = ScheduleWidget() }
 class ScheduleLongReceiver : GdustWidgetReceiver() { override val glanceAppWidget = ScheduleWidget() }
+class ScheduleRowReceiver : GdustWidgetReceiver() { override val glanceAppWidget = ScheduleWidget() }
 
 class PowerWideReceiver : GdustWidgetReceiver() { override val glanceAppWidget = PowerWidget() }
 class PowerMediumReceiver : GdustWidgetReceiver() { override val glanceAppWidget = PowerWidget() }
 class PowerTallReceiver : GdustWidgetReceiver() { override val glanceAppWidget = PowerWidget() }
 class PowerLongReceiver : GdustWidgetReceiver() { override val glanceAppWidget = PowerWidget() }
+class PowerRowReceiver : GdustWidgetReceiver() { override val glanceAppWidget = PowerWidget() }
 
 class TodoWideReceiver : GdustWidgetReceiver() { override val glanceAppWidget = TodoWidget() }
 class TodoMediumReceiver : GdustWidgetReceiver() { override val glanceAppWidget = TodoWidget() }
 class TodoTallReceiver : GdustWidgetReceiver() { override val glanceAppWidget = TodoWidget() }
+class TodoRowReceiver : GdustWidgetReceiver() { override val glanceAppWidget = TodoWidget() }

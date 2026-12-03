@@ -3,7 +3,13 @@
 package com.menglimi.gdust.v2.ui.schedule
 
 import android.content.Context
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,9 +37,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,16 +79,16 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import com.haooz.nexioui.button.Button
-import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText as Text
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.ui.AppWallpaperLayer
-import com.menglimi.gdust.v2.ui.LocalWallpaperState
+import com.menglimi.gdust.v2.ui.adjacentVisibleDay
+import com.menglimi.gdust.v2.ui.dateSwipe
 import com.menglimi.gdust.v2.ui.rememberAppBackdrop
+import com.menglimi.gdust.v2.ui.screens.NexioActionButton
 
 internal object ScheduleLayout {
     val RowHeight = 54.dp
@@ -186,15 +190,15 @@ fun ScheduleScreen(
                             insideMargin = PaddingValues(AppUiTokens.CardPadding),
                             onClick = onImport,
                         ) {
-                            Text("同步失败", color = ds.danger, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                            Text("同步失败", color = ds.danger, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold)
                             Text(
                                 "$syncError · 点击重新导入",
                                 color = ds.sub,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 4.dp),
+                                modifier = Modifier.padding(top = 6.dp),
                             )
                         }
                     }
@@ -350,7 +354,6 @@ private fun WeekGrid(
             return@BoxWithConstraints
         }
     Column(Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
-        val hasWallpaper = LocalWallpaperState.current?.bitmap != null
         Row(Modifier.fillMaxWidth().height(dateHeight).padding(end = 2.dp)) {
             Box(Modifier.width(sectionWidth).height(dateHeight), contentAlignment = Alignment.Center) {
                 Text(dates.values.firstOrNull()?.let { "${it.monthValue}月" }.orEmpty(), fontSize = 11.sp, color = ds.sub)
@@ -360,14 +363,7 @@ private fun WeekGrid(
                 val isToday = date == today
                 Box(Modifier.weight(1f).height(dateHeight).padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
                     Column(
-                        Modifier.fillMaxSize().background(
-                            when {
-                                isToday -> ds.accent.copy(alpha = if (hasWallpaper) 0.24f else 0.14f).compositeOver(if (hasWallpaper) ds.card.copy(alpha = 0.72f) else ds.bg)
-                                hasWallpaper -> ds.card.copy(alpha = 0.42f)
-                                else -> ds.bg
-                            },
-                            ContinuousRoundedRectangle(12.dp),
-                        ),
+                        Modifier.fillMaxSize().semantics { selected = isToday },
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -380,7 +376,11 @@ private fun WeekGrid(
                             maxLines = 1,
                         )
                         if (date != null) {
-                            Text("${date.monthValue}/${date.dayOfMonth}", fontSize = 11.sp, lineHeight = 15.sp, color = ds.sub, maxLines = 1)
+                            Text(
+                                "${date.monthValue}/${date.dayOfMonth}", fontSize = 11.sp, lineHeight = 15.sp,
+                                fontWeight = if (isToday) FontWeight.Medium else FontWeight.Normal,
+                                color = if (isToday) ds.accent else ds.sub, maxLines = 1,
+                            )
                         }
                     }
                 }
@@ -488,67 +488,89 @@ private fun CompactWeekAgenda(
         mutableStateOf(days.firstOrNull { dates[it] == now.toLocalDate() }
             ?: days.firstOrNull { day -> blocks.any { it.day == day } } ?: days.first())
     }
-    val dayLessons = blocks.filter { it.day == selectedDay }.sortedBy { it.startSection }
     val dateScroll = rememberLazyListState(initialFirstVisibleItemIndex = days.indexOf(selectedDay).coerceAtLeast(0))
+    LaunchedEffect(selectedDay, days) {
+        dateScroll.animateScrollToItem(days.indexOf(selectedDay).coerceAtLeast(0))
+    }
     Column(Modifier.fillMaxSize()) {
         LazyRow(Modifier.fillMaxWidth(), state = dateScroll,
-            contentPadding = PaddingValues(horizontal = pagePadding, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            contentPadding = PaddingValues(horizontal = pagePadding, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             items(days, key = { it }) { day ->
                 val picked = day == selectedDay
-                AppCard(
-                    modifier = Modifier.semantics { selected = picked },
-                    color = if (picked) ds.accentSoft else ds.card,
-                    cornerRadius = 20.dp,
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    onClick = { selectedDay = day },
+                val isToday = dates[day] == now.toLocalDate()
+                Column(
+                    modifier = Modifier
+                        .selectable(selected = picked, onClick = { selectedDay = day })
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(ScheduleTimes.dayNames[day - 1], fontSize = 15.sp,
-                        fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal, color = ds.text)
-                    dates[day]?.let { Text("${it.monthValue}/${it.dayOfMonth}", fontSize = 13.sp, color = ds.sub) }
+                        fontWeight = when {
+                            picked -> FontWeight.Bold
+                            isToday -> FontWeight.Medium
+                            else -> FontWeight.Normal
+                        },
+                        color = if (picked || isToday) ds.accent else ds.text)
+                    dates[day]?.let {
+                        Text("${it.monthValue}/${it.dayOfMonth}", fontSize = 13.sp,
+                            fontWeight = if (picked) FontWeight.Medium else FontWeight.Normal,
+                            color = if (picked || isToday) ds.accent else ds.sub)
+                    }
                 }
             }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = pagePadding)
-            .padding(top = 8.dp, bottom = ScheduleLayout.BottomClearance + bottomInset),
-            verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
-            Text("${ScheduleTimes.dayNames[selectedDay - 1]} · ${dayLessons.size} 堂课程", fontSize = 13.sp, color = ds.sub)
-            if (blocks.isEmpty()) {
-                ScheduleEmptyState(emptyTitle, emptyMessage, onImport)
-            } else if (dayLessons.isEmpty()) {
-                AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                    Text("今天没有课程", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
-                    Text("选择其他日期查看安排", fontSize = 13.sp, color = ds.sub, modifier = Modifier.padding(top = 6.dp))
-                }
-            }
-            dayLessons.forEach { lesson ->
-                val timeStatus = ScheduleTimes.timeStatus(lesson, termStart, now)
-                val isPast = timeStatus == ScheduleTimes.LessonTimeStatus.PAST
-                val foreground = if (isPast) ds.sub else ds.text
-                val surface = when (timeStatus) {
-                    ScheduleTimes.LessonTimeStatus.PAST -> ds.sub.copy(alpha = 0.10f).compositeOver(ds.card)
-                    ScheduleTimes.LessonTimeStatus.ONGOING -> ds.text.copy(alpha = 0.07f).compositeOver(ds.card)
-                    else -> ds.card
-                }
-                AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                    color = surface, onClick = { onLessonClick(lesson) }) {
-                    val status = when (timeStatus) {
-                        ScheduleTimes.LessonTimeStatus.ONGOING -> " · 上课中"
-                        ScheduleTimes.LessonTimeStatus.PAST -> " · 已结束"
-                        else -> ""
+        AnimatedContent(
+            targetState = selectedDay,
+            modifier = Modifier.weight(1f).fillMaxWidth().dateSwipe { offset ->
+                selectedDay = adjacentVisibleDay(days, selectedDay, offset)
+            },
+            transitionSpec = { (fadeIn(tween(160)) togetherWith fadeOut(tween(100))).using(null) },
+            label = "compact-agenda-day",
+        ) { day ->
+            val dayLessons = blocks.filter { it.day == day }.sortedBy { it.startSection }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = pagePadding)
+                .padding(top = 8.dp, bottom = ScheduleLayout.BottomClearance + bottomInset),
+                verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
+                Text("${ScheduleTimes.dayNames[day - 1]} · ${dayLessons.size} 堂课程", fontSize = 13.sp, color = ds.sub)
+                if (blocks.isEmpty()) {
+                    ScheduleEmptyState(emptyTitle, emptyMessage, onImport)
+                } else if (dayLessons.isEmpty()) {
+                    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+                        Text("这天没有课程", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
+                        Text("选择其他日期查看安排", fontSize = 13.sp, color = ds.sub, modifier = Modifier.padding(top = 6.dp))
                     }
-                    Text("第 ${lesson.startSection}–${lesson.endSection} 节$status", fontSize = 13.sp, color = ds.sub)
-                    Text(lesson.name, fontSize = 17.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium,
-                        color = foreground, modifier = Modifier.padding(top = 10.dp))
-                    val start = ScheduleTimes.start(lesson.startSection)
-                    val end = ScheduleTimes.end(lesson.endSection)
-                    if (start.isNotBlank() && end.isNotBlank()) Text("$start–$end", fontSize = 15.sp,
-                        color = foreground, modifier = Modifier.padding(top = 12.dp))
-                    if (showClassroom && lesson.room.isNotBlank()) Text(lesson.room, fontSize = 14.sp,
-                        color = foreground, modifier = Modifier.padding(top = 6.dp))
-                    if (showTeacher && lesson.teacher.isNotBlank()) Text(lesson.teacher, fontSize = 13.sp,
-                        color = ds.sub, modifier = Modifier.padding(top = 4.dp))
+                }
+                dayLessons.forEach { lesson ->
+                    val timeStatus = ScheduleTimes.timeStatus(lesson, termStart, now)
+                    val isPast = timeStatus == ScheduleTimes.LessonTimeStatus.PAST
+                    val foreground = if (isPast) ds.sub else ds.text
+                    val surface = when (timeStatus) {
+                        ScheduleTimes.LessonTimeStatus.PAST -> ds.sub.copy(alpha = 0.10f).compositeOver(ds.card)
+                        ScheduleTimes.LessonTimeStatus.ONGOING -> ds.text.copy(alpha = 0.07f).compositeOver(ds.card)
+                        else -> ds.card
+                    }
+                    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding),
+                        color = surface, onClick = { onLessonClick(lesson) }) {
+                        val status = when (timeStatus) {
+                            ScheduleTimes.LessonTimeStatus.ONGOING -> " · 上课中"
+                            ScheduleTimes.LessonTimeStatus.PAST -> " · 已结束"
+                            else -> ""
+                        }
+                        Text("第 ${lesson.startSection}–${lesson.endSection} 节$status", fontSize = 13.sp, color = ds.sub)
+                        Text(lesson.name, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
+                            color = foreground, modifier = Modifier.padding(top = 8.dp))
+                        val start = ScheduleTimes.start(lesson.startSection)
+                        val end = ScheduleTimes.end(lesson.endSection)
+                        if (start.isNotBlank() && end.isNotBlank()) Text("$start–$end", fontSize = 14.sp,
+                            color = foreground, modifier = Modifier.padding(top = 8.dp))
+                        if (showClassroom && lesson.room.isNotBlank()) Text(lesson.room, fontSize = 14.sp,
+                            color = foreground, modifier = Modifier.padding(top = 6.dp))
+                        if (showTeacher && lesson.teacher.isNotBlank()) Text(lesson.teacher, fontSize = 13.sp,
+                            color = ds.sub, modifier = Modifier.padding(top = 4.dp))
+                    }
                 }
             }
         }
@@ -563,19 +585,19 @@ private fun ScheduleSectionColumn(totalSections: Int, currentSection: Int?, rowH
             val current = section == currentSection
             Column(
                 Modifier.fillMaxWidth().offset(y = ScheduleLayout.sectionY(section, rowHeight)).height(rowHeight)
-                    .padding(vertical = 2.dp)
-                    .background(if (current) ds.card else ds.bg, RoundedCornerShape(10.dp)),
+                    .padding(vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
                     "$section", fontSize = 15.sp, lineHeight = 18.sp,
                     fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
-                    color = ds.text,
+                    color = if (current) ds.accent else ds.text,
                 )
                 if (ScheduleTimes.start(section).isNotEmpty()) {
-                    Text(ScheduleTimes.start(section), fontSize = 10.sp, lineHeight = 13.sp, color = ds.sub)
-                    Text(ScheduleTimes.end(section), fontSize = 10.sp, lineHeight = 13.sp, color = ds.sub)
+                    val timeColor = if (current) ds.accent else ds.sub
+                    Text(ScheduleTimes.start(section), fontSize = 10.sp, lineHeight = 13.sp, color = timeColor)
+                    Text(ScheduleTimes.end(section), fontSize = 10.sp, lineHeight = 13.sp, color = timeColor)
                 }
             }
         }
@@ -585,10 +607,11 @@ private fun ScheduleSectionColumn(totalSections: Int, currentSection: Int?, rowH
 @Composable
 private fun ScheduleBreakBand(text: String, sectionWidth: Dp, modifier: Modifier) {
     val ds = LocalDs.current
+    val shape = remember { ContinuousRoundedRectangle(10.dp) }
     Box(
         modifier.fillMaxWidth().height(ScheduleLayout.BreakHeight)
             .padding(start = sectionWidth + 2.dp, end = 2.dp, top = 2.dp, bottom = 2.dp)
-            .background(ds.breakBar, RoundedCornerShape(10.dp)),
+            .background(ds.breakBar, shape),
         contentAlignment = Alignment.Center,
     ) { Text(text, fontSize = 10.sp, color = ds.sub) }
 }
@@ -605,17 +628,9 @@ private fun ScheduleEmptyState(
         modifier = modifier.fillMaxWidth(),
         insideMargin = PaddingValues(AppUiTokens.CardPadding),
     ) {
-        Text(title, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
+        Text(title, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
         Text(message, fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
-        Button(
-            onClick = onImport,
-            minHeight = 48.dp,
-            cornerRadius = 100.dp,
-            colors = ButtonDefaults.buttonColorsPrimary(),
-            insideMargin = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
-        ) {
-            Text("导入课表", fontSize = 14.sp, color = LocalContentColor.current)
-        }
+        NexioActionButton("导入课表", onClick = onImport)
     }
 }
 

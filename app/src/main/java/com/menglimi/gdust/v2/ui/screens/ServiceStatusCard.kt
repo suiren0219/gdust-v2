@@ -25,17 +25,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.button.TextButtonColors
 import com.haooz.nexioui.text.NexioText as Text
-import com.haooz.nexioui.theme.NexioTheme
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.SchoolService
 import com.menglimi.gdust.v2.data.SchoolServiceStatus
@@ -60,19 +55,12 @@ fun ServiceStatusCard(
 ) {
     val ds = LocalDs.current
     val state by repo.serviceConnections.collectAsState()
-    val actionColors = ButtonDefaults.textButtonColors(
-        disabledColor = (if (NexioTheme.colorScheme.background.luminance() < 0.5f) {
-            Color.White
-        } else {
-            Color.Black
-        }).copy(alpha = 0.06f),
-    )
     AppCard(
         modifier = modifier.fillMaxWidth(),
         insideMargin = PaddingValues(AppUiTokens.CardPadding),
     ) {
         Column {
-            Text("服务连接", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = ds.text)
+            Text("服务连接", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
             Text(
                 if (offlinePreview) "离线演示 · 状态为虚构数据，连接操作已禁用。"
                 else "门户、教务与学习通各自连接；验证或补连一项，不影响其他项。",
@@ -84,7 +72,7 @@ fun ServiceStatusCard(
             Spacer(Modifier.height(12.dp))
             SchoolService.entries.forEachIndexed { index, service ->
                 if (index > 0) Spacer(Modifier.height(14.dp))
-                ServiceStatusRow(repo, service, state[service], onReconnect, actionColors, actionsEnabled)
+                ServiceStatusRow(repo, service, state[service], onReconnect, actionsEnabled)
             }
         }
     }
@@ -97,7 +85,6 @@ private fun ServiceStatusRow(
     service: SchoolService,
     status: SchoolServiceStatus,
     onReconnect: (SchoolService) -> Unit,
-    actionColors: TextButtonColors,
     actionsEnabled: Boolean,
 ) {
     val ds = LocalDs.current
@@ -140,7 +127,7 @@ private fun ServiceStatusRow(
             lineHeight = 20.sp,
             color = when {
                 presentation.isError -> ds.danger
-                presentation.isGood -> ds.text
+                presentation.isGood -> ds.success
                 else -> ds.sub
             },
         )
@@ -172,7 +159,6 @@ private fun ServiceStatusRow(
                     }
                 },
                 minHeight = 44.dp,
-                colors = actionColors,
             )
         }
     }

@@ -3,7 +3,6 @@ package com.menglimi.gdust.v2.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import com.haooz.nexioui.text.NexioText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -347,11 +346,9 @@ fun ReminderScreen(repo: Repository, onBack: () -> Unit) {
                 },
             )
         }
-        Text(
+        FootnoteText(
             "提醒与上课模式按本机课表通过系统闹钟触发，另有持久任务兜底；普通退出或进程被回收不取消计划。\n" +
                 "系统强制停止后需重新打开应用恢复。未获精确定时或受厂商后台限制时可能延迟；超级岛由系统按白名单决定是否显示。",
-            fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub,
-            modifier = Modifier,
         )
         }
     }

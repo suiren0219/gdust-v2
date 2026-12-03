@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.cardexpand.CardExpand
-import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.text.NexioText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,9 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -73,7 +70,6 @@ private data class GradeSelection(val year: String, val semester: String) {
 @Composable
 private fun GradeContent(repo: Repository, sessionVersion: Long, onBack: () -> Unit, onWebLogin: () -> Unit) {
     val ds = LocalDs.current
-    val haptic = LocalHapticFeedback.current
     val calendar = remember { repo.store.loadCalendar() }
     var year by remember {
         mutableStateOf(calendar?.year?.takeIf { it.matches(Regex("[0-9]{4}")) } ?: LocalDate.now().year.toString())
@@ -135,7 +131,7 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, onBack: () -> U
     }
 
     SettingSubPage("学期成绩", "按学年与学期查询教务成绩", onBack) {
-        NexioSettingGroup {
+        SettingGroup {
             SettingEditor {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("起始学年", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
@@ -167,15 +163,12 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, onBack: () -> U
                     semester,
                     { semester = it },
                 )
-                FlatTextButton(
+                // 主操作：主蓝实心胶囊，按压反馈由 NexioActionButton 统一提供。
+                NexioActionButton(
                     text = if (loading) "正在读取成绩…" else if (visibleReport == null) "查询成绩" else "刷新成绩",
-                    onClick = { haptic.performHapticFeedback(HapticFeedbackType.Confirm); refresh++ },
-                    modifier = Modifier.fillMaxWidth(),
                     enabled = selection.valid && !loading && currentSession,
-                    cornerRadius = 100.dp,
-                    minHeight = 48.dp,
-                    insideMargin = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { refresh++ },
                 )
             }
         }
@@ -189,21 +182,21 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, onBack: () -> U
             visibleReport != null -> "已读取该学期全部 ${visibleReport.total} 条成绩。"
             else -> "选择学年和学期后查询成绩。"
         }
-        Text(message, fontSize = 13.sp, lineHeight = 19.sp,
-            color = if (error != null && currentSession) ds.danger else ds.sub,
-            modifier = Modifier.padding(vertical = 8.dp))
+        FootnoteText(message,
+            color = if (error != null && currentSession) ds.danger else Color.Unspecified,
+            modifier = Modifier.padding(bottom = 8.dp))
 
         if (visibleReport != null && updatedAt > 0L) {
             val time = remember(updatedAt) {
                 SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(updatedAt))
             }
-            Text("最近成功刷新 $time" + if (loading || error != null) " · 显示本地缓存" else "",
-                fontSize = 13.sp, color = ds.sub, modifier = Modifier.padding(bottom = 8.dp))
+            FootnoteText("最近成功刷新 $time" + if (loading || error != null) " · 显示本地缓存" else "",
+                modifier = Modifier.padding(bottom = 8.dp))
         }
 
         CardExpand(visible = currentSession && (needsLogin || (!loading && visibleReport == null))) {
             Spacer(Modifier.height(8.dp))
-            NexioSettingGroup {
+            SettingGroup {
                 NexioSettingOption(
                     title = "教务网页登录",
                     subtitle = "登录完成后返回本页刷新",
@@ -233,8 +226,8 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, onBack: () -> U
                     }
                 }
             }
-            Text("成绩、学分和绩点均按教务原文展示，点按课程查看详情。", fontSize = 13.sp,
-                lineHeight = 20.sp, color = ds.sub, modifier = Modifier.padding(top = 12.dp))
+            FootnoteText("成绩、学分和绩点均按教务原文展示，点按课程查看详情。",
+                modifier = Modifier.padding(top = AppUiTokens.CardGap))
         }
     }
 }
@@ -248,8 +241,7 @@ private fun GradeCourseCard(grade: TeachingGrade, modifier: Modifier, onClick: (
             overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(16.dp))
         Text("成绩", color = ds.sub, fontSize = 13.sp)
-        Text(grade.score.gradeText(), color = ds.text, fontSize = 34.sp,
-            lineHeight = 40.sp, fontWeight = FontWeight.Bold)
+        GradeValueText(grade.score)
         Spacer(Modifier.height(12.dp))
         Text("学分 ${grade.credits.gradeText()}", color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp)
         Text("绩点 ${grade.gradePoint.gradeText()}", color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp)
@@ -311,9 +303,18 @@ private fun GradeMetricCard(label: String, value: String, modifier: Modifier) {
     AppCard(modifier, insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
         Text(label, color = ds.sub, fontSize = 13.sp)
         Spacer(Modifier.height(8.dp))
-        Text(value.gradeText(), color = ds.text, fontSize = 34.sp,
-            lineHeight = 40.sp, fontWeight = FontWeight.Bold)
+        GradeValueText(value)
     }
+}
+
+/** 数字用指标字号；等级制成绩（优秀、合格）或空值属于文字状态，用状态字号，行高不变以保持并排卡片对齐。 */
+@Composable
+private fun GradeValueText(value: String) {
+    val ds = LocalDs.current
+    val numeric = value.trim().toDoubleOrNull() != null
+    Text(value.gradeText(), color = ds.text,
+        fontSize = if (numeric) AppUiTokens.MetricSize else AppUiTokens.StatusSize,
+        lineHeight = 40.sp, fontWeight = if (numeric) FontWeight.Bold else FontWeight.SemiBold)
 }
 
 @Composable

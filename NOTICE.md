@@ -25,6 +25,7 @@
 - 固定版本：`0.1.2`，提交 `3fa6c2fb7ede934d0a6d6bdc6576d39580bd6fd9`
 - 本地路径：`nexio-ui/`；原样纳入上游 `nexioui/src/commonMain/` 的 294 个 Kotlin 文件与 `nexioui/src/androidMain/` 的 10 个 Kotlin 文件，包含库内图标；未纳入其他平台和测试源码。
 - 许可：Apache-2.0。原始许可证与归属说明分别保存在 `nexio-ui/LICENSE`、`nexio-ui/NOTICE`；源文件头的派生归属保持原样。
+- 本地修改：`blurbottomsheet/`（面板滚动交接与手势代次）、`segmentedcontrol/SegmentedControl.kt`（纵向让行）、`bottombar/BottomBar.kt`（选中页签着色与隐藏选中胶囊的可选参数）、`button/ButtonDefaults.kt`（深色次级按钮底色与禁用底色）。新增参数保持上游默认表现，修改处以 `gdust-v2 修改` 注释或 Git 历史标明。
 - 平台适配仅限本地构建配置：Android-only KMP 目标，保留原始 `expect` / `actual` 源码；随宿主使用 AGP `9.4.1`、Kotlin `2.4.20`，保留上游 Compose Multiplatform `1.12.0` 与依赖版本，不使用上游仓库构建脚本。
 - 柔光材质依赖：[HaoZai000/SoftGlass](https://github.com/HaoZai000/SoftGlass) `0.1.4`（提交 `3482d52877beade00b85e3163089858b92a07469`，Apache-2.0），以发布依赖引入。NexioUI 与 SoftGlass 不传递引入官方 Miuix UI 构件。
 - 上游 `NOTICE` 声明部分控件派生自 compose-miuix-ui、AndroidLiquidGlass-kmp；部分视觉与动效参数参考 HyperOS / COUI，相关归属及商用授权提示见保留的原始说明。

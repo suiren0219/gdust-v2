@@ -2,7 +2,6 @@ package com.menglimi.gdust.v2.ui.screens
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import com.haooz.nexioui.text.NexioText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -99,10 +98,9 @@ fun TodoReminderScreen(repo: Repository, onBack: () -> Unit) {
                     },
                 )
             }
-            Text(
+            FootnoteText(
                 "截止时间由作业/考试导入或手动设置；当前待办页支持文本里写「作业」「考试」自动分类。\n" +
                     "HyperOS 需允许自启动与精确定时，闹钟才不会被系统清理。",
-                fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub,
             )
             Spacer(Modifier.height(96.dp))
         }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -34,7 +33,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Refresh
 import com.haooz.nexioui.text.NexioText as Text
@@ -87,30 +85,28 @@ fun ScheduleLoadingCard(
                 modifier = Modifier.size(28.dp).graphicsLayer { rotationZ = rotation },
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, color = ds.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(detail, color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp)
+                Text(title, color = ds.text, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold)
+                Text(detail, color = ds.sub, fontSize = 14.sp, lineHeight = 20.sp)
             }
         }
         Text(
             "已等待 $seconds 秒",
             color = ds.sub,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(top = 16.dp),
+            fontSize = AppUiTokens.CaptionSize,
+            modifier = Modifier.padding(top = 8.dp),
         )
+        // 两个都是次操作：同为 44dp 次级胶囊；取消读取不删除数据，不用危险红。
         if (onContinue != null) {
-            FlatTextButton(
+            SettingActionText(
                 text = "后台继续，先用其他功能",
                 onClick = onContinue,
-                cornerRadius = 100.dp,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             )
         }
-        FlatTextButton(
+        SettingActionText(
             text = "取消读取",
             onClick = onCancel,
-            cornerRadius = 100.dp,
-            textColor = ds.danger,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = if (onContinue != null) 8.dp else 12.dp),
         )
     }
 }

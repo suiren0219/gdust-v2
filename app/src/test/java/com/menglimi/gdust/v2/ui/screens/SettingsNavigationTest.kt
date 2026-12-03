@@ -6,8 +6,8 @@ import org.junit.Test
 class SettingsNavigationTest {
     @Test fun productionDirectoryCoversEachExistingEntryExactlyOnce() {
         val expected = setOf("profile", "grades", "schoolNotices", "fiveEducation", "chx", "term", "weekend",
-            "autoSync", "maintenanceReminder", "maintenance", "sync", "webImport", "cachedCourses", "calendar", "schedules", "shareSchedule", "reminder",
-            "todoReminder", "chxNotifications", "warn", "interval", "desktop", "startTab", "widgets", "export", "import",
+            "autoSync", "maintenanceStatus", "maintenanceReminder", "maintenance", "sync", "webImport", "cachedCourses", "calendar", "schedules", "shareSchedule", "reminder",
+            "todoReminder", "backgroundGuide", "chxNotifications", "warn", "interval", "desktop", "startTab", "widgets", "export", "import",
             "llm", "summary", "mcp", "about")
         val entries = SettingsNavigation.categories.flatMap { it.entries }
         assertEquals(expected, entries.toSet())
@@ -17,6 +17,7 @@ class SettingsNavigationTest {
         assertEquals("课表与同步", SettingsNavigation.categoryFor("schedules").title)
         assertEquals("学习通", SettingsNavigation.categoryFor("chx").title)
         assertEquals("学习通", SettingsNavigation.categoryFor("chxNotifications").title)
+        assertEquals("提醒", SettingsNavigation.categoryFor("backgroundGuide").title)
     }
 
     @Test fun serviceStatusIsHiddenFromDirectoryAndUnrelatedCategoriesWithoutSearch() {

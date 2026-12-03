@@ -55,12 +55,13 @@ internal class ChxRequestControl(
     fun <T> withIdentity(
         expected: Identity,
         checkIdentity: () -> Unit = {},
+        checkRequests: Boolean = true,
         commit: () -> T,
     ): T = synchronized(lock) {
         this.checkIdentity(expected)
         checkIdentity()
         this.checkIdentity(expected)
-        gate.check()
+        if (checkRequests) gate.check()
         commit()
     }
 

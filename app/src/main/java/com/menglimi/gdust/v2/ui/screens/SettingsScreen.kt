@@ -29,25 +29,36 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import com.haooz.nexioui.text.NexioText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.menglimi.gdust.v2.data.AutomaticMaintenanceStatus
+import com.menglimi.gdust.v2.data.AutomaticMaintenanceWorkState
+import com.menglimi.gdust.v2.data.AutomaticSyncBlockReason
 import com.menglimi.gdust.v2.data.Repository
+import com.menglimi.gdust.v2.data.PowerQueryPreset
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.menglimi.gdust.v2.ui.AiSparkleIcon
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
@@ -60,8 +71,8 @@ import androidx.compose.material3.Icon
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
+import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatIconButton
-import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Alarm
@@ -89,7 +100,12 @@ import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.slider.Slider
 import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.menglimi.gdust.v2.ui.AppMaterialStyle
+import com.menglimi.gdust.v2.ui.AppThemeMode
+import com.menglimi.gdust.v2.ui.AppAppearance
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
+import com.menglimi.gdust.v2.ui.persistAppMonetEnabled
+import com.menglimi.gdust.v2.ui.persistAppThemeMode
+import com.menglimi.gdust.v2.ui.rememberAppAppearance
 import com.menglimi.gdust.v2.ui.applyNexioMaterial
 
 /**
@@ -130,6 +146,7 @@ fun SettingsScreen(
     category: MutableState<String?> = openGroupState,
     onSchedules: () -> Unit = {},
     onShareSchedule: () -> Unit = onOpenMcp,
+    onBackgroundGuide: () -> Unit = {},
 ) {
     val ds = LocalDs.current
     val active = LocalPageActive.current
@@ -137,6 +154,13 @@ fun SettingsScreen(
     val wallpaperState = LocalWallpaperState.current
     val secondary = ds.sub
     val store = repo.store
+    val appearance = rememberAppAppearance().value
+    var isIndependentSchedule by remember(store) { mutableStateOf(store.isIndependentSchedule) }
+    DisposableEffect(store, active) {
+        val stop = if (active) store.observeSchedule { isIndependentSchedule = store.isIndependentSchedule } else null
+        if (active) isIndependentSchedule = store.isIndependentSchedule
+        onDispose { stop?.invoke() }
+    }
     val focusManager = LocalFocusManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -150,11 +174,26 @@ fun SettingsScreen(
     var termStartLocal by remember { mutableStateOf(store.termStartDate) }
     // 普通 prefs 不会触发重组，选中态必须用本地镜像并同步写回。
     var startTabLocal by remember { mutableStateOf(store.startTab) }
-    var materialStyleLocal by remember { mutableStateOf(AppMaterialStyle.fromKey(store.uiStyle)) }
     var sampleIntervalLocal by remember { mutableStateOf(store.sampleIntervalMinutes) }
     var powerPresetLocal by remember { mutableStateOf(store.powerQueryPreset) }
     var smartWeekendLocal by remember { mutableStateOf(store.smartHideWeekend) }
     var autoSyncLocal by remember { mutableStateOf(store.autoSyncEnabled) }
+    var maintenanceStatus by remember(repo) { mutableStateOf<AutomaticMaintenanceStatus?>(null) }
+    var maintenanceCheckRunning by remember { mutableStateOf(false) }
+    var maintenanceCheckError by remember { mutableStateOf<String?>(null) }
+    val maintenanceScope = rememberCoroutineScope()
+    LaunchedEffect(repo, active, preview, autoSyncLocal, powerPresetLocal, openSection.value) {
+        if (!active || preview) return@LaunchedEffect
+        try {
+            maintenanceStatus = repo.automaticMaintenanceStatus()
+            maintenanceCheckError = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            maintenanceStatus = null
+            maintenanceCheckError = "暂时无法读取后台任务状态，请重新检查。"
+        }
+    }
     // 教务夜间关闭：开关与 HH:mm 时段（prefs 不触发重组，用本地镜像）。
     var maintenanceLocal by remember { mutableStateOf(store.maintenanceReminderEnabled) }
     var maintStartText by remember { mutableStateOf(com.menglimi.gdust.v2.data.MaintenanceWindow.format(store.maintenanceStartMin)) }
@@ -183,8 +222,28 @@ fun SettingsScreen(
         id = "profile", title = "个人信息", summary = "广东科技学院 · 本机数据与偏好",
         keywords = "账户 账号 学校 学号 姓名 登录 验证 隐私", icon = NexioIcons.ContactsCircle,
     )
+    val appearanceEntries = listOf("theme", "monet", "material", "wallpaper")
     val originalGroups = listOf(
         SettingsSection("通用", listOf(
+            SettingsEntry(
+                id = "theme", title = "应用主题", summary = appearance.themeMode.summary, icon = NexioIcons.Theme,
+                detail = appearance.themeMode.label,
+                keywords = "主题 深色 暗色 浅色 明亮 跟随系统 自动", onClick = { toggle("theme") },
+                editor = {
+                    SegmentedChoice(
+                        options = AppThemeMode.entries.map { it to it.label },
+                        selected = appearance.themeMode,
+                        onSelect = { persistAppThemeMode(context, it) },
+                    )
+                    Text(appearance.themeMode.summary, fontSize = 13.sp, color = secondary)
+                },
+            ),
+            SettingsEntry(
+                id = "monet", title = "动态取色（Monet）", summary = "用系统 Material You 主色调和应用界面",
+                icon = NexioIcons.Theme, checked = appearance.monetEnabled,
+                keywords = "Monet Material You 动态颜色 壁纸颜色 系统主色",
+                onCheckedChange = { enabled -> persistAppMonetEnabled(context, enabled) },
+            ),
             SettingsEntry(
                 id = "startTab", title = "启动页", summary = "下次打开时默认显示", icon = NexioIcons.Home,
                 detail = when (startTabLocal) { 0 -> "今日"; 2 -> "电费"; 3 -> "待办"; else -> "课表" },
@@ -203,27 +262,25 @@ fun SettingsScreen(
                 keywords = "桌面 图标 名称 自定义 快捷方式", onClick = { showDesktopAppearance = true },
             ),
             SettingsEntry(
-                id = "widgets", title = "桌面小部件", summary = "课表 / 电量 / 待办，各三款尺寸",
+                id = "widgets", title = "桌面小部件", summary = "课表 / 电量 / 待办，分类挑选多种尺寸",
                 icon = NexioIcons.Months,
                 keywords = "小组件 widget 添加 电量 待办 课表",
                 onClick = { showWidgetPicker = true },
             ),
             SettingsEntry(
-                id = "material", title = "玻璃材质效果", summary = materialStyleLocal.summary,
-                icon = NexioIcons.Theme, detail = materialStyleLocal.label,
-                keywords = "材质 玻璃 柔光 液态 磨砂 纯色 SoftGlass 性能",
-                onClick = { toggle("material") },
+                id = "material", title = "玻璃材质效果", summary = appearance.materialStyle.summary,
+                icon = NexioIcons.Theme, detail = appearance.materialStyle.label,
+                keywords = "材质 玻璃 柔光 液态 磨砂 纯色 SoftGlass 性能", onClick = { toggle("material") },
                 editor = {
                     SegmentedChoice(
                         options = AppMaterialStyle.entries.map { it to it.label.removeSuffix("玻璃").removePrefix("纯色") },
-                        selected = materialStyleLocal,
+                        selected = appearance.materialStyle,
                         onSelect = {
-                            materialStyleLocal = it
                             store.uiStyle = it.key
                             applyNexioMaterial(it.key)
                         },
                     )
-                    Text(materialStyleLocal.summary, fontSize = 13.sp, color = secondary)
+                    Text(appearance.materialStyle.summary, fontSize = 13.sp, color = secondary)
                 },
             ),
             SettingsEntry(
@@ -248,7 +305,10 @@ fun SettingsScreen(
                     )
                     NexioField(termWeeksText, { termWeeksText = it; termSaved = false; termError = null }, "学期总周数", KeyboardType.Number)
                     NexioField(termWeekText, { termWeekText = it; termSaved = false; termError = null }, "当前第几周", KeyboardType.Number)
-                    NexioActionButton(if (termSaved) "已保存，重新同步生效" else "保存学期设置") {
+                    NexioActionButton(
+                        if (termSaved) "已保存，重新同步生效" else "保存学期设置",
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         val total = if (termWeeksText.isBlank()) 0 else termWeeksText.toIntOrNull()
                         val current = if (termWeekText.isBlank()) 0 else termWeekText.toIntOrNull()
                         termError = when {
@@ -278,6 +338,11 @@ fun SettingsScreen(
         )),
         SettingsSection("提醒", listOf(
             SettingsEntry(
+                id = "backgroundGuide", title = "后台运行引导", summary = "检查通知、电池优化与自启动设置", icon = NexioIcons.Unlock,
+                keywords = "权限 后台无限制 自启动 通知 电池 优化 引导 保活",
+                enabled = !preview, onClick = onBackgroundGuide,
+            ),
+            SettingsEntry(
                 id = "reminder", title = "课程提醒", summary = "课前、次日与课中提醒", icon = NexioIcons.Alarm,
                 detail = if (store.reminderEnabled) "已开启" else "未开启", onClick = onReminder,
             ),
@@ -303,13 +368,47 @@ fun SettingsScreen(
                 enabled = !preview, onClick = onWebImport,
             ),
             SettingsEntry(
-                id = "autoSync", title = "自动同步课表", summary = "每 4 小时在本机更新课表", icon = NexioIcons.Refresh,
+                id = "autoSync", title = "自动同步课表", summary = "以 4 小时为目标，尽量与电量采样合并唤醒", icon = NexioIcons.Refresh,
+                detail = maintenanceStatus?.let(::maintenanceStatusLabel),
                 checked = autoSyncLocal, enabled = !preview,
                 onCheckedChange = {
                     autoSyncLocal = it
                     store.autoSyncEnabled = it
                     if (it) com.menglimi.gdust.v2.work.ScheduleSyncWorker.schedule(context)
                     else com.menglimi.gdust.v2.work.ScheduleSyncWorker.cancel(context)
+                },
+            ),
+            SettingsEntry(
+                id = "maintenanceStatus", title = "后台维护状态",
+                summary = "查看资格、任务镜像与系统调度限制",
+                icon = NexioIcons.Info,
+                detail = maintenanceStatus?.let(::maintenanceStatusLabel) ?: if (preview) "离线预览" else "检查中",
+                keywords = "自动同步 后台任务 WorkManager 调度 认证 网络 状态",
+                enabled = !preview,
+                onClick = { toggle("maintenanceStatus") },
+                editor = {
+                    AutomaticMaintenanceEditor(
+                        status = maintenanceStatus,
+                        loading = maintenanceCheckRunning,
+                        error = maintenanceCheckError,
+                        onRecheck = {
+                            if (!maintenanceCheckRunning) {
+                                maintenanceCheckRunning = true
+                                maintenanceCheckError = null
+                                maintenanceScope.launch {
+                                    try {
+                                        maintenanceStatus = repo.recheckAutomaticMaintenance()
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        maintenanceCheckError = "重新检查失败，请稍后再试。"
+                                    } finally {
+                                        maintenanceCheckRunning = false
+                                    }
+                                }
+                            }
+                        },
+                    )
                 },
             ),
             SettingsEntry(
@@ -326,7 +425,7 @@ fun SettingsScreen(
                 editor = {
                     NexioField(maintStartText, { maintStartText = it; maintSaved = false; maintError = null }, "开始时间（HH:mm）")
                     NexioField(maintEndText, { maintEndText = it; maintSaved = false; maintError = null }, "结束时间（HH:mm）")
-                    NexioActionButton(if (maintSaved) "已保存" else "保存时段") {
+                    NexioActionButton(if (maintSaved) "已保存" else "保存时段", modifier = Modifier.fillMaxWidth()) {
                         val start = com.menglimi.gdust.v2.data.MaintenanceWindow.parse(maintStartText)
                         val end = com.menglimi.gdust.v2.data.MaintenanceWindow.parse(maintEndText)
                         maintError = when {
@@ -378,7 +477,7 @@ fun SettingsScreen(
                 editor = {
                     NexioField(thresholdText, { thresholdText = it; thresholdSaved = false }, "低电量阈值（度）", KeyboardType.Decimal)
                     NexioField(dropText, { dropText = it; thresholdSaved = false }, "掉电速率（度/小时）", KeyboardType.Decimal)
-                    NexioActionButton(if (thresholdSaved) "已保存" else "保存阈值") {
+                    NexioActionButton(if (thresholdSaved) "已保存" else "保存阈值", modifier = Modifier.fillMaxWidth()) {
                         thresholdText.toFloatOrNull()?.let { store.warnThreshold = it; warnThresholdLocal = it }
                         dropText.toFloatOrNull()?.let { store.warnDropRate = it }
                         thresholdSaved = true
@@ -449,12 +548,12 @@ fun SettingsScreen(
     val allEntries = (originalGroups.flatMap { it.entries } + accountEntry.copy(onClick = onProfile) + listOf(
         SettingsEntry("chxNotifications", "学习通通知待办", NexioIcons.Messages, summary = "授权本机通知读取", onClick = onChxNotifications),
         SettingsEntry("schedules", "课表切换", NexioIcons.Months, summary = "学校课表与独立云端课表", enabled = !preview, onClick = onSchedules),
-        SettingsEntry("shareSchedule", "分享当前课表", NexioIcons.Link, summary = "导出独立课表供其他设备导入", enabled = !preview, onClick = onShareSchedule),
+        SettingsEntry("shareSchedule", "分享当前课表", NexioIcons.Link, summary = if (isIndependentSchedule) "导出当前独立课表供其他设备导入" else "请先切换到独立课表", enabled = !preview && isIndependentSchedule, onClick = onShareSchedule),
     )).map { entry ->
         if (preview) entry.copy(enabled = false, onClick = {}, onCheckedChange = {}, editor = null) else entry
     }
     val groups = SettingsNavigation.categories.map { c ->
-        val categoryEntries = if (c.title == "外观与数据") c.entries + listOf("material", "wallpaper") else c.entries
+        val categoryEntries = if (c.title == "外观与数据") c.entries + appearanceEntries else c.entries
         SettingsSection(c.title, allEntries.filter { it.id in categoryEntries })
     }
     val search = query.trim()
@@ -539,8 +638,9 @@ fun SettingsScreen(
                     }
                 }
                 if (!showServiceStatus && visibleGroups.isEmpty() && !showLogout && !isDirectory) {
-                    Text("没有找到相关设置", fontSize = 14.sp, color = secondary,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
+                    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+                        Text("没有找到相关设置", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
+                    }
                 }
             }
         }
@@ -568,6 +668,71 @@ private fun SettingsGroupEntryWithEditor(
     }
 }
 
+private fun maintenanceStatusLabel(status: AutomaticMaintenanceStatus): String = when (status.blockReason) {
+    AutomaticSyncBlockReason.DISABLED -> "课表同步已关闭"
+    AutomaticSyncBlockReason.LOGOUT_PENDING -> "退出登录待完成"
+    AutomaticSyncBlockReason.AUTHENTICATION_REQUIRED -> "需要重新登录"
+    AutomaticSyncBlockReason.SCHOOL_ACCOUNT_MISSING -> "缺少学校账号"
+    AutomaticSyncBlockReason.SCHOOL_SESSION_MISSING -> "缺少学校会话"
+    null -> when (if (status.powerBinding && status.powerPreset != PowerQueryPreset.MANUAL)
+        status.powerWorkState else status.scheduleWorkState) {
+        AutomaticMaintenanceWorkState.RUNNING -> "正在执行"
+        AutomaticMaintenanceWorkState.ENQUEUED -> "等待系统调度"
+        AutomaticMaintenanceWorkState.BLOCKED -> "等待前序任务"
+        AutomaticMaintenanceWorkState.UNKNOWN -> "任务待核实"
+        else -> "待检查补排"
+    }
+}
+
+private fun maintenanceWorkLabel(state: AutomaticMaintenanceWorkState?): String = when (state) {
+    AutomaticMaintenanceWorkState.ENQUEUED -> "已入队，等待系统调度"
+    AutomaticMaintenanceWorkState.RUNNING -> "正在执行"
+    AutomaticMaintenanceWorkState.BLOCKED -> "等待前序任务完成"
+    AutomaticMaintenanceWorkState.SUCCEEDED -> "已完成"
+    AutomaticMaintenanceWorkState.FAILED -> "执行失败"
+    AutomaticMaintenanceWorkState.CANCELLED -> "已取消"
+    AutomaticMaintenanceWorkState.UNKNOWN -> "未找到匹配记录或暂时无法核实"
+    null -> "没有任务镜像"
+}
+
+@Composable
+private fun AutomaticMaintenanceEditor(
+    status: AutomaticMaintenanceStatus?,
+    loading: Boolean,
+    error: String?,
+    onRecheck: () -> Unit,
+) {
+    val ds = LocalDs.current
+    val formatter = remember { java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm") }
+    fun time(value: Long?): String = value?.let {
+        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(formatter)
+    } ?: "暂无"
+    if (status != null) {
+        Text("课表同步：${maintenanceStatusLabel(status)}", fontSize = 14.sp, color = ds.text)
+        Text("下次同步目标：${time(status.nextSyncAt)}", fontSize = 13.sp, color = ds.sub)
+        Text("上次成功：${time(status.lastSuccessfulSyncAt)} · 上次自动尝试：${time(status.lastAttemptAt)}",
+            fontSize = 13.sp, color = ds.sub)
+        Text("电量采样：${if (!status.powerBinding) "未绑定宿舍" else status.powerPreset.title}",
+            fontSize = 14.sp, color = ds.text)
+        Text("电量任务：${maintenanceWorkLabel(status.powerWorkState)}", fontSize = 13.sp, color = ds.sub)
+        Text("独立课表任务：${maintenanceWorkLabel(status.scheduleWorkState)}", fontSize = 13.sp, color = ds.sub)
+        Text("计划唤醒镜像：${time(status.scheduledWakeAt)}", fontSize = 13.sp, color = ds.sub)
+        Text("电量任务活跃时可合并课表同步；镜像时间是本机计划，不代表系统已执行。",
+            fontSize = 13.sp, color = ds.sub)
+    } else if (error == null) {
+        Text("正在读取本机任务状态…", fontSize = 13.sp, color = ds.sub)
+    }
+    error?.let { Text(it, fontSize = 13.sp, color = ds.danger) }
+    NexioActionButton(
+        text = if (loading) "正在检查…" else "重新检查并补排",
+        enabled = !loading,
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onRecheck,
+    )
+    Text("仅检查本机任务，并在满足条件且任务缺失时补排。认证失效请先重新登录；网络、省电和后台限制可能延后执行，无法保证常驻或准点。",
+        fontSize = 13.sp, color = ds.sub)
+}
+
 @Composable
 private fun WallpaperAppearanceEditor(state: WallpaperState?) {
     val ds = LocalDs.current
@@ -581,17 +746,15 @@ private fun WallpaperAppearanceEditor(state: WallpaperState?) {
                 if (state.bitmap != null) "已设置自定义壁纸" else "尚未设置壁纸",
                 modifier = Modifier.weight(1f), fontSize = 14.sp, color = ds.text,
             )
-            FlatTextButton(
+            SettingActionText(
                 text = if (state.bitmap != null) "更换" else "选择图片",
                 onClick = state.choose,
-                minWidth = 84.dp,
-                minHeight = 36.dp,
-                cornerRadius = 100.dp,
             )
             if (state.bitmap != null) {
-                FlatTextButton(
-                    text = "清除", onClick = state.clear, minWidth = 60.dp, minHeight = 36.dp,
-                    cornerRadius = 100.dp, textColor = ds.danger,
+                SettingActionText(
+                    text = "清除",
+                    onClick = state.clear,
+                    colors = ButtonDefaults.textButtonColors(textColor = ds.danger),
                 )
             }
         }
@@ -640,15 +803,12 @@ private data class SettingsEntry(
         listOf(title, summary.orEmpty(), keywords, group).any { it.contains(query, ignoreCase = true) }
 }
 
-/** 分组设置行统一使用主题文字与无底衬的线性图标。 */
+/** 分组设置行统一使用主题文字与彩色图标底块（白色字形）。 */
 @Composable
 private fun SettingsPreference(entry: SettingsEntry) {
     val ds = LocalDs.current
-    val accent = if (entry.danger) ds.danger else ds.accent
     val leading: @Composable () -> Unit = {
-        Box(Modifier.padding(end = 12.dp).size(28.dp), contentAlignment = Alignment.Center) {
-            Icon(entry.icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = accent)
-        }
+        AppIconTile(entry.icon, settingsIconColor(entry), Modifier.padding(end = 12.dp))
     }
     val titleColors = BasicComponentDefaults.titleColor(color = if (entry.danger) ds.danger else ds.text)
     val summaryColors = BasicComponentDefaults.summaryColor(color = ds.sub)
@@ -676,6 +836,68 @@ private fun SettingsPreference(entry: SettingsEntry) {
 @Composable
 private fun SettingsDetail(text: String) {
     Text(text, fontSize = 13.sp, color = LocalDs.current.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/**
+ * 入口图标底色：危险操作用红色；其余按入口语义取色板，
+ * 并按目录与各分类内的显示顺序排开，保证同一卡片里相邻两行颜色不同。
+ */
+private fun settingsIconColor(entry: SettingsEntry): Color = if (entry.danger) SettingsAccents.Red else {
+    when (entry.id.removePrefix("category-")) {
+        // 设置目录
+        "账号与服务" -> SettingsAccents.Blue
+        "学习通" -> SettingsAccents.Green
+        "课表与同步" -> SettingsAccents.Orange
+        "提醒" -> SettingsAccents.Purple
+        "宿舍电量" -> SettingsAccents.Green
+        "外观与数据" -> SettingsAccents.Blue
+        "AI 与 MCP" -> SettingsAccents.Purple
+        "关于" -> SettingsAccents.Gray
+        // 账号与服务
+        "grades" -> SettingsAccents.Orange
+        "schoolNotices" -> SettingsAccents.Green
+        "fiveEducation" -> SettingsAccents.Purple
+        "profile" -> SettingsAccents.Blue
+        // 学习通
+        "chx" -> SettingsAccents.Blue
+        "chxNotifications" -> SettingsAccents.Green
+        // 课表与同步
+        "term" -> SettingsAccents.Orange
+        "weekend" -> SettingsAccents.Purple
+        "sync" -> SettingsAccents.Blue
+        "webImport" -> SettingsAccents.Green
+        "autoSync" -> SettingsAccents.Blue
+        "maintenanceReminder" -> SettingsAccents.Orange
+        "maintenance" -> SettingsAccents.Purple
+        "cachedCourses" -> SettingsAccents.Gray
+        "calendar" -> SettingsAccents.Orange
+        "schedules" -> SettingsAccents.Blue
+        "shareSchedule" -> SettingsAccents.Green
+        // 提醒
+        "reminder" -> SettingsAccents.Orange
+        "todoReminder" -> SettingsAccents.Purple
+        // 宿舍电量
+        "interval" -> SettingsAccents.Green
+        "warn" -> SettingsAccents.Orange
+        // 外观与数据
+        "startTab" -> SettingsAccents.Blue
+        "desktop" -> SettingsAccents.Green
+        "widgets" -> SettingsAccents.Orange
+                "theme" -> SettingsAccents.Blue
+                "monet" -> SettingsAccents.Green
+                "material" -> SettingsAccents.Purple
+                "wallpaper" -> SettingsAccents.Blue
+
+        "export" -> SettingsAccents.Green
+        "import" -> SettingsAccents.Orange
+        // AI 与 MCP
+        "summary" -> SettingsAccents.Orange
+        "llm" -> SettingsAccents.Purple
+        "mcp" -> SettingsAccents.Blue
+        // 关于
+        "about" -> SettingsAccents.Gray
+        else -> SettingsAccents.Blue
+    }
 }
 
 /** 在实底搜索卡中筛选本页的实际设置项。 */

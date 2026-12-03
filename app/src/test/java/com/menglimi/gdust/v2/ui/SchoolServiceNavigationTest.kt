@@ -47,6 +47,84 @@ class SchoolServiceNavigationTest {
     }
 
     @Test
+    fun syncFailureBackdropDoesNotCoverLoginAndQrFlow() {
+        assertFalse(shouldShowSyncFailureDialog(
+            syncError = "教务需要认证",
+            syncing = false,
+            schoolLoginMessage = null,
+            disclaimerShown = false,
+            showBackgroundGuide = false,
+            loginVisible = true,
+        ))
+        assertTrue(shouldShowSyncFailureDialog(
+            syncError = "教务需要认证",
+            syncing = false,
+            schoolLoginMessage = null,
+            disclaimerShown = false,
+            showBackgroundGuide = false,
+            loginVisible = false,
+        ))
+    }
+
+    @Test
+    fun syncFailureDialogRespectsExistingHigherPriorityStates() {
+        fun visible(
+            syncing: Boolean = false,
+            loginMessage: String? = null,
+            disclaimer: Boolean = false,
+            guide: Boolean = false,
+        ) = shouldShowSyncFailureDialog("读取失败", syncing, loginMessage, disclaimer, guide, loginVisible = false)
+
+        assertFalse(visible(syncing = true))
+        assertFalse(visible(loginMessage = "学校需要确认"))
+        assertFalse(visible(disclaimer = true))
+        assertFalse(visible(guide = true))
+        assertFalse(shouldShowSyncFailureDialog(null, false, null, false, false, loginVisible = false))
+    }
+
+    @Test
+    fun syncLoadingBackdropNeverCoversLoginFlow() {
+        assertFalse(shouldShowSyncLoadingDialog(
+            syncing = true,
+            syncInBackground = false,
+            showWebImport = false,
+            showBackgroundGuide = false,
+            schoolLoginMessage = null,
+            loginVisible = true,
+        ))
+        assertTrue(shouldShowSyncLoadingDialog(
+            syncing = true,
+            syncInBackground = false,
+            showWebImport = false,
+            showBackgroundGuide = false,
+            schoolLoginMessage = null,
+            loginVisible = false,
+        ))
+    }
+
+    @Test
+    fun syncLoadingDialogRespectsExistingPriorityStates() {
+        fun visible(
+            syncInBackground: Boolean = false,
+            showWebImport: Boolean = false,
+            showBackgroundGuide: Boolean = false,
+            loginMessage: String? = null,
+        ) = shouldShowSyncLoadingDialog(
+            syncing = true,
+            syncInBackground = syncInBackground,
+            showWebImport = showWebImport,
+            showBackgroundGuide = showBackgroundGuide,
+            schoolLoginMessage = loginMessage,
+            loginVisible = false,
+        )
+
+        assertFalse(visible(syncInBackground = true))
+        assertFalse(visible(showWebImport = true))
+        assertFalse(visible(showBackgroundGuide = true))
+        assertFalse(visible(loginMessage = "学校需要确认"))
+    }
+
+    @Test
     fun onlyMatchingCurrentAccountLoginResultCanBeConsumed() {
         assertTrue(acceptsSchoolLoginResult("a", "a", 3L, 3L, 3L))
         assertFalse(acceptsSchoolLoginResult("a", "old", 3L, 3L, 3L))
