@@ -23,6 +23,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -51,10 +52,11 @@ internal fun <T : Any> ContinuousPageHost(
     modifier: Modifier = Modifier,
     retainedKeys: Set<T> = emptySet(),
     resetKey: Any? = Unit,
+    backgroundColor: Color = LocalDs.current.bg,
     content: @Composable (T) -> Unit,
 ) {
     key(resetKey) {
-        ContinuousPageContent(targetState, modifier, retainedKeys, content)
+        ContinuousPageContent(targetState, modifier, retainedKeys, backgroundColor, content)
     }
 }
 
@@ -63,6 +65,7 @@ private fun <T : Any> ContinuousPageContent(
     targetState: T,
     modifier: Modifier,
     retainedKeys: Set<T>,
+    backgroundColor: Color,
     content: @Composable (T) -> Unit,
 ) {
     val parentActive = LocalPageActive.current
@@ -76,7 +79,6 @@ private fun <T : Any> ContinuousPageContent(
     var captureRequest by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
     var incomingReady by remember { mutableStateOf(true) }
     val focusManager = LocalFocusManager.current
-    val background = LocalDs.current.bg
 
     // 保留集合更新不取消正在播放的动画；真正导航和父页面失活才中断。
     LaunchedEffect(targetState, parentActive) {
@@ -126,22 +128,24 @@ private fun <T : Any> ContinuousPageContent(
     // 转场期间页内返回已停用，由父生命周期下的宿主消费，避免落到 Activity 默认退出。
     BackHandler(enabled = parentActive && (displayed != targetState || outgoing != null || !incomingReady)) { }
 
-    Box(
-        modifier.fillMaxSize().background(background).drawWithContent {
-            val request = captureRequest
-            if (request != null && !request.isCompleted) {
-                val source = this
-                captureLayer.record {
-                    drawRect(background)
-                    source.drawContent()
+    Box(modifier.fillMaxSize().background(backgroundColor)) {
+        // 将录制范围限制在页面树内；淡出快照是兄弟绘制层，快速连切时不会被再次录入。
+        Box(
+            Modifier.fillMaxSize().drawWithContent {
+                val request = captureRequest
+                if (request != null && !request.isCompleted) {
+                    val source = this
+                    captureLayer.record {
+                        drawRect(backgroundColor)
+                        source.drawContent()
+                    }
+                    drawLayer(captureLayer)
+                    request.complete(Unit)
+                } else {
+                    drawContent()
                 }
-                drawLayer(captureLayer)
-                request.complete(Unit)
-            } else {
-                drawContent()
-            }
-        },
-    ) {
+            },
+        ) {
         pages.forEach { page ->
             key(page) {
                 val visible = page == displayed
@@ -170,6 +174,7 @@ private fun <T : Any> ContinuousPageContent(
                     ) { content(page) }
                 }
             }
+        }
         }
         outgoing?.let { bitmap ->
             Image(

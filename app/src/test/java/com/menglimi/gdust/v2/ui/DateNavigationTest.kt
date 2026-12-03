@@ -110,13 +110,41 @@ class DateNavigationTest {
     }
 
     @Test
-    fun courseListExpansionIsScopedToTermAndSelectedDate() {
+    fun endedCourseExpansionIsScopedToTermAndSelectedDate() {
         val monday = LocalDate.of(2026, 12, 7)
         val tuesday = monday.plusDays(1)
-        val mondayKey = todayCourseExpansionKey("2026", "1", "2026-09-01", monday)
-        assertEquals(mondayKey, todayCourseExpansionKey("2026", "1", "2026-09-01", monday))
-        assertEquals(false, mondayKey == todayCourseExpansionKey("2026", "1", "2026-09-01", tuesday))
-        assertEquals(false, mondayKey == todayCourseExpansionKey("2026", "2", "2026-09-01", monday))
+        val mondayKey = todayEndedCourseExpansionKey("2026", "1", "2026-09-01", monday)
+        assertEquals(mondayKey, todayEndedCourseExpansionKey("2026", "1", "2026-09-01", monday))
+        assertEquals(false, mondayKey == todayEndedCourseExpansionKey("2026", "1", "2026-09-01", tuesday))
+        assertEquals(false, mondayKey == todayEndedCourseExpansionKey("2026", "2", "2026-09-01", monday))
+    }
+
+    @Test
+    fun courseGroupsKeepUnknownAndUpcomingVisible() {
+        val groups = groupDateCourses(listOf("ended", "unknown", "ongoing", "upcoming")) {
+            when (it) {
+                "ended" -> DateCourseStatus.Ended
+                "unknown" -> DateCourseStatus.Unknown
+                "ongoing" -> DateCourseStatus.Ongoing
+                else -> DateCourseStatus.NotStarted
+            }
+        }
+        assertEquals(listOf("unknown", "ongoing", "upcoming"), groups.notEnded)
+        assertEquals(listOf("ended"), groups.ended)
+    }
+
+    @Test
+    fun assistantPrefersOngoingThenUpcomingAndIgnoresEnded() {
+        assertEquals(1, todayAssistantCourseIndex(listOf(DateCourseStatus.Ended, DateCourseStatus.Ongoing, DateCourseStatus.NotStarted)))
+        assertEquals(2, todayAssistantCourseIndex(listOf(DateCourseStatus.Ended, DateCourseStatus.Unknown, DateCourseStatus.NotStarted)))
+        assertNull(todayAssistantCourseIndex(listOf(DateCourseStatus.Ended, DateCourseStatus.Unknown)))
+    }
+
+    @Test
+    fun connectedSummaryOnlyUsesExplicitConnectedSuffix() {
+        assertEquals(true, isConnectedServiceSummaryPart("教务：已连接"))
+        assertEquals(false, isConnectedServiceSummaryPart("教务：连接中"))
+        assertEquals(false, isConnectedServiceSummaryPart("教务：待验证"))
     }
 
     @Test

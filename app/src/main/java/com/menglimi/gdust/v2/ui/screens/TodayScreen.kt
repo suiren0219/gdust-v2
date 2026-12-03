@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,14 +45,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,8 +84,11 @@ import com.menglimi.gdust.v2.ui.allCoursesEnded
 import com.menglimi.gdust.v2.ui.dateContentSlideOffset
 import com.menglimi.gdust.v2.ui.dateCourseStatus
 import com.menglimi.gdust.v2.ui.dateSwipe
+import com.menglimi.gdust.v2.ui.groupDateCourses
+import com.menglimi.gdust.v2.ui.isConnectedServiceSummaryPart
 import com.menglimi.gdust.v2.ui.selectedScheduleWeek
-import com.menglimi.gdust.v2.ui.todayCourseExpansionKey
+import com.menglimi.gdust.v2.ui.todayAssistantCourseIndex
+import com.menglimi.gdust.v2.ui.todayEndedCourseExpansionKey
 import com.menglimi.gdust.v2.ui.DateCourseStatus as TodayCourseStatus
 import com.menglimi.gdust.v2.ui.schedule.ScheduleTimes
 import kotlinx.coroutines.currentCoroutineContext
@@ -172,7 +176,14 @@ fun TodayScreen(
     val pendingTodos = todos.filterNot { it.done }
     val overdueTodos = pendingTodos.count { it.dueAt > 0 && it.dueAt < nowMs }
     val nextDue = pendingTodos.filter { it.dueAt >= nowMs }.minByOrNull { it.dueAt }
-    val hasPower = store.hasPowerBinding
+    var hasPower by remember(store) { mutableStateOf(store.hasPowerBinding) }
+    var powerRoomName by remember(store) { mutableStateOf(store.powerRoomName) }
+    LaunchedEffect(store, active) {
+        if (active) {
+            hasPower = store.hasPowerBinding
+            powerRoomName = store.powerRoomName
+        }
+    }
     val ds = LocalDs.current
     val weekText = when {
         selectedWeek == null -> if (imported) "按课程日期展示" else "导入课表，查看安排"
@@ -300,7 +311,14 @@ fun TodayScreen(
                     ) {
                         Text("服务连接", fontSize = AppUiTokens.CaptionSize, fontWeight = FontWeight.Medium, color = ds.text)
                         Text(
-                            serviceSummary.replace("\n", " · "),
+                            buildAnnotatedString {
+                                serviceSummary.split('·', '\n').forEachIndexed { index, part ->
+                                    if (index > 0) append(" · ")
+                                    withStyle(SpanStyle(color = if (isConnectedServiceSummaryPart(part)) ds.success else ds.sub)) {
+                                        append(part.trim())
+                                    }
+                                }
+                            },
                             fontSize = AppUiTokens.FootnoteSize,
                             lineHeight = 17.sp,
                             color = ds.sub,
@@ -336,10 +354,11 @@ fun TodayScreen(
                         label = "宿舍电量",
                         value = if (hasPower) "已绑定" else "未绑定",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        description = if (hasPower) store.powerRoomName.ifBlank { "查看当前电量" } else "绑定宿舍后查看电量",
+                        description = if (hasPower) powerRoomName.ifBlank { "查看当前电量" } else "绑定宿舍后查看电量",
                         warning = false,
                         onClick = { if (active) onService(CampusService.POWER) },
                         textStatus = true,
+                        positiveStatus = hasPower,
                     )
                 }
             }
@@ -418,68 +437,60 @@ fun TodayScreen(
                                     modifier = Modifier.padding(horizontal = AppUiTokens.TextInset, vertical = 4.dp),
                                 )
                             }
-                            val pending = dateCourses.count { it.statusAt(now, date) == TodayCourseStatus.NotStarted }
-                            val ongoing = dateCourses.count { it.statusAt(now, date) == TodayCourseStatus.Ongoing }
-                            val ended = dateCourses.count { it.statusAt(now, date) == TodayCourseStatus.Ended }
-                            SectionHeader(
-                                "${if (dateIsToday) "今日" else "当日"}安排 · ${dateCourses.size} 门",
-                                trailing = if (dateIsToday) "待上 $pending · 进行 $ongoing · 结束 $ended" else "课程预览",
-                            )
-                            val expansionKey = todayCourseExpansionKey(calendar?.year, calendar?.semester, calendar?.startDate, date)
-                            var expanded by rememberSaveable(expansionKey) {
-                                mutableStateOf(expansionPreferences.getBoolean(expansionKey, true))
+                            SectionHeader("${if (dateIsToday) "今日" else "当日"}安排 · ${dateCourses.size} 门")
+                            val courseGroups = remember(dateCourses, now, date) {
+                                groupDateCourses(dateCourses) { it.statusAt(now, date) }
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                    .clickable(role = Role.Button) {
-                                        expanded = !expanded
-                                        expansionPreferences.edit().putBoolean(expansionKey, expanded).apply()
-                                    }
-                                    .padding(horizontal = AppUiTokens.TextInset),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    if (expanded) "收起课程列表" else "展开课程列表",
-                                    modifier = Modifier.weight(1f),
-                                    fontSize = AppUiTokens.CaptionSize,
-                                    color = ds.accent,
-                                )
-                                Icon(
-                                    if (expanded) NexioIcons.ExpandLess else NexioIcons.ExpandMore,
-                                    contentDescription = null,
-                                    tint = ds.sub,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                            if (courseGroups.notEnded.isNotEmpty()) {
+                                TodayCourseTimeline(courseGroups.notEnded, now, date, showTeacher, onOpenSchedule)
                             }
-                            if (expanded) {
-                                listOf("上午" to 1..4, "下午" to 5..8, "晚上" to 9..Int.MAX_VALUE).forEach { (label, sections) ->
-                                    val courses = dateCourses.filter { it.block.startSection in sections }
-                                    if (courses.isNotEmpty()) {
-                                        SectionHeader(label)
-                                        courses.forEach { course ->
-                                            TodayTimelineCard(course, now, date, showTeacher, onOpenSchedule)
+                            if (courseGroups.ended.isNotEmpty()) {
+                                val expansionKey = todayEndedCourseExpansionKey(
+                                    calendar?.year, calendar?.semester, calendar?.startDate, date,
+                                )
+                                var endedExpanded by rememberSaveable(expansionKey) {
+                                    mutableStateOf(expansionPreferences.getBoolean(expansionKey, false))
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        .clickable(role = Role.Button) {
+                                            endedExpanded = !endedExpanded
+                                            expansionPreferences.edit().putBoolean(expansionKey, endedExpanded).apply()
                                         }
-                                    }
-                                }
-                                val unspecified = dateCourses.filter { it.block.startSection < 1 }
-                                if (unspecified.isNotEmpty()) {
-                                    SectionHeader("节次待确认")
-                                    unspecified.forEach { course -> TodayTimelineCard(course, now, date, showTeacher, onOpenSchedule) }
-                                }
-                                AppCard(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                                    onClick = onOpenSchedule,
+                                        .semantics { stateDescription = if (endedExpanded) "已展开" else "已折叠" }
+                                        .padding(horizontal = AppUiTokens.TextInset),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("查看完整课表", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
                                     Text(
-                                        "查看本周及其他日期的课程安排",
+                                        "已结束课程 · ${courseGroups.ended.size} 门",
+                                        modifier = Modifier.weight(1f),
                                         fontSize = AppUiTokens.CaptionSize,
-                                        lineHeight = 20.sp,
                                         color = ds.sub,
-                                        modifier = Modifier.padding(top = 6.dp),
+                                    )
+                                    Icon(
+                                        if (endedExpanded) NexioIcons.ExpandLess else NexioIcons.ExpandMore,
+                                        contentDescription = if (endedExpanded) "收起已结束课程" else "展开已结束课程",
+                                        tint = ds.sub,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
+                                CardExpand(visible = endedExpanded) {
+                                    TodayCourseTimeline(courseGroups.ended, now, date, showTeacher, onOpenSchedule)
+                                }
+                            }
+                            AppCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(AppUiTokens.CardPadding),
+                                onClick = onOpenSchedule,
+                            ) {
+                                Text("查看完整课表", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
+                                Text(
+                                    "查看本周及其他日期的课程安排",
+                                    fontSize = AppUiTokens.CaptionSize,
+                                    lineHeight = 20.sp,
+                                    color = ds.sub,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
                             }
                         }
                     }
@@ -498,6 +509,7 @@ private fun CampusMetricCard(
     warning: Boolean,
     onClick: () -> Unit,
     textStatus: Boolean = false,
+    positiveStatus: Boolean = false,
 ) {
     val ds = LocalDs.current
     // 数字与文字状态字号不同，数值行取同一最小行高，并排两卡的说明行保持对齐。
@@ -512,7 +524,11 @@ private fun CampusMetricCard(
                 value,
                 fontSize = if (textStatus || value.length > 4) AppUiTokens.StatusSize else AppUiTokens.MetricSize,
                 fontWeight = if (textStatus) FontWeight.SemiBold else FontWeight.Bold,
-                color = ds.text,
+                color = when {
+                    positiveStatus -> ds.success
+                    textStatus -> ds.sub
+                    else -> ds.text
+                },
                 maxLines = 1,
             )
         }
@@ -535,104 +551,71 @@ private fun dashboardTime(time: Long): String = java.time.Instant.ofEpochMilli(t
 @Composable
 private fun TodayAssistantPanel(courses: List<TodayCourse>, now: LocalDateTime, date: LocalDate, missingDates: Boolean) {
     val ds = LocalDs.current
-    val current = courses.firstOrNull { it.statusAt(now, date) == TodayCourseStatus.Ongoing }
-    val next = courses.firstOrNull { it.statusAt(now, date) == TodayCourseStatus.NotStarted }
-    val active = current ?: next
-    val unknown = courses.count { it.statusAt(now, date) == TodayCourseStatus.Unknown }
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(AppUiTokens.CardPadding),
-        color = ds.accentSoft,
-    ) {
+    val statuses = courses.map { it.statusAt(now, date) }
+    val activeIndex = todayAssistantCourseIndex(statuses)
+    val activeCourse = activeIndex?.let(courses::get)
+    val inClass = activeIndex?.let { statuses[it] == TodayCourseStatus.Ongoing } == true
+    val hint = when {
+        missingDates || TodayCourseStatus.Unknown in statuses -> "部分课程日期或时间待确认，请以完整课表为准"
+        statuses.count { it == TodayCourseStatus.Ongoing } > 1 -> "多门课程时间重叠，请查看下方安排"
+        else -> null
+    }
+    if (activeCourse != null) {
+        val boundary = if (inClass) activeCourse.end else activeCourse.start
+        AppCard(
+            modifier = Modifier.fillMaxWidth(),
+            insideMargin = PaddingValues(horizontal = AppUiTokens.CardPadding, vertical = AppUiTokens.TextInset),
+        ) {
+            Text(
+                text = "${if (inClass) "进行中" else "下一课"} · ${boundary?.let { remainingTime(now.toLocalTime(), it, inClass) }.orEmpty()}",
+                fontSize = AppUiTokens.CaptionSize,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (inClass) ds.success else ds.accent,
+            )
+            Text(
+                activeCourse.block.name,
+                fontSize = AppUiTokens.CardTitleSize,
+                lineHeight = 24.sp,
+                fontWeight = FontWeight.Medium,
+                color = ds.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+    if (hint != null) {
         Text(
-            text = when {
-                current != null -> "正在上课"
-                next != null -> "下一课"
-                unknown > 0 -> "课程时间待确认"
-                else -> "今天的课程已结束"
-            },
-            fontSize = AppUiTokens.HeroTitleSize,
-            lineHeight = 30.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = ds.text,
+            hint,
+            fontSize = AppUiTokens.CaptionSize,
+            lineHeight = 20.sp,
+            color = ds.sub,
+            modifier = Modifier.padding(horizontal = AppUiTokens.TextInset, vertical = 4.dp),
         )
-        CardExpand(visible = active != null) {
-            active?.let { activeCourse ->
-                Column {
-                    val boundary = if (current != null) activeCourse.end else activeCourse.start
-                    Text(
-                        text = boundary?.let { remainingTime(now.toLocalTime(), it, current != null) }.orEmpty(),
-                        fontSize = AppUiTokens.CaptionSize,
-                        lineHeight = 20.sp,
-                        color = ds.sub,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                    Text(
-                        activeCourse.block.name,
-                        fontSize = AppUiTokens.CardTitleSize,
-                        lineHeight = 24.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ds.text,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                    Text(
-                        activeCourse.block.metadata(),
-                        fontSize = 14.sp,
-                        lineHeight = 21.sp,
-                        color = ds.sub,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
+    }
+}
+
+@Composable
+private fun TodayCourseTimeline(
+    courses: List<TodayCourse>,
+    now: LocalDateTime,
+    date: LocalDate,
+    showTeacher: Boolean,
+    onOpenSchedule: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
+        listOf("上午" to 1..4, "下午" to 5..8, "晚上" to 9..Int.MAX_VALUE).forEach { (label, sections) ->
+            val periodCourses = courses.filter { it.block.startSection in sections }
+            if (periodCourses.isNotEmpty()) {
+                SectionHeader(label)
+                periodCourses.forEach { course -> TodayTimelineCard(course, now, date, showTeacher, onOpenSchedule) }
             }
         }
-        val progress = current?.let { course ->
-            val start = course.start ?: return@let null
-            val end = course.end ?: return@let null
-            (Duration.between(start, now.toLocalTime()).toMillis().toFloat() / Duration.between(start, end).toMillis()).coerceIn(0f, 1f)
-        }
-        CardExpand(visible = progress != null) {
-            progress?.let { progressValue ->
-                Column {
-                    Spacer(Modifier.height(12.dp))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(ContinuousCapsule)
-                            .background(ds.breakBar)
-                            .semantics {
-                                contentDescription = "本节课程进度"
-                                progressBarRangeInfo = ProgressBarRangeInfo(progressValue, 0f..1f)
-                            },
-                    ) {
-                        if (progressValue > 0f) {
-                            Box(
-                                Modifier.fillMaxHeight().fillMaxWidth(progressValue)
-                                    .clip(ContinuousCapsule).background(ds.accent),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        val hint = when {
-            unknown > 0 || missingDates -> "部分课程的日期或时间待确认，请以完整课表为准。"
-            current != null && next != null -> "下一课：${next.block.name}。"
-            current != null && courses.count { it.statusAt(now, date) == TodayCourseStatus.Ongoing } > 1 -> "当前有多门课程时间重叠，请查看下方课程安排。"
-            current != null -> "这是今天最后一门课。"
-            next != null -> null
-            else -> ""
-        }
-        CardExpand(visible = !hint.isNullOrBlank()) {
-            hint?.let {
-                Text(
-                    text = it,
-                    fontSize = AppUiTokens.CaptionSize,
-                    lineHeight = 20.sp,
-                    color = ds.sub,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
+        val unspecified = courses.filter { it.block.startSection < 1 }
+        if (unspecified.isNotEmpty()) {
+            SectionHeader("节次待确认")
+            unspecified.forEach { course -> TodayTimelineCard(course, now, date, showTeacher, onOpenSchedule) }
         }
     }
 }

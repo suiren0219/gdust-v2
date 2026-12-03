@@ -1,6 +1,9 @@
 package com.menglimi.gdust.v2.ui.screens
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -36,7 +40,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +68,8 @@ import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.secondaryTextColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Layout adapted from NexioSchedule, revision 28a99a3:
@@ -118,6 +133,12 @@ fun PowerScreen(repo: Repository) {
     val samples = remember(detail, busy, roomName) { store.loadSamples().sortedBy { it.time } }
     val powerSamples = remember(samples) { samples.map { PowerSample(it.time, it.odd) } }
     val now = System.currentTimeMillis()
+    val weekUsage = remember(detail, updatedAt) {
+        preparePowerWeekUsage(
+            detail?.weekUse.orEmpty(),
+            updatedAt?.let { Instant.ofEpochMilli(it).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate() },
+        )
+    }
     val estimate = PowerQueryPolicy.estimate(powerSamples, now)
     val queryPlan = PowerQueryPolicy.plan(queryPreset, sampleIntervalLocal, powerSamples, now,
         store.warnThreshold.toDouble(), store.warnDropRate.toDouble())
@@ -243,6 +264,11 @@ fun PowerScreen(repo: Repository) {
                     "，保留最近 30 天。",
                 modifier = Modifier.padding(top = 4.dp, bottom = AppUiTokens.CardGap),
             )
+
+            if (weekUsage.days.isNotEmpty()) {
+                PowerWeekUsageCard(weekUsage)
+                Spacer(Modifier.height(AppUiTokens.CardGap))
+            }
 
             SectionHeader("查询与采样")
             SettingGroup {
@@ -390,6 +416,101 @@ fun PowerScreen(repo: Repository) {
     NetworkDownDialog(visible = active && netDown, onDismiss = { netDown = false })
 }
 
+
+/** 只展示学校详情中的周用电；不从余额或本机采样推导缺失日期。 */
+@Composable
+private fun PowerWeekUsageCard(usage: PowerWeekUsage) {
+    val ds = LocalDs.current
+    val secondary = secondaryTextColor()
+    val maxKwh = usage.days.maxOf { it.kwh }
+
+    AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "最近一周用电",
+                fontSize = AppUiTokens.CardTitleSize,
+                fontWeight = FontWeight.SemiBold,
+                color = ds.text,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                if (usage.orderedByDate) "最新有效返回日起的 7 日内 · kWh（千瓦时）"
+                else "学校近一周返回 · 按返回顺序 · kWh（千瓦时）",
+                fontSize = AppUiTokens.CaptionSize,
+                color = secondary,
+            )
+            val fontScale = LocalDensity.current.fontScale
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // 窄屏或大字体时横向滚动，日期和数值不缩成小字。
+                val longestLabel = usage.days.maxOf { maxOf(it.valueLabel.length, it.axisLabel.length) }
+                val columnWidth = maxOf(48.dp, (longestLabel * 8 + 8).dp) * fontScale
+                val chartWidth = maxOf(maxWidth, columnWidth * usage.days.size)
+                Row(Modifier.horizontalScroll(rememberScrollState()).fillMaxWidth()) {
+                    Row(Modifier.width(chartWidth)) {
+                        usage.days.forEach { day ->
+                            Column(
+                                modifier = Modifier.weight(1f).clearAndSetSemantics {
+                                    contentDescription = day.contentDescription
+                                },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    day.valueLabel,
+                                    fontSize = AppUiTokens.FootnoteSize,
+                                    color = ds.sub,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                Canvas(Modifier.fillMaxWidth().height(84.dp)) {
+                                    val baseline = size.height - 1.dp.toPx()
+                                    drawLine(
+                                        color = ds.cardStroke,
+                                        start = Offset(0f, baseline),
+                                        end = Offset(size.width, baseline),
+                                        strokeWidth = 1.dp.toPx(),
+                                    )
+                                    val barWidth = minOf(18.dp.toPx(), size.width * 0.7f)
+                                    if (day.kwh == 0.0) {
+                                        // 零值只有基线标记，不绘制有高度的耗电柱。
+                                        drawLine(
+                                            color = ds.accent,
+                                            start = Offset((size.width - barWidth) / 2f, baseline),
+                                            end = Offset((size.width + barWidth) / 2f, baseline),
+                                            strokeWidth = 2.dp.toPx(),
+                                        )
+                                    } else {
+                                        val barHeight = baseline * day.heightFraction(maxKwh)
+                                        drawRoundRect(
+                                            color = ds.accent,
+                                            topLeft = Offset((size.width - barWidth) / 2f, baseline - barHeight),
+                                            size = Size(barWidth, barHeight),
+                                            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    day.axisLabel,
+                                    fontSize = AppUiTokens.FootnoteSize,
+                                    color = secondary,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Text(
+                "仅显示学校提供的 ${usage.days.size} 条有效记录，缺失日期不计为零。",
+                fontSize = AppUiTokens.CaptionSize,
+                color = secondary,
+            )
+        }
+    }
+}
 
 /** 页面专用信息列，与余额卡分离，窄屏也能保留完整标签。 */
 @Composable

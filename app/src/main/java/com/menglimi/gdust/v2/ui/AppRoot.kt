@@ -83,6 +83,26 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+internal fun shouldShowSyncFailureDialog(
+    syncError: String?,
+    syncing: Boolean,
+    schoolLoginMessage: String?,
+    disclaimerShown: Boolean,
+    showBackgroundGuide: Boolean,
+    loginVisible: Boolean,
+): Boolean = syncError != null && !syncing && schoolLoginMessage == null &&
+    !disclaimerShown && !showBackgroundGuide && !loginVisible
+
+internal fun shouldShowSyncLoadingDialog(
+    syncing: Boolean,
+    syncInBackground: Boolean,
+    showWebImport: Boolean,
+    showBackgroundGuide: Boolean,
+    schoolLoginMessage: String?,
+    loginVisible: Boolean,
+): Boolean = syncing && !syncInBackground && !showWebImport && !showBackgroundGuide &&
+    schoolLoginMessage == null && !loginVisible
+
 /** 首次使用须知：说明本机直连与数据边界，确认一次即可。 */
 private const val DISCLAIMER_TEXT =
     "本应用在你的设备上直连学校教务系统与学习通（超星）官方接口：登录、课表、作业、考试与电量查询" +
@@ -332,9 +352,23 @@ fun AppRoot(
         syncJob?.start()
     }
 
-    fun openSchoolLogin() { schoolLogin.launch(null) }
-    fun openServiceLogin(service: SchoolService) { schoolLogin.launch(service) }
-    fun openLearningLogin() { openServiceLogin(SchoolService.CHX) }
+    fun openSchoolLogin() {
+        syncError = null
+        syncFailureService = null
+        syncNeedsAuthentication = false
+        syncNetworkFailure = false
+        schoolLogin.launch(null)
+    }
+
+    fun openServiceLogin(service: SchoolService) {
+        syncError = null
+        syncFailureService = null
+        syncNeedsAuthentication = false
+        syncNetworkFailure = false
+        schoolLogin.launch(service)
+    }
+
+    fun openLearningLogin() = openServiceLogin(SchoolService.CHX)
 
     LaunchedEffect(resumeRevision) {
         if (resumeRevision > 0 && repo.store.autoSyncEnabled &&
@@ -717,7 +751,14 @@ fun AppRoot(
                 onDismiss = { logoutFailed = false },
             )
             OverlayDialog(
-                show = syncing && !syncInBackground && !showWebImport && !showBackgroundGuide && schoolLoginMessage == null,
+                show = shouldShowSyncLoadingDialog(
+                    syncing = syncing,
+                    syncInBackground = syncInBackground,
+                    showWebImport = showWebImport,
+                    showBackgroundGuide = showBackgroundGuide,
+                    schoolLoginMessage = schoolLoginMessage,
+                    loginVisible = !loggedIn.value,
+                ),
                 onDismissRequest = { syncInBackground = true },
             ) {
                 com.menglimi.gdust.v2.ui.screens.ScheduleLoadingCard(
@@ -763,7 +804,14 @@ fun AppRoot(
             }
             val failedService = syncFailureService
             NexioConfirmDialog(
-                show = syncError != null && !syncing && schoolLoginMessage == null && !disclaimerShown && !showBackgroundGuide,
+                show = shouldShowSyncFailureDialog(
+                    syncError = syncError,
+                    syncing = syncing,
+                    schoolLoginMessage = schoolLoginMessage,
+                    disclaimerShown = disclaimerShown,
+                    showBackgroundGuide = showBackgroundGuide,
+                    loginVisible = !loggedIn.value,
+                ),
                 title = when {
                     syncNeedsAuthentication -> "${failedService?.label ?: "学校服务"}需要认证"
                     syncNetworkFailure -> "${failedService?.label ?: "学校服务"}连接暂时中断"
@@ -821,13 +869,14 @@ private fun MainScaffold(
     var openAiHistory by remember { mutableStateOf(false) }
     val keyboardVisible = androidx.compose.foundation.layout.WindowInsets.ime
         .getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    val mainBackdrop = rememberAppBackdrop(LocalDs.current.bg)
+    // 只采样根路由独立绘制的壁纸层，避免把含玻璃控件的主 Tab 宿主回读成采样源。
+    val mainBackdrop = LocalWallpaperBackdrop.current ?: rememberSurfaceBackdrop(LocalDs.current.bg)
     Box(Modifier.fillMaxSize().background(Color.Transparent)) {
-        Box(Modifier.fillMaxSize().layerBackdrop(mainBackdrop)) {
                 ContinuousPageHost(
                     targetState = tab,
                     retainedKeys = (0..4).toSet(),
                     resetKey = chatSessionVersion to repo.store.jobNumber,
+                    backgroundColor = Color.Transparent,
                 ) { page ->
                 when (page) {
                     0 -> TodayScreen(
@@ -878,10 +927,10 @@ private fun MainScaffold(
                             offlinePreview = offlinePreview,
                         )
                     }
+                    }
                 }
-            }
-        }
         if (!chatInputFocused && !keyboardVisible) com.menglimi.gdust.v2.ui.nexio.NexioBottomBar(
+
             selectedTab = tab,
             onTabSelected = onTab,
             onSettings = onSettings,

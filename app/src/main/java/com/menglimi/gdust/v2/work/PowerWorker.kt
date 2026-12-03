@@ -26,6 +26,7 @@ import com.menglimi.gdust.v2.data.PowerSample
 import com.menglimi.gdust.v2.data.PowerScheduleAction
 import com.menglimi.gdust.v2.data.ScheduleSyncPolicy
 import com.menglimi.gdust.v2.data.Store
+import com.menglimi.gdust.v2.data.automaticMaintenanceGenerationTag
 import com.menglimi.gdust.v2.ui.schedule.ScheduleTimes
 import java.security.MessageDigest
 import java.time.LocalTime
@@ -222,6 +223,7 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             WorkManager.getInstance(ctx).enqueueUniqueWork(CHAIN, nextPolicy,
                 OneTimeWorkRequestBuilder<PowerWorker>()
                     .setInputData(workDataOf(GENERATION to generation))
+                    .addTag(automaticMaintenanceGenerationTag(generation))
                     .setInitialDelay((at - now).coerceAtLeast(0), TimeUnit.MILLISECONDS)
                     .setConstraints(chainConstraints).build())
             return at
@@ -245,6 +247,11 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         /** 同一配置与期限 KEEP；配置变化、前台新采样或更早到期点才重排。 */
         fun schedule(ctx: Context) = schedule(ctx, afterQuery = false)
 
+        /** User-requested repair replaces stale/legacy requests while retaining all existing eligibility gates. */
+        fun recheck(ctx: Context) = synchronized(scheduleLock) {
+            scheduleLocked(ctx, afterQuery = false, forceReplace = true)
+        }
+
         private fun schedule(ctx: Context, afterQuery: Boolean) = synchronized(scheduleLock) {
             scheduleLocked(ctx, afterQuery)
         }
@@ -256,7 +263,12 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             if (current) scheduleLocked(ctx, afterQuery = false, continuingPowerChain = powerChain)
         }
 
-        private fun scheduleLocked(ctx: Context, afterQuery: Boolean, continuingPowerChain: Boolean? = null) {
+        private fun scheduleLocked(
+            ctx: Context,
+            afterQuery: Boolean,
+            continuingPowerChain: Boolean? = null,
+            forceReplace: Boolean = false,
+        ) {
             val prefs = preferences(ctx)
             val current = binding(prefs)
             val now = System.currentTimeMillis()
@@ -270,8 +282,11 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 signature != prefs.getString("scheduled_config", null))
             if (action == PowerScheduleAction.CANCEL) {
                 cancelPowerChain(ctx)
-                ScheduleSyncWorker.scheduleStandalone(ctx,
-                    if (continuingPowerChain == false) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP)
+                ScheduleSyncWorker.scheduleStandalone(ctx, when {
+                    forceReplace -> ExistingWorkPolicy.REPLACE
+                    continuingPowerChain == false -> ExistingWorkPolicy.APPEND_OR_REPLACE
+                    else -> ExistingWorkPolicy.KEEP
+                })
                 return
             }
             val wm = WorkManager.getInstance(ctx)
@@ -280,10 +295,12 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             ScheduleSyncWorker.cancelStandalone(ctx)
             scheduleNextSample(ctx, prefs, when {
                 continuingPowerChain == true -> ExistingWorkPolicy.APPEND_OR_REPLACE
-                action == PowerScheduleAction.REPLACE || afterQuery -> ExistingWorkPolicy.REPLACE
+                action == PowerScheduleAction.REPLACE || afterQuery || forceReplace -> ExistingWorkPolicy.REPLACE
                 else -> ExistingWorkPolicy.KEEP
             }, now, syncAt)
-            if (action == PowerScheduleAction.REPLACE) prefs.edit().putString("scheduled_config", signature).apply()
+            if (action == PowerScheduleAction.REPLACE || forceReplace) {
+                prefs.edit().putString("scheduled_config", signature).apply()
+            }
         }
     }
 }

@@ -20,3 +20,58 @@ object ScheduleSyncPolicy {
         else -> minOf(powerAt, syncAt)
     }
 }
+
+enum class AutomaticSyncBlockReason {
+    DISABLED,
+    LOGOUT_PENDING,
+    AUTHENTICATION_REQUIRED,
+    SCHOOL_ACCOUNT_MISSING,
+    SCHOOL_SESSION_MISSING,
+}
+
+/** Diagnostic-only classification shared with the next-deadline eligibility gate. */
+internal fun automaticSyncBlockReason(
+    enabled: Boolean,
+    webLogoutPending: Boolean,
+    authenticationNeedsLogin: Boolean,
+    hasSchoolAccount: Boolean,
+    hasSchoolSession: Boolean,
+): AutomaticSyncBlockReason? = when {
+    !enabled -> AutomaticSyncBlockReason.DISABLED
+    webLogoutPending -> AutomaticSyncBlockReason.LOGOUT_PENDING
+    authenticationNeedsLogin -> AutomaticSyncBlockReason.AUTHENTICATION_REQUIRED
+    !hasSchoolAccount -> AutomaticSyncBlockReason.SCHOOL_ACCOUNT_MISSING
+    !hasSchoolSession -> AutomaticSyncBlockReason.SCHOOL_SESSION_MISSING
+    else -> null
+}
+
+enum class AutomaticMaintenanceChain { POWER, SCHEDULE, MULTIPLE }
+
+enum class AutomaticMaintenanceWorkState { ENQUEUED, RUNNING, BLOCKED, SUCCEEDED, FAILED, CANCELLED, UNKNOWN }
+
+internal fun automaticMaintenanceChain(
+    powerGeneration: String?,
+    scheduleGeneration: String?,
+): AutomaticMaintenanceChain? = when {
+    powerGeneration != null && scheduleGeneration != null -> AutomaticMaintenanceChain.MULTIPLE
+    powerGeneration != null -> AutomaticMaintenanceChain.POWER
+    scheduleGeneration != null -> AutomaticMaintenanceChain.SCHEDULE
+    else -> null
+}
+
+/** Matches WorkManager records to the generation mirrored by the scheduler, ignoring stale requests. */
+internal fun automaticMaintenanceWorkState(
+    generation: String?,
+    work: List<Pair<String, AutomaticMaintenanceWorkState>>,
+): AutomaticMaintenanceWorkState? {
+    if (generation == null) return null
+    val matching = work.filter { it.first == generation }.map { it.second }
+    if (matching.isEmpty()) return AutomaticMaintenanceWorkState.UNKNOWN
+    return when {
+        AutomaticMaintenanceWorkState.RUNNING in matching -> AutomaticMaintenanceWorkState.RUNNING
+        AutomaticMaintenanceWorkState.ENQUEUED in matching -> AutomaticMaintenanceWorkState.ENQUEUED
+        AutomaticMaintenanceWorkState.BLOCKED in matching -> AutomaticMaintenanceWorkState.BLOCKED
+        matching.distinct().size == 1 -> matching.first()
+        else -> AutomaticMaintenanceWorkState.UNKNOWN
+    }
+}

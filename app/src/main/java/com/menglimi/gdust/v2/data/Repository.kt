@@ -3,6 +3,8 @@ package com.menglimi.gdust.v2.data
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CancellationException
@@ -17,6 +19,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -26,6 +29,53 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import okhttp3.HttpUrl.Companion.toHttpUrl
+
+internal data class AutomaticMaintenanceMirror(val generation: String?, val scheduledAt: Long?)
+
+internal const val AUTOMATIC_MAINTENANCE_GENERATION_TAG_PREFIX = "gdust_maintenance_generation:"
+
+internal fun automaticMaintenanceGenerationTag(generation: String): String =
+    "$AUTOMATIC_MAINTENANCE_GENERATION_TAG_PREFIX$generation"
+
+internal fun automaticMaintenanceGenerationFromTags(tags: Set<String>): String? = tags
+    .firstOrNull { it.startsWith(AUTOMATIC_MAINTENANCE_GENERATION_TAG_PREFIX) }
+    ?.removePrefix(AUTOMATIC_MAINTENANCE_GENERATION_TAG_PREFIX)
+    ?.takeIf { it.isNotBlank() }
+
+internal fun automaticMaintenanceMirror(generation: String?, scheduledAt: Long): AutomaticMaintenanceMirror =
+    AutomaticMaintenanceMirror(generation?.takeIf { it.isNotBlank() }, scheduledAt.takeIf { it > 0L })
+
+internal fun hasAutomaticMaintenanceScheduledMirror(vararg mirrors: AutomaticMaintenanceMirror): Boolean =
+    mirrors.any { it.generation != null && it.scheduledAt != null }
+
+data class AutomaticMaintenanceStatus(
+    val enabled: Boolean,
+    val syncEligible: Boolean,
+    val blockReason: AutomaticSyncBlockReason?,
+    val nextSyncAt: Long?,
+    val scheduledWakeAt: Long?,
+    val hasScheduledWorkMirror: Boolean,
+    val powerBinding: Boolean,
+    val powerPreset: PowerQueryPreset,
+    val lastSuccessfulSyncAt: Long?,
+    val lastAttemptAt: Long?,
+    val authPaused: Boolean,
+    val chain: AutomaticMaintenanceChain?,
+    val powerWorkState: AutomaticMaintenanceWorkState?,
+    val scheduleWorkState: AutomaticMaintenanceWorkState?,
+)
+
+/** Scheduled work is best-effort maintenance; it does not keep the app process alive. */
+internal fun automaticMaintenanceNeedsRepair(status: AutomaticMaintenanceStatus): Boolean {
+    fun AutomaticMaintenanceWorkState?.isActive() = this == AutomaticMaintenanceWorkState.ENQUEUED ||
+        this == AutomaticMaintenanceWorkState.RUNNING || this == AutomaticMaintenanceWorkState.BLOCKED
+    val powerExpected = status.powerBinding && status.powerPreset != PowerQueryPreset.MANUAL
+    return when {
+        powerExpected -> !status.hasScheduledWorkMirror || !status.powerWorkState.isActive()
+        status.syncEligible -> !status.hasScheduledWorkMirror || !status.scheduleWorkState.isActive()
+        else -> false
+    }
+}
 
 /**
  * 本机存储（v2）：凭据/会话/课表缓存/待办/设置全部只在本机。
@@ -70,6 +120,13 @@ class Store(context: Context) {
     internal var lastAutoSyncAttemptAt: Long
         get() = plain.getLong("last_auto_sync_attempt_at", 0L)
         set(value) { plain.edit().putLong("last_auto_sync_attempt_at", value).apply() }
+
+    internal fun automaticMaintenanceMirror(preferencesName: String, generationKey: String): AutomaticMaintenanceMirror {
+        val preferences = app.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        return automaticMaintenanceMirror(
+            preferences.getString(generationKey, null), preferences.getLong("scheduled_at", 0L),
+        )
+    }
 
     private var String.s: String
         get() = secure.getString(this, null).orEmpty()
@@ -1230,10 +1287,81 @@ class Repository(context: Context) {
     }
 
     /** 四小时维护期限与电量调度共用；失败退避不改变上次成功时间，重开 App 不推迟期限。 */
-    fun nextAutomaticSyncAt(now: Long = System.currentTimeMillis()): Long? {
-        if (!store.autoSyncEnabled || store.webLogoutPending || store.automaticSyncNeedsLogin || store.jobNumber.isBlank()) return null
-        if (!store.hasSession && !TeachingEndpoints.isLandingPage(store.loadWebImportPage())) return null
-        return ScheduleSyncPolicy.nextAt(now, store.lastSyncAt, store.lastAutoSyncAttemptAt)
+    fun nextAutomaticSyncAt(now: Long = System.currentTimeMillis()): Long? = automaticSyncSchedule(now).second
+
+    private fun automaticSyncSchedule(now: Long): Pair<AutomaticSyncBlockReason?, Long?> {
+        val reason = automaticSyncBlockReason(
+            enabled = store.autoSyncEnabled,
+            webLogoutPending = store.webLogoutPending,
+            authenticationNeedsLogin = store.automaticSyncNeedsLogin,
+            hasSchoolAccount = store.jobNumber.isNotBlank(),
+            hasSchoolSession = store.hasSession || TeachingEndpoints.isLandingPage(store.loadWebImportPage()),
+        )
+        val nextAt = if (reason == null) ScheduleSyncPolicy.nextAt(now, store.lastSyncAt, store.lastAutoSyncAttemptAt)
+            else null
+        return reason to nextAt
+    }
+
+    /**
+     * Read-only local snapshot for the maintenance settings row. WorkManager is queried via Flow on IO;
+     * unlike [recheckAutomaticMaintenance], this method never enqueues work or contacts school services.
+     */
+    suspend fun automaticMaintenanceStatus(): AutomaticMaintenanceStatus = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val (blockReason, nextSyncAt) = automaticSyncSchedule(now)
+        val powerMirror = store.automaticMaintenanceMirror("gdust_power", "scheduled_generation")
+        val scheduleMirror = store.automaticMaintenanceMirror("gdust_schedule_sync", "generation")
+        val chain = automaticMaintenanceChain(powerMirror.generation, scheduleMirror.generation)
+        val manager = runCatching { WorkManager.getInstance(app) }.getOrNull()
+        suspend fun state(name: String, mirror: AutomaticMaintenanceMirror): AutomaticMaintenanceWorkState? {
+            val generation = mirror.generation ?: return null
+            if (manager == null) return AutomaticMaintenanceWorkState.UNKNOWN
+            return try {
+                val work = manager.getWorkInfosForUniqueWorkFlow(name).first()
+                automaticMaintenanceWorkState(generation, work.map { info ->
+                    val matchedGeneration = automaticMaintenanceGenerationFromTags(info.tags).orEmpty()
+                    matchedGeneration to when (info.state) {
+                        WorkInfo.State.ENQUEUED -> AutomaticMaintenanceWorkState.ENQUEUED
+                        WorkInfo.State.RUNNING -> AutomaticMaintenanceWorkState.RUNNING
+                        WorkInfo.State.BLOCKED -> AutomaticMaintenanceWorkState.BLOCKED
+                        WorkInfo.State.SUCCEEDED -> AutomaticMaintenanceWorkState.SUCCEEDED
+                        WorkInfo.State.FAILED -> AutomaticMaintenanceWorkState.FAILED
+                        WorkInfo.State.CANCELLED -> AutomaticMaintenanceWorkState.CANCELLED
+                    }
+                })
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                AutomaticMaintenanceWorkState.UNKNOWN
+            }
+        }
+        val powerState = state("gdust_power_chain", powerMirror)
+        val scheduleState = state("gdust_schedule_sync_chain", scheduleMirror)
+        AutomaticMaintenanceStatus(
+            enabled = store.autoSyncEnabled,
+            syncEligible = blockReason == null,
+            blockReason = blockReason,
+            nextSyncAt = nextSyncAt,
+            scheduledWakeAt = listOfNotNull(powerMirror.scheduledAt, scheduleMirror.scheduledAt).minOrNull(),
+            hasScheduledWorkMirror = hasAutomaticMaintenanceScheduledMirror(powerMirror, scheduleMirror),
+            powerBinding = store.hasPowerBinding,
+            powerPreset = store.powerQueryPreset,
+            lastSuccessfulSyncAt = store.lastSyncAt.takeIf { it > 0L },
+            lastAttemptAt = store.lastAutoSyncAttemptAt.takeIf { it > 0L },
+            authPaused = blockReason == AutomaticSyncBlockReason.AUTHENTICATION_REQUIRED,
+            chain = chain,
+            powerWorkState = powerState,
+            scheduleWorkState = scheduleState,
+        )
+    }
+
+    /** Explicit user action to repair stale WorkManager state; no network/auth bypass is performed. */
+    suspend fun recheckAutomaticMaintenance(): AutomaticMaintenanceStatus {
+        val current = automaticMaintenanceStatus()
+        if (automaticMaintenanceNeedsRepair(current)) {
+            withContext(Dispatchers.IO) { com.menglimi.gdust.v2.work.PowerWorker.recheck(app) }
+        }
+        return automaticMaintenanceStatus()
     }
 
     /** 每四小时用学校 SSO 维护会话并拉整学期；与前台/电量请求串行去重。 */

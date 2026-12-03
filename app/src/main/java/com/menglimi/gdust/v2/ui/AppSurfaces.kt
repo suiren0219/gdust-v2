@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +41,8 @@ import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Back
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.material.LocalMaterialNoneEnabled
+import com.haooz.nexioui.material.NexioGlassStyle
+import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.overscroll.LocalOverScrollState
 import com.haooz.nexioui.overscroll.OverScrollState
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
@@ -49,11 +52,25 @@ import com.haooz.nexioui.topappbar.rememberSharedScrollBehavior
 import com.haooz.nexioui.topbarmaterial.LocalTopBarMaterial
 import com.haooz.nexioui.topbarmaterial.rememberTopBarMaterialState
 import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
+import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
+import com.haooz.softglass.glass.BrightTone
+import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
+import com.haooz.softglass.glass.ThemeFill
+import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.softglass.platform.isRenderEffectSupported
+import com.haooz.softglass.platform.isRuntimeShaderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+
+internal val LocalAiChatGlassCards = staticCompositionLocalOf { false }
+
+/** 聊天正文底衬在档位降透明后仍保留足够遮盖，亮壁纸不直接干扰文字。 */
+internal fun aiChatGlassSurfaceAlpha(isDark: Boolean): Float =
+    NexioMaterial.glassSurfaceAlpha(if (isDark) 0.96f else 0.98f, isLight = !isDark)
+        .coerceAtLeast(0.84f)
 
 object AppUiTokens {
     val PagePadding = 16.dp
@@ -101,27 +118,58 @@ fun AppCard(
 ) {
     val ds = LocalDs.current
     val base = if (color == ds.card) ds.card else color.compositeOver(ds.card)
-    val wallpaperBackdrop = LocalWallpaperBackdrop.current?.takeIf {
-        hasActiveWallpaper() && !LocalMaterialNoneEnabled.current && isRenderEffectSupported()
-    }
+    val hasWallpaper = hasActiveWallpaper()
+    val aiChatGlass = LocalAiChatGlassCards.current
+    val glassBlur = NexioMaterial.glassBlurDp()
+    val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
+    val canSampleGlass = !LocalMaterialNoneEnabled.current && glassEffectsOn &&
+        glassBlur > 0f && isRenderEffectSupported()
+    val glassBackdrop = LocalWallpaperBackdrop.current?.takeIf { hasWallpaper && canSampleGlass }
+    val glassStyle = NexioMaterial.chromeGlassStyle(
+        base = NexioGlassStyle,
+        isDark = ds.isDark,
+        fill = ThemeFill,
+        tone = BrightTone,
+    )
     val shape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
-    val surfaceModifier = if (wallpaperBackdrop != null) {
+    val glassEffects: GlassEffectScope.() -> Unit = remember(glassBlur, glassEffectsOn, glassStyle) {
+        {
+            if (glassEffectsOn) {
+                blur(glassBlur.dp.toPx(), TileMode.Mirror)
+                padding = 0f
+                if (isRuntimeShaderEffectSupported()) {
+                    runtimeShaderEffect(
+                        key = "GdustSoftGlassAppCard",
+                        shaderString = SOFT_GLASS_LIVE_SHADER,
+                        uniformShaderName = "content",
+                    ) {
+                        applySoftGlass(style = glassStyle, width = size.width, height = size.height)
+                    }
+                }
+            }
+        }
+    }
+    val surfaceModifier = if (glassBackdrop != null) {
+        val surfaceAlpha = if (aiChatGlass) aiChatGlassSurfaceAlpha(ds.isDark)
+        else NexioMaterial.glassSurfaceAlpha(if (ds.isDark) 0.50f else 0.68f, isLight = !ds.isDark)
+        val border = if (aiChatGlass || hasWallpaper) {
+            Modifier.border(
+                0.5.dp,
+                Brush.verticalGradient(listOf(ds.text.copy(alpha = 0.12f), ds.text.copy(alpha = 0.03f))),
+                shape,
+            )
+        } else Modifier
         modifier.drawBackdrop(
-            backdrop = wallpaperBackdrop,
+            backdrop = glassBackdrop,
             shape = { shape },
             shadow = null,
-            effects = {
-                blur(16.dp.toPx(), TileMode.Mirror)
-                padding = 0f
+            effects = glassEffects,
+            onDrawSurface = {
+                drawRect(base.copy(alpha = surfaceAlpha))
             },
-            onDrawSurface = { drawRect(base.copy(alpha = if (ds.isDark) 0.50f else 0.68f)) },
-        ).border(
-            0.5.dp,
-            Brush.verticalGradient(listOf(ds.text.copy(alpha = 0.12f), ds.text.copy(alpha = 0.03f))),
-            shape,
-        )
+        ).then(border)
     } else modifier
-    val resolvedColor = if (wallpaperBackdrop != null) Color.Transparent else base
+    val resolvedColor = if (glassBackdrop != null) Color.Transparent else base
     CompositionLocalProvider(LocalContentColor provides ds.text) {
         if (onClick != null) {
             Card(

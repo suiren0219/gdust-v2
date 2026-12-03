@@ -40,11 +40,27 @@ internal enum class DateCourseStatus(val label: String) {
 
 /** 日期切换动效的横向距离；下一日向左、上一日向右，且不涉及缩放或模糊。 */
 internal fun dateContentSlideOffset(width: Int, direction: Int, entering: Boolean): Int =
-    ((width.coerceAtLeast(0) * 0.08f).toInt() * direction.coerceIn(-1, 1)) * if (entering) -1 else 1
+    ((width.coerceAtLeast(0) * 0.08f).toInt() * direction.coerceIn(-1, 1)) * if (entering) 1 else -1
 
-/** 按学期与实际日期分别保存今日课程列表折叠状态。 */
-internal fun todayCourseExpansionKey(year: String?, semester: String?, startDate: String?, date: LocalDate): String =
-    "today_schedule_expanded_${year.orEmpty()}_${semester.orEmpty()}_${startDate.orEmpty()}_${date.toEpochDay()}"
+/** 独立保存已结束课程的展开状态；不复用旧整组开关，未设置时由页面默认收起。 */
+internal fun todayEndedCourseExpansionKey(year: String?, semester: String?, startDate: String?, date: LocalDate): String =
+    "today_ended_courses_expanded_${year.orEmpty()}_${semester.orEmpty()}_${startDate.orEmpty()}_${date.toEpochDay()}"
+
+internal data class DateCourseGroups<T>(val notEnded: List<T>, val ended: List<T>)
+
+/** 只有明确结束的课程进入折叠组；未开始、进行中及时间未知始终保留，维持原有顺序。 */
+internal fun <T> groupDateCourses(courses: List<T>, status: (T) -> DateCourseStatus): DateCourseGroups<T> {
+    val (ended, notEnded) = courses.partition { status(it) == DateCourseStatus.Ended }
+    return DateCourseGroups(notEnded, ended)
+}
+
+/** 优先提示进行中的课程；未知时间不能充当下一课，重叠课程仍由列表完整展示。 */
+internal fun todayAssistantCourseIndex(statuses: List<DateCourseStatus>): Int? =
+    statuses.indexOfFirst { it == DateCourseStatus.Ongoing }.takeIf { it >= 0 }
+        ?: statuses.indexOfFirst { it == DateCourseStatus.NotStarted }.takeIf { it >= 0 }
+
+/** 只有明确的“已连接”结尾才使用成功色，连接中、待验证和未连接保持中性。 */
+internal fun isConnectedServiceSummaryPart(value: String): Boolean = value.trim().endsWith("已连接")
 
 /** 未知时间不能推断课程已结束；空列表也不构成“全部结束”。 */
 internal fun allCoursesEnded(statuses: List<DateCourseStatus>): Boolean =

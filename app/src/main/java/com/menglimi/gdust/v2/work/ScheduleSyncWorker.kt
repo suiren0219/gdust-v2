@@ -15,6 +15,7 @@ import androidx.work.workDataOf
 import com.menglimi.gdust.v2.App
 import com.menglimi.gdust.v2.R
 import com.menglimi.gdust.v2.data.AuthFailed
+import com.menglimi.gdust.v2.data.automaticMaintenanceGenerationTag
 import com.menglimi.gdust.v2.widget.WidgetRefresher
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -115,6 +116,7 @@ class ScheduleSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
             edit.apply()
             wm.enqueueUniqueWork(CHAIN, nextPolicy, OneTimeWorkRequestBuilder<ScheduleSyncWorker>()
                 .setInputData(workDataOf(GENERATION to generation))
+                .addTag(automaticMaintenanceGenerationTag(generation))
                 .setInitialDelay((at - now).coerceAtLeast(0), TimeUnit.MILLISECONDS)
                 .setConstraints(constraints).build())
             return at

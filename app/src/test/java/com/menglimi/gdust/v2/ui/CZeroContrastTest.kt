@@ -27,6 +27,34 @@ class CZeroContrastTest {
     }
 
     @Test
+    fun themeModesResolveSystemLightAndDarkIndependently() {
+        assertEquals(true, resolveDarkTheme(AppThemeMode.SYSTEM, true))
+        assertEquals(false, resolveDarkTheme(AppThemeMode.SYSTEM, false))
+        assertEquals(false, resolveDarkTheme(AppThemeMode.LIGHT, true))
+        assertEquals(false, resolveDarkTheme(AppThemeMode.LIGHT, false))
+        assertEquals(true, resolveDarkTheme(AppThemeMode.DARK, true))
+        assertEquals(true, resolveDarkTheme(AppThemeMode.DARK, false))
+        assertEquals(AppThemeMode.SYSTEM, AppThemeMode.fromKey("invalid"))
+    }
+
+    @Test
+    fun monetSchemeChangesNexioAndAppColorsAndStaysReadable() {
+        listOf(false, true).forEach { dark ->
+            val default = nexioColors(dark)
+            val monet = nexioColors(dark, Color(0xFF6750A4))
+            assertTrue("primary dark=$dark", default.primary != monet.primary)
+            assertTrue("surface dark=$dark", default.surface != monet.surface)
+            assertTrue("container dark=$dark", default.surfaceContainer != monet.surfaceContainer)
+            assertEquals(monet.primary, dsFor(dark, monet).accent)
+            assertEquals(monet.surfaceContainer, dsFor(dark, monet).card)
+            assertTrue(
+                "white primary action dark=$dark",
+                contrast(Color.White, readablePrimaryAction(monet.primary)) >= 4.5f,
+            )
+        }
+    }
+
+    @Test
     fun surfacesStayOpaqueOverArbitraryWallpaper() {
         listOf(false, true).forEach { dark ->
             val ds = dsFor(dark)

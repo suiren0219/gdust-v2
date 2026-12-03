@@ -6,7 +6,7 @@ import org.junit.Test
 class SettingsNavigationTest {
     @Test fun productionDirectoryCoversEachExistingEntryExactlyOnce() {
         val expected = setOf("profile", "grades", "schoolNotices", "fiveEducation", "chx", "term", "weekend",
-            "autoSync", "maintenanceReminder", "maintenance", "sync", "webImport", "cachedCourses", "calendar", "schedules", "shareSchedule", "reminder",
+            "autoSync", "maintenanceStatus", "maintenanceReminder", "maintenance", "sync", "webImport", "cachedCourses", "calendar", "schedules", "shareSchedule", "reminder",
             "todoReminder", "backgroundGuide", "chxNotifications", "warn", "interval", "desktop", "startTab", "widgets", "export", "import",
             "llm", "summary", "mcp", "about")
         val entries = SettingsNavigation.categories.flatMap { it.entries }

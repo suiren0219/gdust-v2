@@ -127,7 +127,7 @@ private fun ServiceStatusRow(
             lineHeight = 20.sp,
             color = when {
                 presentation.isError -> ds.danger
-                presentation.isGood -> ds.text
+                presentation.isGood -> ds.success
                 else -> ds.sub
             },
         )
