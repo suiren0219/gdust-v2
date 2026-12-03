@@ -958,6 +958,7 @@ class Repository(context: Context) {
     private val webCleanupMutex = Mutex()
     private val chxSessionMutex = Mutex()
     private val chxRequests = ChxRequestControl()
+    private val chxWorkSync = ChxWorkSync()
     val chxRequestPause = chxRequests.pause
     private val api = GdustApi()
     private val teachingSso = TeachingSsoClient()
@@ -992,6 +993,7 @@ class Repository(context: Context) {
     /** WebView 重新认证前使旧课程请求过期，不清除正在复用的网页 Cookie。 */
     fun invalidateChxRequests() = synchronized(sessionGuard) {
         mutableChxSessionVersion.value++
+        chxWorkSync.invalidate()
         // 只作废学习通进行中的检查，保留已经验证的连接状态及同 UID 恢复目标。
         ensureServicesBound()
         servicesTracker.bindChx(mutableChxSessionVersion.value)
@@ -1578,6 +1580,70 @@ class Repository(context: Context) {
         servicesTracker.patch(service, version, chxVersion, auth, problem, checkedAt, generation) != null
     }
 
+    private fun applyChxServicePatchForIdentity(
+        version: Long,
+        chxVersion: Long,
+        identity: ChxRequestControl.Identity,
+        auth: ServiceAuthStatus?,
+        problem: ServiceProblem?,
+        checkedAt: Long,
+        generation: Long? = null,
+    ): Boolean = synchronized(sessionGuard) {
+        if (!isCurrentSession(version) || store.webLogoutPending || clearingChxSession ||
+            chxSessionVersion.value != chxVersion
+        ) return@synchronized false
+        ensureServicesBound()
+        chxRequests.withIdentity(identity, { checkChxIdentity(identity) }, checkRequests = false) {
+            servicesTracker.patch(SchoolService.CHX, version, chxVersion, auth, problem, checkedAt, generation) != null
+        }
+    }
+
+    /** 身份读取失败也要校验会话版本，避免旧 UID 的结果覆盖新身份连接状态。 */
+    private fun recordChxIdentityFailure(version: Long, chxVersion: Long, failure: Throwable) {
+        if (failure is CancellationException) return
+        synchronized(sessionGuard) {
+            if (!isCurrentSession(version) || store.webLogoutPending || clearingChxSession ||
+                this.chxSessionVersion.value != chxVersion
+            ) return
+            ensureServicesBound()
+            val expected = chxRequests.currentIdentity()
+            val currentCookie = ChxWebSession.candidateCookie()
+            fun ensureNoNewCookieIdentity() {
+                val cookie = ChxWebSession.candidateCookie()
+                if (cookie != currentCookie || DataSnapshots.cookieOwner(cookie) != null) {
+                    throw CancellationException("学习通身份已变更")
+                }
+            }
+            chxRequests.withIdentity(expected, ::ensureNoNewCookieIdentity, checkRequests = false) {
+                val auth = if (failure is AuthFailed) {
+                    if (currentCookie == null) ServiceAuthStatus.NOT_CONNECTED else ServiceAuthStatus.AUTH_REQUIRED
+                } else null
+                val problem = if (failure is AuthFailed) null else
+                    if (failure.isNetworkDown()) ServiceProblem.NETWORK else ServiceProblem.READ
+                servicesTracker.patch(SchoolService.CHX, version, chxVersion, auth, problem,
+                    System.currentTimeMillis())
+            }
+        }
+    }
+
+    private fun recordChxServiceFailure(
+        version: Long,
+        chxVersion: Long,
+        identity: ChxRequestControl.Identity,
+        failure: Throwable,
+        generation: Long,
+    ) {
+        if (failure is CancellationException) return
+        applyChxServicePatchForIdentity(
+            version, chxVersion, identity,
+            auth = if (failure is AuthFailed) ServiceAuthStatus.AUTH_REQUIRED else null,
+            problem = if (failure is AuthFailed) null else
+                if (failure.isNetworkDown()) ServiceProblem.NETWORK else ServiceProblem.READ,
+            checkedAt = System.currentTimeMillis(),
+            generation = generation,
+        )
+    }
+
     /** 每次实际请求均携带服务代数；重新登录、退出或更新的请求都会令旧结果失效。 */
     private fun beginServiceProbe(service: SchoolService, version: Long, chxVersion: Long?): Long =
         sessionGuard.withCurrent(version) {
@@ -1912,7 +1978,7 @@ class Repository(context: Context) {
      *
      * 待办 id = 学习通 workId（与手动待办的时间戳 id 天然不冲突，互不覆盖）；
      * 重复同步只更新文本/截止/完成态，不重复添加；手动勾选的保持勾选；
-     * 截止时间来自列表页的相对剩余时间（绝对截止在详情页，待补抓包后再精确化）。
+     * 截止时间优先读取详情绝对时间，短期复用已确认结果；列表剩余时间仅作兜底。
      *
      * @return 结果文案（中文，直接展示）
      */
@@ -1922,39 +1988,73 @@ class Repository(context: Context) {
     suspend fun chxSyncWorkTodos(): String {
         val version = sessionGuard.current()
         val chxVersion = chxSessionVersion.value
-        return withServiceProbe(SchoolService.CHX, version, chxVersion) { generation ->
-        try {
-            val (summary, counts) = chxSyncWorkTodosUnchecked(version, chxVersion)
-            // 正常返回也可能是部分失败：本轮拿到 401 证据 → 明确拒绝；纯读取失败 → 认证有效但标 READ。
-            if (counts.authFailures > 0) {
-                applyServicePatch(SchoolService.CHX, version, chxVersion, ServiceAuthStatus.AUTH_REQUIRED, null,
-                    System.currentTimeMillis(), generation)
-            } else {
-                applyServicePatch(SchoolService.CHX, version, chxVersion, ServiceAuthStatus.VERIFIED,
-                    if (counts.readFailures > 0) ServiceProblem.READ else null, System.currentTimeMillis(), generation)
-            }
-            summary
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (e: Exception) {
-            recordServiceFailure(SchoolService.CHX, version, chxVersion, e, generation)
-            throw e
-        }
-        }
-    }
-
-    private suspend fun chxSyncWorkTodosUnchecked(version: Long, chxVersion: Long): Pair<String, ChxSyncFailureCounts> {
-        var authFailures = 0
-        var readFailures = 0
         fun checkSession() = sessionGuard.withCurrent(version) {
             if (store.webLogoutPending || clearingChxSession || chxSessionVersion.value != chxVersion) {
                 throw CancellationException("学习通登录状态已变更")
             }
         }
+        currentCoroutineContext().ensureActive()
         checkSession()
-        val identity = currentChxIdentity(version, chxVersion)
+        val identity = try {
+            currentChxIdentity(version, chxVersion)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            recordChxIdentityFailure(version, chxVersion, e)
+            throw e
+        }
+        fun checkCurrent() {
+            checkSession()
+            checkChxIdentity(identity)
+            chxRequests.check()
+        }
+        val key = ChxWorkSync.Key(version, chxVersion, identity)
+        return chxWorkSync.run(key, ::checkCurrent) { details ->
+            withServiceProbe(SchoolService.CHX, version, chxVersion) { generation ->
+                try {
+                    val (summary, counts) = chxSyncWorkTodosUnchecked(version, chxVersion, identity, details)
+                    val auth = if (counts.authFailures > 0) ServiceAuthStatus.AUTH_REQUIRED
+                        else ServiceAuthStatus.VERIFIED
+                    val problem = if (counts.authFailures > 0) null
+                        else if (counts.readFailures > 0) ServiceProblem.READ else null
+                    applyChxServicePatchForIdentity(version, chxVersion, identity, auth, problem,
+                        System.currentTimeMillis(), generation)
+                    summary
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    recordChxServiceFailure(version, chxVersion, identity, e, generation)
+                    throw e
+                }
+            }
+        }
+    }
+
+    private suspend fun chxSyncWorkTodosUnchecked(
+        version: Long,
+        chxVersion: Long,
+        identity: ChxRequestControl.Identity,
+        details: ChxWorkSync.Details,
+    ): Pair<String, ChxSyncFailureCounts> {
+        var authFailures = 0
+        var readFailures = 0
+        val syncJob = currentCoroutineContext()[Job]
+        fun checkSession() {
+            syncJob?.ensureActive()
+            sessionGuard.withCurrent(version) {
+                if (store.webLogoutPending || clearingChxSession || chxSessionVersion.value != chxVersion) {
+                    throw CancellationException("学习通登录状态已变更")
+                }
+            }
+        }
+        checkSession()
         fun checkIdentity() = checkChxIdentity(identity)
-        chxRequests.check()
+        fun checkCurrent() {
+            checkSession()
+            checkIdentity()
+            chxRequests.check()
+        }
+        checkCurrent()
         fun workApi(owner: Any, checkCurrent: () -> Unit) = ChxApi(SessionHttpClient(
             ChxApi::isAllowedUrl, checkCurrent, webCookieMutex = webCleanupMutex,
             chxRequests = chxRequests, requestOwner = owner,
@@ -1963,8 +2063,10 @@ class Repository(context: Context) {
             identity = identity, checkIdentity = ::checkIdentity) { owner, checkCurrent ->
             workApi(owner, checkCurrent).courses()
         }
-        checkSession()
-        if (courses.isEmpty()) return "已读取课程列表，当前没有课程；本地待办已保留" to ChxSyncFailureCounts(0, 0)
+        checkCurrent()
+        if (courses.isEmpty()) {
+            return "已读取课程列表，当前没有课程；本地待办已保留" to ChxSyncFailureCounts(0, 0)
+        }
         var added = 0
         var updated = 0
         var pending = 0
@@ -1988,15 +2090,17 @@ class Repository(context: Context) {
                                 identity = identity, checkIdentity = ::checkIdentity) { owner, checkCurrent ->
                                 workApi(owner, checkCurrent).workList(course, tabs)
                             }
-                            val now = System.currentTimeMillis()
+                            val listedAt = System.currentTimeMillis()
                             val detailed = items.map { item ->
-                                val detail = if (item.status != "未交" || item.detailUrl.isBlank()) null else try {
-                                    chxRequests.read<ChxWorkDetailParseResult?>(
-                                        version, ::checkSession, validateRecovery = { it != null },
-                                        identity = identity, checkIdentity = ::checkIdentity,
-                                    ) { owner, checkCurrent ->
-                                        parseChxWorkDetail(
-                                            workApi(owner, checkCurrent).workDetailHtml(item.detailUrl), now)
+                                val absoluteDue = try {
+                                    details.deadline(course, item, listedAt, ::checkCurrent) {
+                                        chxRequests.read<ChxWorkDetailParseResult?>(
+                                            version, ::checkSession, validateRecovery = { it != null },
+                                            identity = identity, checkIdentity = ::checkIdentity,
+                                        ) { owner, checkCurrent ->
+                                            parseChxWorkDetail(
+                                                workApi(owner, checkCurrent).workDetailHtml(item.detailUrl), listedAt)
+                                        }
                                     }
                                 } catch (e: CancellationException) {
                                     throw e
@@ -2004,11 +2108,11 @@ class Repository(context: Context) {
                                     throw e
                                 } catch (e: ChxCourseReadException) {
                                     if (e.pausesRequests || e is com.menglimi.chaoxing.ChxCookieWriteException) throw e
-                                    null
+                                    0L
                                 } catch (_: Exception) {
-                                    null
+                                    0L
                                 }
-                                item to (detail?.deadlineMillis ?: 0L)
+                                item to absoluteDue
                             }
                             Result.success(detailed)
                         } catch (e: CancellationException) {
@@ -2076,9 +2180,12 @@ class Repository(context: Context) {
             return sessionGuard.withCurrent(version) {
                 checkSession()
                 chxRequests.withIdentity(identity, ::checkIdentity) {
-                    val summary = if (failed == 0) "已检查 $scanned 门课程，未发现作业；本地待办已保留"
-                        else "部分完成：已检查 $scanned 门课程${failSuffix(failed, failures)}；本地待办已保留"
-                    summary to ChxSyncFailureCounts(authFailures, readFailures)
+                    checkCurrent()
+                    chxWorkSync.commit(details, syncJob, ::checkCurrent) {
+                        val summary = if (failed == 0) "已检查 $scanned 门课程，未发现作业；本地待办已保留"
+                            else "部分完成：已检查 $scanned 门课程${failSuffix(failed, failures)}；本地待办已保留"
+                        summary to ChxSyncFailureCounts(authFailures, readFailures)
+                    }
                 }
             }
         }
@@ -2086,67 +2193,69 @@ class Repository(context: Context) {
         sessionGuard.withCurrent(version) {
             checkSession()
             chxRequests.withIdentity(identity, ::checkIdentity) {
-                store.acceptChxSnapshotOwner(requireNotNull(identity.uid))
-                store.updateTodos { current ->
-            val byId = current.associateBy { it.id }.toMutableMap()
-            // 通知监听写入的条目与 web 清单是两套 id（时间戳 vs workId），但文本/课程相同；
-            // 同步时按归一化文本合并，避免同一条作业出现两次。
-            fun norm(s: String) = s.filter { it.isLetterOrDigit() }.lowercase()
-            fun sameTask(a: Todo, b: Todo): Boolean {
-                if (a.id == b.id) return false
-                if (a.source != "chaoxing" || b.source != "chaoxing") return false
-                if (a.course.isNotBlank() && b.course.isNotBlank() && a.course != b.course) return false
-                val x = norm(a.text)
-                val y = norm(b.text)
-                return x.isNotEmpty() && y.isNotEmpty() && (x.contains(y) || y.contains(x))
-            }
-            // 先合并不在本轮清单里的通知条目（id 不在 updates 中）
-            val others = current.filter { it.id !in updates.keys }
-            val consumed = mutableSetOf<Long>()
-            for ((id, todo) in updates) {
-                val existing = byId[id]
-                if (existing == null) {
-                    val dup = others.firstOrNull { it.id !in consumed && sameTask(it, todo) }
-                    if (dup != null) {
-                        consumed += dup.id
-                        byId.remove(dup.id)
-                        byId[id] = todo.copy(done = todo.done || dup.done, dueAt = todo.dueAt.takeIf { it > 0 } ?: dup.dueAt)
-                        merged++
-                    } else {
-                        added++
-                        byId[id] = todo
+                chxWorkSync.commit(details, syncJob, ::checkCurrent) {
+                    store.acceptChxSnapshotOwner(requireNotNull(identity.uid))
+                    store.updateTodos { current ->
+                        val byId = current.associateBy { it.id }.toMutableMap()
+                        // 通知监听写入的条目与 web 清单是两套 id（时间戳 vs workId），但文本/课程相同；
+                        // 同步时按归一化文本合并，避免同一条作业出现两次。
+                        fun norm(s: String) = s.filter { it.isLetterOrDigit() }.lowercase()
+                        fun sameTask(a: Todo, b: Todo): Boolean {
+                            if (a.id == b.id) return false
+                            if (a.source != "chaoxing" || b.source != "chaoxing") return false
+                            if (a.course.isNotBlank() && b.course.isNotBlank() && a.course != b.course) return false
+                            val x = norm(a.text)
+                            val y = norm(b.text)
+                            return x.isNotEmpty() && y.isNotEmpty() && (x.contains(y) || y.contains(x))
+                        }
+                        // 先合并不在本轮清单里的通知条目（id 不在 updates 中）
+                        val others = current.filter { it.id !in updates.keys }
+                        val consumed = mutableSetOf<Long>()
+                        for ((id, todo) in updates) {
+                            val existing = byId[id]
+                            if (existing == null) {
+                                val dup = others.firstOrNull { it.id !in consumed && sameTask(it, todo) }
+                                if (dup != null) {
+                                    consumed += dup.id
+                                    byId.remove(dup.id)
+                                    byId[id] = todo.copy(done = todo.done || dup.done, dueAt = todo.dueAt.takeIf { it > 0 } ?: dup.dueAt)
+                                    merged++
+                                } else {
+                                    added++
+                                    byId[id] = todo
+                                }
+                            } else {
+                                updated++
+                                // 完成态只置 true 不回退（手动勾选的保持勾选）；
+                                // 手动改过类型的保留手动分类，否则跟随同步结果
+                                byId[id] = existing.copy(
+                                    text = todo.text,
+                                    done = existing.done || todo.done,
+                                    kind = if (existing.source == "manual") existing.kind else todo.kind,
+                                    course = todo.course,
+                                    dueAt = todo.dueAt,
+                                )
+                            }
+                        }
+                        // 兜底：清单里已存在的作业，若还有重复的通知条目，也一并合并
+                        val webTodos = byId.values.filter { it.id in updates.keys }
+                        for (n in others) {
+                            if (n.id in consumed) continue
+                            val target = webTodos.firstOrNull { sameTask(it, n) }
+                            if (target != null) {
+                                val t = byId[target.id] ?: continue
+                                byId[target.id] = t.copy(
+                                    done = t.done || n.done,
+                                    dueAt = t.dueAt.takeIf { it > 0 } ?: n.dueAt,
+                                )
+                                byId.remove(n.id)
+                                merged++
+                            }
+                        }
+                        byId.values.toList()
                     }
-                } else {
-                    updated++
-                    // 完成态只置 true 不回退（手动勾选的保持勾选）；
-                    // 手动改过类型的保留手动分类，否则跟随同步结果
-                    byId[id] = existing.copy(
-                        text = todo.text,
-                        done = existing.done || todo.done,
-                        kind = if (existing.source == "manual") existing.kind else todo.kind,
-                        course = todo.course,
-                        dueAt = todo.dueAt,
-                    )
                 }
             }
-            // 兜底：清单里已存在的作业，若还有重复的通知条目，也一并合并
-            val webTodos = byId.values.filter { it.id in updates.keys }
-            for (n in others) {
-                if (n.id in consumed) continue
-                val target = webTodos.firstOrNull { sameTask(it, n) }
-                if (target != null) {
-                    val t = byId[target.id] ?: continue
-                    byId[target.id] = t.copy(
-                        done = t.done || n.done,
-                        dueAt = t.dueAt.takeIf { it > 0 } ?: n.dueAt,
-                    )
-                    byId.remove(n.id)
-                    merged++
-                }
-            }
-            byId.values.toList()
-        }
-        }
         }
         return (if (failed > 0) "部分完成" else "同步完成") + "：检查了 $scanned 门课${failSuffix(failed, failures)}，" +
             "新增 $added 条、更新 $updated 条" +
