@@ -1,5 +1,7 @@
 package com.menglimi.gdust.v2.ui
 
+import com.menglimi.gdust.v2.ui.screens.TodayAgendaSummary
+import com.menglimi.gdust.v2.ui.screens.todayAgendaSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -8,6 +10,30 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 
 class DateNavigationTest {
+    @Test
+    fun todayAgendaSummaryCombinesCourseTotalAndStatusCounts() {
+        assertEquals(
+            TodayAgendaSummary("今日安排 · 2 门", "待上 0 · 进行 0 · 结束 2"),
+            todayAgendaSummary(true, total = 2, notStarted = 0, ongoing = 0, ended = 2),
+        )
+        assertEquals(
+            TodayAgendaSummary("今日安排 · 2 门", "待上 0 · 进行 0 · 结束 1 · 待确认 1"),
+            todayAgendaSummary(true, total = 2, notStarted = 0, ongoing = 0, ended = 1, unknown = 1),
+        )
+        assertEquals(
+            TodayAgendaSummary("当日安排 · 3 门", "课程预览"),
+            todayAgendaSummary(false, total = 3, notStarted = 1, ongoing = 1, ended = 1),
+        )
+        assertEquals(
+            TodayAgendaSummary("今日安排", "暂无课程"),
+            todayAgendaSummary(true, total = 0, notStarted = 0, ongoing = 0, ended = 0, hasCourses = false),
+        )
+        assertEquals(
+            TodayAgendaSummary("当日安排", "暂无课程"),
+            todayAgendaSummary(false, total = 0, notStarted = 0, ongoing = 0, ended = 0, hasCourses = false),
+        )
+    }
+
     @Test
     fun horizontalSwipeRequiresThresholdAndMovesOnlyOneDay() {
         assertEquals(0, dateSwipeDayOffset(-63f, 64f))

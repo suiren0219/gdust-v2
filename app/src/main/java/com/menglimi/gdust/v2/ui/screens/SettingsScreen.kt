@@ -147,6 +147,7 @@ fun SettingsScreen(
     onSchedules: () -> Unit = {},
     onShareSchedule: () -> Unit = onOpenMcp,
     onBackgroundGuide: () -> Unit = {},
+    onPermissions: () -> Unit = {},
 ) {
     val ds = LocalDs.current
     val active = LocalPageActive.current
@@ -338,7 +339,12 @@ fun SettingsScreen(
         )),
         SettingsSection("提醒", listOf(
             SettingsEntry(
-                id = "backgroundGuide", title = "后台运行引导", summary = "检查通知、电池优化与自启动设置", icon = NexioIcons.Unlock,
+                id = "permissions", title = "权限设置", summary = "查看授权状态并打开对应系统设置", icon = NexioIcons.Unlock,
+                keywords = "权限 通知 闹钟勿扰 电池 后台 自启动",
+                onClick = onPermissions,
+            ),
+            SettingsEntry(
+                id = "backgroundGuide", title = "后台运行引导", summary = "逐步了解通知、电池与自启动设置", icon = NexioIcons.Unlock,
                 keywords = "权限 后台无限制 自启动 通知 电池 优化 引导 保活",
                 enabled = !preview, onClick = onBackgroundGuide,
             ),
@@ -540,8 +546,13 @@ fun SettingsScreen(
         )),
         SettingsSection("关于", listOf(
             SettingsEntry(
-                id = "about", title = "关于与更新", summary = "版本、项目主页与数据来源", keywords = "GitHub 源码 开源 反馈 许可证", icon = NexioIcons.Info,
-                onClick = onAbout,
+                id = "about", title = "关于与更新", summary = "版本、项目主页与数据来源",
+                keywords = "GitHub 源码 开源 反馈 许可证",
+                icon = NexioIcons.Info,
+                onClick = {
+                    category.value = null
+                    onAbout()
+                },
             ),
         )),
     )
@@ -550,7 +561,9 @@ fun SettingsScreen(
         SettingsEntry("schedules", "课表切换", NexioIcons.Months, summary = "学校课表与独立云端课表", enabled = !preview, onClick = onSchedules),
         SettingsEntry("shareSchedule", "分享当前课表", NexioIcons.Link, summary = if (isIndependentSchedule) "导出当前独立课表供其他设备导入" else "请先切换到独立课表", enabled = !preview && isIndependentSchedule, onClick = onShareSchedule),
     )).map { entry ->
-        if (preview) entry.copy(enabled = false, onClick = {}, onCheckedChange = {}, editor = null) else entry
+        if (preview && entry.id !in setOf("permissions", "about")) {
+            entry.copy(enabled = false, onClick = {}, onCheckedChange = {}, editor = null)
+        } else entry
     }
     val groups = SettingsNavigation.categories.map { c ->
         val categoryEntries = if (c.title == "外观与数据") c.entries + appearanceEntries else c.entries
@@ -606,12 +619,24 @@ fun SettingsScreen(
                         groups.forEachIndexed { index, group ->
                             if (index > 0) SettingDivider()
                             val destination = group.title
+                            val direct = SettingsNavigation.opensCategoryDirectly(destination)
+                            val click = {
+                                focusManager.clearFocus()
+                                query = ""
+                                openSection.value = null
+                                if (direct) {
+                                    category.value = null
+                                    onAbout()
+                                } else {
+                                    subPage = destination
+                                }
+                            }
                             key(destination) {
                                 SettingsPreference(SettingsEntry(
                                     id = "category-$destination", title = destination,
                                     summary = SettingsNavigation.categories.single { it.title == destination }.summary,
                                     icon = group.entries.first().icon,
-                                    onClick = { focusManager.clearFocus(); subPage = destination; query = ""; openSection.value = null },
+                                    onClick = click,
                                 ))
                             }
                         }
@@ -894,8 +919,10 @@ private fun settingsIconColor(entry: SettingsEntry): Color = if (entry.danger) S
         "summary" -> SettingsAccents.Orange
         "llm" -> SettingsAccents.Purple
         "mcp" -> SettingsAccents.Blue
-        // 关于
+        // 关于与权限
         "about" -> SettingsAccents.Gray
+        "permissions" -> SettingsAccents.Red
+
         else -> SettingsAccents.Blue
     }
 }
