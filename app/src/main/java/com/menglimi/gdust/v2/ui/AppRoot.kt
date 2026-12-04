@@ -51,6 +51,7 @@ import com.menglimi.gdust.v2.ui.screens.TodoScreen
 import com.menglimi.gdust.v2.ui.screens.WidgetPreviewScreen
 import com.menglimi.gdust.v2.ui.screens.ProfileScreen
 import com.menglimi.gdust.v2.ui.screens.AboutScreen
+import com.menglimi.gdust.v2.ui.screens.PermissionSettingsScreen
 import com.menglimi.gdust.v2.ui.screens.CampusService
 import com.menglimi.gdust.v2.ui.screens.CampusServicesScreen
 import com.menglimi.gdust.v2.ui.screens.NoticeScreen
@@ -180,7 +181,8 @@ fun AppRoot(
     var syncJob by remember { mutableStateOf<Job?>(null) }
     var loggingOut by remember { mutableStateOf(false) }
     var logoutFailed by remember { mutableStateOf(repo.store.webLogoutPending) }
-    var showAbout by remember { mutableStateOf(false) }
+    var showAbout by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var showPermissionSettings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showServices by remember { mutableStateOf(false) }
     // 免责声明：普通 prefs 不触发重组，用状态控制弹窗，确认后写盘不再出现。
     var disclaimerShown by remember { mutableStateOf(!repo.store.disclaimerAccepted) }
@@ -498,12 +500,14 @@ fun AppRoot(
                     retainedKeys = buildSet {
                         if (loggedIn.value || tab.intValue == 4) add("main")
                         if (showSettings.value) add("settings")
+                        if (showPermissionSettings) add("permission_settings")
                         if (showChxEntry) add("chx_entry")
                     },
                     resetKey = chatAccount,
                     targetState = when {
                         !checked.value -> "loading"
                         showBackgroundGuide && !disclaimerShown -> "background_guide"
+                        showPermissionSettings -> "permission_settings"
                         showWebImport -> "web_import"
                         showGrades -> "grades"
                         showChxCourses -> "chx_courses"
@@ -602,6 +606,9 @@ fun AppRoot(
                 androidx.activity.compose.BackHandler { showAbout = false }
                 AboutScreen(repo = repo, onBack = { showAbout = false })
             }
+            "permission_settings" -> PermissionSettingsScreen(
+                onBack = { showPermissionSettings = false },
+            )
             "widgets" -> {
                 androidx.activity.compose.BackHandler { showWidgets = false }
                 WidgetPreviewScreen(onBack = { showWidgets = false })
@@ -652,6 +659,7 @@ fun AppRoot(
                 onWebImport = { showWebImport = true },
                 onReminder = { showReminder = true },
                 onBackgroundGuide = { showBackgroundGuide = true },
+                onPermissions = { showPermissionSettings = true },
                 onTodoReminder = { showTodoReminder = true },
                 onChxNotifications = { showChxNotifications = true },
                 onChxEntry = { showChxEntry = true },

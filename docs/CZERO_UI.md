@@ -89,4 +89,4 @@ adb -s <设备序列号> shell am start -f 0x24000000 -n cn.edu.gdust.suiren.pre
 adb -s <设备序列号> shell am start -f 0x24000000 -n cn.edu.gdust.suiren.preview.mcptest/com.menglimi.gdust.v2.debug.CZeroPreviewActivity --es screen widget_render --es kind power --es shape medium
 ```
 
-`kind` 为 `schedule/power/todo`，`shape` 为 `wide/medium/tall`。共享模拟器验收前应先协调使用时段，并确认截图前台包名。
+`kind` 为 `schedule/power/todo`，`shape` 为 `wide/medium/tall/row`；可选 `--ei width <dp> --ei height <dp>` 指定预览尺寸，例如横条使用 `--es shape row --ei width 340 --ei height 74`。共享模拟器验收前应先协调使用时段，并确认截图前台包名。

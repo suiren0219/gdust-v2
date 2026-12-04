@@ -7,7 +7,7 @@ class SettingsNavigationTest {
     @Test fun productionDirectoryCoversEachExistingEntryExactlyOnce() {
         val expected = setOf("profile", "grades", "schoolNotices", "fiveEducation", "chx", "term", "weekend",
             "autoSync", "maintenanceStatus", "maintenanceReminder", "maintenance", "sync", "webImport", "cachedCourses", "calendar", "schedules", "shareSchedule", "reminder",
-            "todoReminder", "backgroundGuide", "chxNotifications", "warn", "interval", "desktop", "startTab", "widgets", "export", "import",
+            "permissions", "todoReminder", "backgroundGuide", "chxNotifications", "warn", "interval", "desktop", "startTab", "widgets", "export", "import",
             "llm", "summary", "mcp", "about")
         val entries = SettingsNavigation.categories.flatMap { it.entries }
         assertEquals(expected, entries.toSet())
@@ -18,6 +18,16 @@ class SettingsNavigationTest {
         assertEquals("学习通", SettingsNavigation.categoryFor("chx").title)
         assertEquals("学习通", SettingsNavigation.categoryFor("chxNotifications").title)
         assertEquals("提醒", SettingsNavigation.categoryFor("backgroundGuide").title)
+        assertEquals("提醒", SettingsNavigation.categoryFor("permissions").title)
+        assertTrue(SettingsNavigation.opensCategoryDirectly("关于"))
+        assertFalse(SettingsNavigation.opensCategoryDirectly("提醒"))
+    }
+
+    @Test fun permissionsAndBackgroundGuideAreSeparateEntriesInReminderCategory() {
+        assertEquals("提醒", SettingsNavigation.categoryFor("permissions").title)
+        assertEquals("提醒", SettingsNavigation.categoryFor("backgroundGuide").title)
+        assertFalse(SettingsNavigation.opensCategoryDirectly("提醒"))
+        assertTrue(SettingsNavigation.opensCategoryDirectly("关于"))
     }
 
     @Test fun serviceStatusIsHiddenFromDirectoryAndUnrelatedCategoriesWithoutSearch() {

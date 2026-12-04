@@ -54,6 +54,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -330,8 +331,66 @@ fun TodayScreen(
                     }
                 }
             }
-            item(key = "today-shortcuts-title") {
-                SectionHeader(if (isToday) "校园概览" else "校园概览 · 实时")
+            val statusCounts = selectedCourses.map { it.statusAt(now, selectedDate) }
+                .fold(Triple(0, 0, 0)) { (pending, ongoing, unknown), status ->
+                    Triple(
+                        pending + if (status == TodayCourseStatus.NotStarted) 1 else 0,
+                        ongoing + if (status == TodayCourseStatus.Ongoing) 1 else 0,
+                        unknown + if (status == TodayCourseStatus.Unknown) 1 else 0,
+                    )
+                }
+            val selectedDateWeekStart = selectedDate.minusDays((selectedDate.dayOfWeek.value - 1).toLong())
+            val selectedDateCovered = datedBlocks.any { (block, blockDate) ->
+                if (blockDate != null) blockDate.minusDays((blockDate.dayOfWeek.value - 1).toLong()) == selectedDateWeekStart
+                else selectedWeek != null && block.week == selectedWeek
+            }
+            val agendaDataState = todayAgendaDataState(
+                imported = imported,
+                scheduleSource = scheduleSource,
+                dateWeek = selectedWeek,
+                hasUndatedBlocks = datedBlocks.any { it.second == null },
+                hasBlocksInSelectedWeek = selectedDateCovered,
+            )
+            val agendaSummary = todayAgendaSummary(
+                isToday = isToday,
+                total = selectedCourses.size,
+                notStarted = statusCounts.first,
+                ongoing = statusCounts.second,
+                ended = (selectedCourses.size - statusCounts.first - statusCounts.second - statusCounts.third)
+                    .coerceAtLeast(0),
+                unknown = statusCounts.third,
+                hasCourses = selectedCourses.isNotEmpty(),
+                dataState = agendaDataState,
+            )
+            item(key = "today-agenda-overview") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SectionHeader(if (isToday) "校园概览" else "校园概览 · 实时")
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .padding(horizontal = AppUiTokens.TextInset),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            agendaSummary.title,
+                            modifier = Modifier.weight(1f),
+                            fontSize = AppUiTokens.CaptionSize,
+                            fontWeight = FontWeight.Medium,
+                            color = ds.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            agendaSummary.trailing,
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.End,
+                            fontSize = AppUiTokens.CaptionSize,
+                            color = ds.sub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             item(key = "today-shortcuts") {
                 Row(
@@ -395,12 +454,22 @@ fun TodayScreen(
                     }
                     val dateIsToday = date == today
                     val dateLabel = if (dateIsToday) "今天" else "这天"
-                    val dateMissingDates = dateWeek == null && datedBlocks.any { it.second == null }
                     val dateWeekStart = date.minusDays((date.dayOfWeek.value - 1).toLong())
-                    val dateCoverageMissing = imported && scheduleSource != "zf_term" && datedBlocks.none { (block, blockDate) ->
-                        if (blockDate != null) blockDate.minusDays((blockDate.dayOfWeek.value - 1).toLong()) == dateWeekStart
-                        else dateWeek != null && block.week == dateWeek
+                    val dateHasWeekCoverage = remember(datedBlocks, dateWeek, dateWeekStart) {
+                        datedBlocks.any { (block, blockDate) ->
+                            if (blockDate != null) blockDate.minusDays((blockDate.dayOfWeek.value - 1).toLong()) == dateWeekStart
+                            else dateWeek != null && block.week == dateWeek
+                        }
                     }
+                    val dateDataState = todayAgendaDataState(
+                        imported = imported,
+                        scheduleSource = scheduleSource,
+                        dateWeek = dateWeek,
+                        hasUndatedBlocks = datedBlocks.any { it.second == null },
+                        hasBlocksInSelectedWeek = dateHasWeekCoverage,
+                    )
+                    val dateMissingDates = dateDataState == TodayAgendaDataState.DateUnconfirmed
+                    val dateCoverageMissing = dateDataState == TodayAgendaDataState.CoverageMissing
 
                     if (!imported) {
                         TodayEmptyCard(
@@ -437,7 +506,10 @@ fun TodayScreen(
                                     modifier = Modifier.padding(horizontal = AppUiTokens.TextInset, vertical = 4.dp),
                                 )
                             }
-                            SectionHeader("${if (dateIsToday) "今日" else "当日"}安排 · ${dateCourses.size} 门")
+                            SectionHeader(
+                                "全天课程",
+                                trailing = if (dateIsToday) null else "课程预览",
+                            )
                             val courseGroups = remember(dateCourses, now, date) {
                                 groupDateCourses(dateCourses) { it.statusAt(now, date) }
                             }

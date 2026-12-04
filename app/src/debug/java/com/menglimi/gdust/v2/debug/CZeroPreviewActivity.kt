@@ -85,6 +85,7 @@ import com.menglimi.gdust.v2.ui.screens.NoticeScreen
 import com.menglimi.gdust.v2.data.Notice
 import com.menglimi.gdust.v2.data.NoticeSource
 import com.menglimi.gdust.v2.data.readId
+import com.menglimi.gdust.v2.ui.screens.PermissionSettingsScreen
 import com.menglimi.gdust.v2.ui.screens.PowerHistoryScreen
 import com.menglimi.gdust.v2.ui.screens.ProfileScreen
 import com.menglimi.gdust.v2.ui.screens.SettingsScreen
@@ -115,7 +116,7 @@ class CZeroPreviewActivity : ComponentActivity() {
         previewContext = PreviewContext(this)
         seedPreview(previewContext, reset = savedInstanceState == null)
         repo = Repository(previewContext)
-        request = PreviewRequest.from(intent)
+        request = PreviewRequest.from(intent).copy(revision = savedInstanceState?.getInt("preview_revision") ?: 0)
         setContent {
             CompositionLocalProvider(LocalContext provides previewContext) {
                 NexioAppTheme {
@@ -123,6 +124,11 @@ class CZeroPreviewActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("preview_revision", request.revision)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -144,7 +150,7 @@ private class PreviewContext(base: Context) : ContextWrapper(base) {
 }
 
 private val mainPages = listOf("today", "schedule", "power", "todo")
-private val previewPages = mainPages + listOf("history", "widgets", "settings", "profile", "about", "widget_render", "term_import", "identity", "identity_pending", "birthday", "desktop", "learning_result", "schedule_loading", "services", "service_status", "chx_entry", "chx_courses", "notices", "ai", "ai_settings", "login")
+private val previewPages = mainPages + listOf("history", "widgets", "settings", "permission_settings", "profile", "about", "widget_render", "term_import", "identity", "identity_pending", "birthday", "desktop", "learning_result", "schedule_loading", "services", "service_status", "chx_entry", "chx_courses", "notices", "ai", "ai_settings", "login")
 
 private data class PreviewRequest(
     val screen: String = "today",
@@ -174,11 +180,14 @@ private data class PreviewRequest(
 private fun PreviewPages(repo: Repository, request: PreviewRequest) {
     val context = LocalContext.current
     val store = repo.store
-    var screen by remember(request.revision, request.screen) { mutableStateOf(request.screen) }
-    var tab by remember(request.revision, request.screen) {
+    var screen by rememberSaveable(request.revision, request.screen) { mutableStateOf(request.screen) }
+    var tab by rememberSaveable(request.revision, request.screen) {
         mutableStateOf(mainPages.indexOf(request.screen).coerceAtLeast(0))
     }
-    val openSection = rememberSaveable { mutableStateOf(request.section) }
+    val openSection = rememberSaveable(request.revision, request.section) { mutableStateOf(request.section) }
+    val settingsCategory = rememberSaveable(request.revision, request.screen) {
+        mutableStateOf<String?>(if (request.screen == "service_status") "账号与服务" else null)
+    }
     var aiMessages by remember { mutableStateOf<List<AiChatLine>>(emptyList()) }
     var chatInputFocused by remember { mutableStateOf(false) }
     var noticeSource by remember { mutableStateOf(NoticeSource.ACADEMIC) }
@@ -251,7 +260,7 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                     },
                     hasImportedSchedule = true,
                     serviceSummary = "离线演示 · 门户、教务与学习通状态均为本机假数据",
-                    onServices = { screen = "service_status" },
+                    onServices = { settingsCategory.value = "账号与服务"; screen = "service_status" },
                 )
                 "schedule" -> ScheduleScreen(
                     repo = repo,
@@ -266,7 +275,6 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                 "power" -> OfflinePowerPreview(onBack = { tab = 0; screen = "today" }, onAction = offlineAction)
                 "todo" -> TodoScreen(repo, onOpenAi = { screen = "ai" })
                 "service_status" -> {
-                    openSection.value = null
                     SettingsScreen(
                         repo = repo,
                         syncError = null,
@@ -276,7 +284,8 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                         onChxNotifications = offlineAction,
                         onChxEntry = { screen = "chx_entry" },
                         onProfile = offlineAction,
-                        onAbout = offlineAction,
+                        onAbout = { screen = "about" },
+                        onPermissions = { screen = "permission_settings" },
                         onExportBackup = exportLauncher,
                         onImportBackup = { offlineAction() },
                         onLogout = offlineAction,
@@ -284,7 +293,7 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                         loggedIn = false,
                         chxSessionSaved = false,
                         openSection = openSection,
-                        openGroupState = remember { mutableStateOf("账号与服务") },
+                        category = settingsCategory,
                         onReconnectService = { offlineAction() },
                         offlinePreview = true,
                         onGrades = offlineAction,
@@ -340,6 +349,7 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                 }
                 "profile" -> ProfileScreen(repo, onBack = back)
                 "about" -> AboutScreen(repo, onBack = back)
+                "permission_settings" -> PermissionSettingsScreen(onBack = back)
                 "widget_render" -> RealWidgetPreview(request.kind, request.shape, request.width, request.height)
                 "term_import" -> TermImportScreen(repo, onBack = back, onImported = { _, _ -> offlineAction() })
                 "schedule_loading" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -348,7 +358,7 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                 }
                 "settings" -> SettingsScreen(
                     repo = repo,
-                    category = remember { mutableStateOf<String?>(null) },
+                    category = settingsCategory,
                     syncError = null,
                     onSync = offlineAction,
                     onWebImport = offlineAction,
@@ -359,6 +369,7 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                     onReconnectService = { offlineAction() },
                     onProfile = { screen = "profile" },
                     onAbout = { screen = "about" },
+                    onPermissions = { screen = "permission_settings" },
                     onExportBackup = exportLauncher,
                     // 不把外部备份中的水电绑定或会话带进视觉 fixture。
                     onImportBackup = { offlineAction() },
