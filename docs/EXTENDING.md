@@ -10,7 +10,7 @@ $gradle = Join-Path $env:GRADLE_HOME 'bin\gradle.bat'
 & $gradle :app:assembleProductionRelease
 ```
 
-- 构建配置与版本号见 [app/build.gradle.kts](../app/build.gradle.kts)。主包支持 Android 13（API 33）及以上；源码中的候选版本为 `2.0.0-alpha.26`（`versionCode` 26），不代表 APK 已构建、已签名或已发布。
+- 构建配置与版本号见 [app/build.gradle.kts](../app/build.gradle.kts)。主包支持 Android 13（API 33）及以上；源码中的候选版本为 `20261207-234434`（`versionCode` `20261207`），不代表 APK 已构建、已签名或已发布。
 - `productionDebug` 包名带 `.mcptest` 后缀。APK 位于 `app/build/outputs/apk/production/debug/app-production-debug.apk`，单元测试报告位于 `app/build/reports/tests/testProductionDebugUnitTest/index.html`。
 - `previewDebug` 用于隔离的离线预览，可用 `:app:assemblePreviewDebug` 单独构建；`previewRelease` 已禁用，不产出 Release APK。
 - `productionRelease` 启用 R8 和资源压缩。正式签名由 Git 忽略的 `signing/gdust-v2-release.jks` 与 `signing/keystore.properties` 提供，后者配置 `storePassword`、`keyAlias`、`keyPassword`。签名配置有效时产物为 `app/build/outputs/apk/production/release/app-production-release.apk`；未提供正式签名配置时为同目录下的 `app-production-release-unsigned.apk`，不能作为安装附件发布。
@@ -25,7 +25,7 @@ $gradle = Join-Path $env:GRADLE_HOME 'bin\gradle.bat'
 | 数据与本地存储 | `data/Repository.kt` 中的 `Repository` 和 `Store`，接口位于 `data/` |
 | 教务与学习通 | `data/TeachingSsoClient.kt`、`data/TeachingGradeApi.kt`、`data/ChxCourseApi.kt`、`ui/screens/ChxWebActivity.kt` |
 | 电量采样、课程与待办提醒 | `work/PowerWorker.kt`、`work/LessonReminderAlarms.kt`、`work/TodoReminder.kt` |
-| 桌面小部件 | `widget/GdustWidgets.kt`、`widget/WidgetActions.kt`、`widget/WidgetDataSource.kt` |
+| 桌面小部件 | `widget/ScheduleWidget.kt`、`widget/PowerWidget.kt`、`widget/TodoWidget.kt`、`widget/WidgetComponents.kt`、`widget/WidgetActions.kt`、`widget/WidgetDataSource.kt` |
 
 上表路径相对于 `app/src/main/java/com/menglimi/gdust/v2/`。JUnit 测试使用对应的 `app/src/test/java/` 包结构。
 
