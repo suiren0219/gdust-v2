@@ -67,6 +67,7 @@ import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import com.menglimi.gdust.v2.ui.rememberSurfaceBackdrop
+import com.menglimi.gdust.v2.ui.wallpaperRegionSurface
 import com.menglimi.gdust.v2.ui.screens.NexioActionButton
 import com.menglimi.gdust.v2.ui.screens.SegmentedChoice
 import com.menglimi.gdust.v2.ui.screens.SettingActionText
@@ -93,6 +94,7 @@ internal fun ScheduleHeader(
     Column(
         Modifier
             .fillMaxWidth()
+            .wallpaperRegionSurface()
             .padding(horizontal = nexioPagePadding())
             .padding(top = 10.dp, bottom = 10.dp),
     ) {
@@ -127,7 +129,7 @@ internal fun ScheduleHeader(
                         },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (week == currentWeek) ds.accent else ds.sub,
+                        color = if (week == currentWeek) ds.accentText else ds.sub,
                     )
                 }
                 val weekEnd = weekStart?.plusDays(6)
@@ -171,7 +173,7 @@ internal fun ScheduleHeader(
     }
 }
 
-/** 按下仅增加轻微 tint，页头不增加常驻底衬。 */
+/** 按下仅增加轻微 tint；区域底衬由调用方统一绘制。 */
 @Composable
 private fun Modifier.scheduleClickable(background: Color, onClick: () -> Unit): Modifier {
     val ds = LocalDs.current
@@ -288,7 +290,7 @@ internal fun WeekPickerDialog(
                                     else -> "未获取"
                                 },
                                 fontSize = 12.sp,
-                                color = if (week == currentWeek) ds.accent else ds.sub,
+                                color = if (week == currentWeek) ds.accentText else ds.sub,
                             )
                         }
                     }

@@ -504,6 +504,7 @@ fun AppRoot(
                         if (showChxEntry) add("chx_entry")
                     },
                     resetKey = chatAccount,
+                    wallpaperState = wallpaperState,
                     targetState = when {
                         !checked.value -> "loading"
                         showBackgroundGuide && !disclaimerShown -> "background_guide"
@@ -689,7 +690,7 @@ fun AppRoot(
                     }
                 },
                 onLogout = { logout() },
-                onReconnectService = ::openServiceLogin,
+                onReconnectService = { openSchoolLogin() },
                 openGroupState = settingsGroup,
                 onOpenMcp = { if (!offlinePreview) showMcpSettings = true },
                 category = settingsCategory,
@@ -783,7 +784,7 @@ fun AppRoot(
             NexioConfirmDialog(
                 show = schoolLoginMessage != null && !showBackgroundGuide && !disclaimerShown,
                 title = "学校服务连接",
-                message = "${schoolLoginMessage.orEmpty()}\n\n已连接的服务可继续使用，其他服务可在设置中单独补连。",
+                message = "${schoolLoginMessage.orEmpty()}\n\n已连接的服务可继续使用，可在设置中再次发起完整连接。",
                 confirmText = "继续使用",
                 dismissText = "管理连接",
                 onConfirm = { schoolLoginMessage = null },

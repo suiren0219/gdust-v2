@@ -15,47 +15,48 @@ import kotlin.math.pow
 import com.menglimi.gdust.v2.data.Store
 
 /**
- * 小部件画风 tokens：CZeroX 实底卡语言（纯色卡面、无描边、无阴影）。
- * 卡片通过页面底与卡面的明度差分层；[glassCard] 保留旧函数名以兼容调用，
- * 实现使用纯色 bitmap，不再包含玻璃渐变、顶部扫光或描边。
+ * Nexio 小部件 tokens：20dp 实底外壳、课程内卡和日夜配色。
+ * 数字与文字布局共用字号预算；[glassCard] 保留兼容名称，始终绘制纯色卡面。
  */
 object WidgetStyle {
 
-    /** 主卡圆角，与 CZeroX 卡片统一为 24dp。 */
-    val radius: Dp = 24.dp
+    /** Nexio 标准桌面外壳圆角。 */
+    val radius: Dp = 20.dp
 
     /** 以 sp / dp 存储，布局预算与实际渲染共用，放大字体时减内容而不缩小正文。 */
     object Type {
-        const val title = 16f
-        const val headline = 18f
+        const val title = 14f
+        const val headline = 17f
         const val body = 14f
-        const val label = 13f
-        const val caption = 12f
-        const val number = 36f
+        const val label = 12f
+        const val caption = 11f
+        const val number = 34f
         const val compactNumber = 32f
     }
 
     object Space {
-        const val card = 16f
-        const val compactCard = 12f
+        const val card = 12f
+        const val compactCard = 10f
         const val narrowCard = 6f
         const val gap = 8f
         const val smallGap = 4f
         const val row = 34f
     }
 
-    // ── CZeroX 色板：强调色沿用 widget 既有浅/深色蓝，危险色按规范统一 ──
+    // ── Nexio 色板：列表外底与内卡分层，电量沿用宿舍电费专用色板 ──
     const val BACKGROUND_LIGHT = 0xFFF7F7F7.toInt()
     const val CARD_LIGHT = 0xFFFFFFFF.toInt()
     const val TEXT_LIGHT = 0xFF000000.toInt()
     const val SUB_LIGHT = 0xFF666666.toInt()
-    const val BACKGROUND_DARK = 0xFF0E0E10.toInt()
-    const val CARD_DARK = 0xFF1C1C1E.toInt()
-    const val TEXT_DARK = 0xFFF2F2F7.toInt()
+    const val BACKGROUND_DARK = 0xFF1A1A1A.toInt()
+    const val CARD_DARK = 0xFF1A1A1A.toInt()
+    const val ITEM_DARK = 0xFF262626.toInt()
+    const val POWER_CARD_DARK = 0xFF242424.toInt()
+    const val TEXT_DARK = 0xFFEEEEEE.toInt()
     const val ACCENT_LIGHT = 0xFF3482FF.toInt()
-    const val ACCENT_DARK = 0xFF7AB0FF.toInt()
-    const val DANGER = 0xFFEE4444.toInt()
-    const val DANGER_DARK = 0xFFFF6B6B.toInt()
+    const val ACCENT_DARK = 0xFF4788FF.toInt()
+    const val DANGER = 0xFFE94634.toInt()
+    const val DANGER_DARK = 0xFFF12522.toInt()
     const val STATUS_GREEN = 0xFF30D158.toInt()
     const val ROW_CARD = 0xFF000000.toInt()
 

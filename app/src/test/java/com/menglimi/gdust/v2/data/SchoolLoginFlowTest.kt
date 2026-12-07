@@ -451,6 +451,104 @@ class SchoolLoginFlowTest {
         assertFalse(crossEntry.complete)
     }
 
+    @Test
+    fun automaticFailuresTryBothTeachingEntriesAndCompleteAllThreeServices() {
+        val flow = SchoolLoginFlow()
+        assertTrue(flow.unavailable(land(flow, "https://portal.gdust.edu.cn/")))
+        assertTrue(flow.continueAfterAutomaticFailure())
+        assertEquals(SchoolService.TEACHING, flow.current)
+
+        val entries = TeachingEntryPolicy()
+        val campus = requireNotNull(entries.firstAutomaticAttempt())
+        assertTrue(flow.unavailable(land(flow, SchoolLoginWeb.entry(SchoolService.TEACHING, campus))))
+        val public = requireNotNull(entries.automaticFallbackAfterFailure(campus, TeachingEntryFailure.LOAD))
+        assertEquals(TeachingEntry.PUBLIC, public)
+        assertEquals(SchoolService.TEACHING, flow.current)
+        assertTrue(flow.unavailable(land(flow, SchoolLoginWeb.entry(SchoolService.TEACHING, public))))
+        assertNull(entries.automaticFallbackAfterFailure(public, TeachingEntryFailure.HEALTH_CHECK))
+        assertTrue(flow.continueAfterAutomaticFailure())
+        assertEquals(SchoolService.CHX, flow.current)
+
+        assertTrue(flow.unavailable(land(flow, ChxSso.HOME)))
+        assertTrue(flow.continueAfterAutomaticFailure())
+        assertTrue(flow.complete)
+        assertFalse(flow.anyReady)
+        assertTrue(SchoolService.entries.all { flow.connection(it) == SchoolConnection.UNAVAILABLE })
+        assertFalse(flow.continueAfterAutomaticFailure())
+    }
+
+    @Test
+    fun automaticFailureKeepsEverySingleServiceAvailableForRetry() {
+        for (service in SchoolService.entries) {
+            val flow = SchoolLoginFlow(only = service)
+            val url = SchoolLoginWeb.entry(service)
+            assertTrue(flow.unavailable(land(flow, url)))
+            assertFalse(flow.continueAfterAutomaticFailure())
+            assertEquals(service, flow.current)
+            assertFalse(flow.complete)
+            assertEquals(SchoolConnection.UNAVAILABLE, flow.connection(service))
+            assertTrue(flow.verified(land(flow, url)))
+            assertTrue(flow.complete)
+            assertTrue(SchoolService.entries.filter { it != service }
+                .all { flow.connection(it) == SchoolConnection.SKIPPED })
+        }
+    }
+
+    @Test
+    fun authenticationRequiredAndStaleProbesCannotTriggerAutomaticProgression() {
+        val flow = SchoolLoginFlow()
+        for (service in SchoolService.entries) {
+            val old = land(flow, "https://fixture.test/${service.name}/old")
+            val auth = "https://cas.gdust.edu.cn/cas/"
+            assertTrue(flow.pageStarted(auth))
+            assertTrue(flow.pageFinished(auth, auth))
+            flow.authenticationRequired()
+            assertFalse(flow.continueAfterAutomaticFailure())
+            assertFalse(flow.unavailable(old))
+            assertFalse(flow.verified(old))
+            assertFalse(flow.endProbe(old))
+            assertEquals(service, flow.current)
+            assertEquals(SchoolConnection.AUTH_REQUIRED, flow.connection(service))
+            assertNull(flow.beginProbe())
+            assertTrue(flow.verified(land(flow, "https://fixture.test/${service.name}/new")))
+            assertFalse(flow.unavailable(old))
+            assertFalse(flow.continueAfterAutomaticFailure())
+        }
+        assertTrue(flow.complete)
+        assertTrue(SchoolService.entries.all(flow::isVerified))
+    }
+
+    @Test
+    fun businessProbeAuthenticationFailureStopsEveryServiceUntilRetry() {
+        for (service in SchoolService.entries) {
+            val flow = SchoolLoginFlow(startAt = service)
+            val entries = TeachingEntryPolicy().apply { firstAutomaticAttempt() }
+            val probe = land(flow, "https://fixture.test/${service.name}")
+            assertTrue(schoolLoginProbeRequiresAuthentication(ServiceAuthStatus.AUTH_REQUIRED))
+            assertTrue(flow.authenticationRequired(probe))
+            assertEquals(SchoolConnection.AUTH_REQUIRED, flow.connection(service))
+            assertEquals(service, flow.current)
+            assertFalse(flow.continueAfterAutomaticFailure())
+            assertNull(entries.automaticFallbackAfterFailure(TeachingEntry.CAMPUS,
+                TeachingEntryFailure.AUTHENTICATION_REQUIRED))
+            assertFalse(flow.unavailable(probe))
+            assertFalse(flow.verified(probe))
+            assertFalse(flow.endProbe(probe))
+            assertNull(flow.beginProbe())
+            assertTrue(flow.verified(land(flow, "https://fixture.test/${service.name}/retry")))
+        }
+    }
+
+    @Test
+    fun businessProbeClassificationKeepsMissingSessionsAndTransportFailuresAutomatic() {
+        assertTrue(schoolLoginProbeRequiresAuthentication(ServiceAuthStatus.NOT_CONNECTED,
+            AuthFailed(401, "请重新认证")))
+        assertFalse(schoolLoginProbeRequiresAuthentication(ServiceAuthStatus.NOT_CONNECTED))
+        assertFalse(schoolLoginProbeRequiresAuthentication(ServiceAuthStatus.SAVED,
+            java.io.IOException("连接失败")))
+        assertFalse(schoolLoginProbeRequiresAuthentication(ServiceAuthStatus.VERIFIED))
+    }
+
     private fun land(flow: SchoolLoginFlow, url: String): SchoolLoginFlow.Probe {
         assertTrue(flow.navigating())
         assertTrue(flow.pageStarted(url))

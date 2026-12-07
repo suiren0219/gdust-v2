@@ -15,18 +15,26 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +56,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
@@ -56,8 +68,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -65,9 +80,11 @@ import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.All
 import com.haooz.nexioui.icon.extended.ChevronForward
+import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.icon.extended.ExpandLess
 import com.haooz.nexioui.icon.extended.ExpandMore
 import com.haooz.nexioui.icon.extended.Info
+import com.haooz.nexioui.iconbutton.IconButton as NexioIconButton
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText as Text
@@ -80,7 +97,6 @@ import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
-import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import com.menglimi.gdust.v2.ui.allCoursesEnded
 import com.menglimi.gdust.v2.ui.dateContentSlideOffset
 import com.menglimi.gdust.v2.ui.dateCourseStatus
@@ -90,6 +106,7 @@ import com.menglimi.gdust.v2.ui.isConnectedServiceSummaryPart
 import com.menglimi.gdust.v2.ui.selectedScheduleWeek
 import com.menglimi.gdust.v2.ui.todayAssistantCourseIndex
 import com.menglimi.gdust.v2.ui.todayEndedCourseExpansionKey
+import com.menglimi.gdust.v2.ui.wallpaperTextSurface
 import com.menglimi.gdust.v2.ui.DateCourseStatus as TodayCourseStatus
 import com.menglimi.gdust.v2.ui.schedule.ScheduleTimes
 import kotlinx.coroutines.currentCoroutineContext
@@ -195,7 +212,7 @@ fun TodayScreen(
     val dateSubtitle = "${ScheduleTimes.dayNames[selectedDate.dayOfWeek.value - 1]} · $weekText"
     val context = LocalContext.current
     var expandedDayList by rememberSaveable(calendar?.year, calendar?.semester, calendar?.startDate) {
-        mutableStateOf(true)
+        mutableStateOf(false)
     }
     val listState = rememberLazyListState()
     var showTeacher by remember { mutableStateOf(store.showTeacherOnCard) }
@@ -211,42 +228,112 @@ fun TodayScreen(
         onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     LaunchedEffect(selectedDate) { listState.scrollToItem(0) }
+    var shortcutsExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(active) { if (!active) shortcutsExpanded = false }
 
     NexioPageScaffold(
         title = if (isToday) "今日" else "${selectedDate.monthValue}月${selectedDate.dayOfMonth}日",
         hasBottomBar = true,
-        endAction = { backdrop, bAlpha, sAlpha ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box {
-                    NexioTopBarGlassIconButton(
-                        icon = NexioIcons.Info,
-                        contentDescription = if (unreadCount > 0) "学校公告，$unreadCount 条未读" else "学校公告",
-                        onClick = onOpenNotices,
-                        backdrop = backdrop,
-                        backdropAlpha = bAlpha,
-                        shadowAlpha = sAlpha,
-                    )
-                    if (unreadCount > 0) {
-                        Box(
-                            Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 6.dp, end = 6.dp)
-                                .size(8.dp)
-                                .background(ds.danger, CircleShape),
+        floatingOverlay = { backdrop ->
+            if (active) {
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(
+                            start = nexioPagePadding(),
+                            end = nexioPagePadding(),
+                            top = 12.dp,
+                            bottom = AppUiTokens.BottomBarClearance + 12.dp,
+                        ),
+                ) {
+                    val menuWidth = maxWidth.coerceAtMost(280.dp)
+                    val menuMaxHeight = (maxHeight - 56.dp - AppUiTokens.CardGap).coerceIn(0.dp, 360.dp)
+                    val menuOffset = with(LocalDensity.current) { -(56.dp + AppUiTokens.CardGap).roundToPx() }
+                    Box(Modifier.align(Alignment.BottomEnd)) {
+                        NexioIconButton(
+                            icon = if (shortcutsExpanded) NexioIcons.Close else NexioIcons.All,
+                            contentDescription = if (shortcutsExpanded) "收起校园快捷入口" else
+                                "展开公告与校园服务${if (unreadCount > 0) "，$unreadCount 条公告未读" else ""}",
+                            onClick = { shortcutsExpanded = !shortcutsExpanded },
+                            backdrop = backdrop,
+                            buttonHeight = 56.dp,
+                            iconTint = ds.text,
+                            modifier = Modifier.clearAndSetSemantics {
+                                role = Role.Button
+                                contentDescription = if (shortcutsExpanded) "收起校园快捷入口" else
+                                    "展开公告与校园服务${if (unreadCount > 0) "，$unreadCount 条公告未读" else ""}"
+                                stateDescription = if (shortcutsExpanded) "已展开" else "已收起"
+                                onClick {
+                                    shortcutsExpanded = !shortcutsExpanded
+                                    true
+                                }
+                            },
                         )
+                        if (unreadCount > 0) {
+                            Box(
+                                Modifier.align(Alignment.TopEnd)
+                                    .padding(top = 6.dp, end = 6.dp)
+                                    .size(8.dp)
+                                    .background(ds.danger, CircleShape),
+                            )
+                        }
+                        if (shortcutsExpanded) {
+                            Popup(
+                                alignment = Alignment.BottomEnd,
+                                offset = IntOffset(0, menuOffset),
+                                onDismissRequest = { shortcutsExpanded = false },
+                                properties = PopupProperties(focusable = true),
+                            ) {
+                                AppCard(
+                                    modifier = Modifier.width(menuWidth).heightIn(max = menuMaxHeight),
+                                ) {
+                                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                                .clickable(role = Role.Button) {
+                                                    shortcutsExpanded = false
+                                                    onOpenNotices()
+                                                }
+                                                .padding(AppUiTokens.CardPadding),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Icon(NexioIcons.Info, contentDescription = null, tint = ds.text, modifier = Modifier.size(22.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text("学校公告", fontSize = AppUiTokens.CardTitleSize, color = ds.text)
+                                                if (unreadCount > 0) {
+                                                    Text(
+                                                        "$unreadCount 条未读",
+                                                        fontSize = AppUiTokens.FootnoteSize,
+                                                        color = ds.danger,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                                .clickable(role = Role.Button) {
+                                                    shortcutsExpanded = false
+                                                    onOpenServices()
+                                                }
+                                                .padding(AppUiTokens.CardPadding),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Icon(NexioIcons.All, contentDescription = null, tint = ds.text, modifier = Modifier.size(22.dp))
+                                            Text(
+                                                "全部校园服务",
+                                                modifier = Modifier.weight(1f),
+                                                fontSize = AppUiTokens.CardTitleSize,
+                                                color = ds.text,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                NexioTopBarGlassIconButton(
-                    icon = NexioIcons.All,
-                    contentDescription = "全部校园服务",
-                    onClick = onOpenServices,
-                    backdrop = backdrop,
-                    backdropAlpha = bAlpha,
-                    shadowAlpha = sAlpha,
-                )
             }
         },
     ) { scaffoldPadding, _, _ ->
@@ -254,6 +341,7 @@ fun TodayScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .dateSwipe { offset -> selectDate(selectedDate.plusDays(offset.toLong())) }
                 .overScrollVertical()
                 .scrollEndHaptic(),
@@ -262,44 +350,38 @@ fun TodayScreen(
                 start = pagePad,
                 end = pagePad,
                 top = scaffoldPadding.calculateTopPadding(),
-                bottom = scaffoldPadding.calculateBottomPadding(),
+                bottom = scaffoldPadding.calculateBottomPadding() + 56.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "today-date-subtitle") {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PageSubtitle(dateSubtitle, modifier = Modifier.weight(1f))
-                        Box(
-                            Modifier.size(44.dp).clickable(role = Role.Button) { expandedDayList = !expandedDayList },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                if (expandedDayList) NexioIcons.ExpandLess else NexioIcons.ExpandMore,
-                                contentDescription = if (expandedDayList) "收起日期切换" else "展开日期切换",
-                                tint = ds.sub,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                    CardExpand(visible = expandedDayList) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            listOf(
-                                "前一天" to { dateDirection = -1; selectDate(selectedDate.minusDays(1)) },
-                                (if (isToday) "今天" else "回到今天") to { dateDirection = if (today >= selectedDate) 1 else -1; selectDate(today) },
-                                "后一天" to { dateDirection = 1; selectDate(selectedDate.plusDays(1)) },
-                            ).forEach { (label, onClick) ->
-                                Box(
-                                    Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(label, fontSize = AppUiTokens.CaptionSize,
-                                        color = if (label == "前一天" || label == "后一天") ds.sub else ds.accent,
-                                        fontWeight = if (label == "今天") FontWeight.SemiBold else FontWeight.Medium)
-                                }
-                            }
-                        }
-                    }
+                PageSubtitle(dateSubtitle)
+            }
+            item(key = "today-shortcuts") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CampusMetricColumn(
+                        label = "待办",
+                        value = pendingTodos.size.toString(),
+                        modifier = Modifier.weight(1f),
+                        description = when {
+                            overdueTodos > 0 -> "$overdueTodos 项已到期"
+                            nextDue != null -> "最近到期 ${dashboardTime(nextDue.dueAt)}"
+                            else -> "作业、考试与日常事项"
+                        },
+                        warning = overdueTodos > 0,
+                        onClick = { if (active) onService(CampusService.TODO) },
+                    )
+                    CampusMetricColumn(
+                        label = "电量",
+                        value = if (hasPower) "已绑定" else "未绑定",
+                        modifier = Modifier.weight(1f),
+                        description = if (hasPower) powerRoomName.substringAfterLast('·').trim().ifBlank { "查看电量" }
+                            else "绑定宿舍",
+                        warning = false,
+                        onClick = { if (active) onService(CampusService.POWER) },
+                        textStatus = true,
+                        positiveStatus = hasPower,
+                    )
                 }
             }
             if (serviceSummary.isNotBlank() && onServices != null) {
@@ -315,7 +397,7 @@ fun TodayScreen(
                             buildAnnotatedString {
                                 serviceSummary.split('·', '\n').forEachIndexed { index, part ->
                                     if (index > 0) append(" · ")
-                                    withStyle(SpanStyle(color = if (isConnectedServiceSummaryPart(part)) ds.success else ds.sub)) {
+                                    withStyle(SpanStyle(color = if (isConnectedServiceSummaryPart(part)) ds.successText else ds.sub)) {
                                         append(part.trim())
                                     }
                                 }
@@ -323,9 +405,7 @@ fun TodayScreen(
                             fontSize = AppUiTokens.FootnoteSize,
                             lineHeight = 17.sp,
                             color = ds.sub,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(start = 10.dp),
+                            modifier = Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
                         )
                         Icon(NexioIcons.ChevronForward, contentDescription = "服务连接状态", tint = ds.sub, modifier = Modifier.size(18.dp))
                     }
@@ -363,62 +443,78 @@ fun TodayScreen(
                 dataState = agendaDataState,
             )
             item(key = "today-agenda-overview") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SectionHeader(if (isToday) "校园概览" else "校园概览 · 实时")
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .padding(horizontal = AppUiTokens.TextInset),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SectionHeader(
+                            "全天课程 · ${selectedDate.monthValue}月${selectedDate.dayOfMonth}日",
+                            modifier = Modifier.weight(1f),
+                            trailing = if (isToday) null else "课程预览",
+                        )
+                        Box(
+                            Modifier.size(40.dp)
+                                .clickable(role = Role.Button) { expandedDayList = !expandedDayList }
+                                .semantics { stateDescription = if (expandedDayList) "已展开" else "已收起" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                if (expandedDayList) NexioIcons.ExpandLess else NexioIcons.ExpandMore,
+                                contentDescription = if (expandedDayList) "收起日期切换" else "展开日期切换",
+                                tint = ds.sub,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    CardExpand(visible = expandedDayList) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            listOf(
+                                "前一天" to { selectDate(selectedDate.minusDays(1)) },
+                                (if (isToday) "今天" else "回到今天") to { selectDate(today) },
+                                "后一天" to { selectDate(selectedDate.plusDays(1)) },
+                            ).forEach { (label, onClick) ->
+                                Box(
+                                    Modifier.weight(1f).heightIn(min = 40.dp)
+                                        .clickable(role = Role.Button, onClick = onClick)
+                                        .padding(horizontal = 4.dp, vertical = 6.dp).wallpaperTextSurface(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        label,
+                                        fontSize = AppUiTokens.CaptionSize,
+                                        textAlign = TextAlign.Center,
+                                        color = if (label == "前一天" || label == "后一天") ds.sub else ds.accentText,
+                                        fontWeight = if (label == "今天") FontWeight.SemiBold else FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = AppUiTokens.TextInset - 4.dp)
+                            .heightIn(min = 28.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
                             agendaSummary.title,
-                            modifier = Modifier.weight(1f),
                             fontSize = AppUiTokens.CaptionSize,
+                            lineHeight = 18.sp,
                             fontWeight = FontWeight.Medium,
                             color = ds.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.wallpaperTextSurface(),
                         )
-                        Text(
-                            agendaSummary.trailing,
-                            modifier = Modifier.weight(1f),
-                            textAlign = TextAlign.End,
-                            fontSize = AppUiTokens.CaptionSize,
-                            color = ds.sub,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (agendaSummary.trailing.isNotBlank()) {
+                            Text(
+                                agendaSummary.trailing,
+                                fontSize = AppUiTokens.FootnoteSize,
+                                lineHeight = 17.sp,
+                                color = ds.sub,
+                                modifier = Modifier.wallpaperTextSurface(),
+                            )
+                        }
                     }
-                }
-            }
-            item(key = "today-shortcuts") {
-                Row(
-                    Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
-                ) {
-                    CampusMetricCard(
-                        label = "待完成事项",
-                        value = pendingTodos.size.toString(),
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        description = when {
-                            overdueTodos > 0 -> "$overdueTodos 项已到期"
-                            nextDue != null -> "最近到期 ${dashboardTime(nextDue.dueAt)}"
-                            else -> "作业、考试与日常事项"
-                        },
-                        warning = overdueTodos > 0,
-                        onClick = { if (active) onService(CampusService.TODO) },
-                    )
-                    CampusMetricCard(
-                        label = "宿舍电量",
-                        value = if (hasPower) "已绑定" else "未绑定",
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        description = if (hasPower) powerRoomName.ifBlank { "查看当前电量" } else "绑定宿舍后查看电量",
-                        warning = false,
-                        onClick = { if (active) onService(CampusService.POWER) },
-                        textStatus = true,
-                        positiveStatus = hasPower,
-                    )
                 }
             }
             item(key = "today-date-content") {
@@ -495,21 +591,30 @@ fun TodayScreen(
                             onAction = if (dateCoverageMissing && !dateMissingDates) onImport else onOpenSchedule,
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
-                            if (dateIsToday && !allCoursesEnded(dateCourses.map { it.statusAt(now, date) })) {
-                                TodayAssistantPanel(dateCourses, now, date, dateMissingDates)
-                            } else if (dateIsToday) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (dateIsToday && allCoursesEnded(dateCourses.map { it.statusAt(now, date) })) {
                                 Text(
                                     "今日课程已全部结束",
                                     fontSize = AppUiTokens.CaptionSize,
                                     color = ds.sub,
-                                    modifier = Modifier.padding(horizontal = AppUiTokens.TextInset, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = AppUiTokens.TextInset, vertical = 2.dp)
+                                        .wallpaperTextSurface(),
                                 )
                             }
-                            SectionHeader(
-                                "全天课程",
-                                trailing = if (dateIsToday) null else "课程预览",
-                            )
+                            val courseHint = when {
+                                dateMissingDates || dateCourses.any { it.statusAt(now, date) == TodayCourseStatus.Unknown } ->
+                                    "部分课程日期或时间待确认，请以完整课表为准"
+                                dateCourses.count { it.statusAt(now, date) == TodayCourseStatus.Ongoing } > 1 ->
+                                    "课程时间重叠，请查看下方安排"
+                                else -> null
+                            }
+                            if (courseHint != null) {
+                                Text(courseHint, fontSize = 12.sp, lineHeight = 18.sp, color = ds.sub,
+                                    modifier = Modifier.padding(horizontal = AppUiTokens.TextInset).wallpaperTextSurface())
+                            }
                             val courseGroups = remember(dateCourses, now, date) {
                                 groupDateCourses(dateCourses) { it.statusAt(now, date) }
                             }
@@ -550,19 +655,16 @@ fun TodayScreen(
                                     TodayCourseTimeline(courseGroups.ended, now, date, showTeacher, onOpenSchedule)
                                 }
                             }
-                            AppCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                                onClick = onOpenSchedule,
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                                    .clickable(role = Role.Button, onClick = onOpenSchedule)
+                                    .padding(horizontal = AppUiTokens.TextInset),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("查看完整课表", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
-                                Text(
-                                    "查看本周及其他日期的课程安排",
-                                    fontSize = AppUiTokens.CaptionSize,
-                                    lineHeight = 20.sp,
-                                    color = ds.sub,
-                                    modifier = Modifier.padding(top = 6.dp),
-                                )
+                                Text("查看完整课表", fontSize = 13.sp, color = ds.accentText,
+                                    modifier = Modifier.weight(1f).wallpaperTextSurface())
+                                Icon(NexioIcons.ChevronForward, contentDescription = null, tint = ds.sub,
+                                    modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -573,7 +675,7 @@ fun TodayScreen(
 }
 
 @Composable
-private fun CampusMetricCard(
+private fun CampusMetricColumn(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
@@ -584,20 +686,25 @@ private fun CampusMetricCard(
     positiveStatus: Boolean = false,
 ) {
     val ds = LocalDs.current
-    // 数字与文字状态字号不同，数值行取同一最小行高，并排两卡的说明行保持对齐。
-    val valueRowHeight = with(LocalDensity.current) { 44.sp.toDp() }
-    AppCard(modifier = modifier, insideMargin = PaddingValues(AppUiTokens.CardPadding), onClick = onClick) {
-        Text(label, fontSize = AppUiTokens.CaptionSize, color = ds.sub)
-        Box(
-            Modifier.padding(top = 4.dp).heightIn(min = valueRowHeight),
-            contentAlignment = Alignment.CenterStart,
-        ) {
+    Column(
+        modifier = modifier.heightIn(min = 64.dp).clickable(role = Role.Button, onClick = onClick)
+            .clearAndSetSemantics {
+                contentDescription = "$label，$value。$description"
+                role = Role.Button
+                onClick { onClick(); true }
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().wallpaperTextSurface(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(label, fontSize = AppUiTokens.CaptionSize, color = ds.sub,
+                modifier = Modifier.weight(1f))
             Text(
                 value,
-                fontSize = if (textStatus || value.length > 4) AppUiTokens.StatusSize else AppUiTokens.MetricSize,
-                fontWeight = if (textStatus) FontWeight.SemiBold else FontWeight.Bold,
+                fontSize = if (textStatus) 15.sp else 20.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = when {
-                    positiveStatus -> ds.success
+                    positiveStatus -> ds.successText
                     textStatus -> ds.sub
                     else -> ds.text
                 },
@@ -608,10 +715,10 @@ private fun CampusMetricCard(
             description,
             fontSize = AppUiTokens.FootnoteSize,
             lineHeight = 17.sp,
-            // 到期提醒放在说明行；数字本身保持主文字色。
             color = if (warning) ds.danger else ds.sub,
-            modifier = Modifier.padding(top = 6.dp),
-            maxLines = 2,
+            modifier = Modifier.padding(top = 2.dp).wallpaperTextSurface(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -621,54 +728,6 @@ private fun dashboardTime(time: Long): String = java.time.Instant.ofEpochMilli(t
     .format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
 
 @Composable
-private fun TodayAssistantPanel(courses: List<TodayCourse>, now: LocalDateTime, date: LocalDate, missingDates: Boolean) {
-    val ds = LocalDs.current
-    val statuses = courses.map { it.statusAt(now, date) }
-    val activeIndex = todayAssistantCourseIndex(statuses)
-    val activeCourse = activeIndex?.let(courses::get)
-    val inClass = activeIndex?.let { statuses[it] == TodayCourseStatus.Ongoing } == true
-    val hint = when {
-        missingDates || TodayCourseStatus.Unknown in statuses -> "部分课程日期或时间待确认，请以完整课表为准"
-        statuses.count { it == TodayCourseStatus.Ongoing } > 1 -> "多门课程时间重叠，请查看下方安排"
-        else -> null
-    }
-    if (activeCourse != null) {
-        val boundary = if (inClass) activeCourse.end else activeCourse.start
-        AppCard(
-            modifier = Modifier.fillMaxWidth(),
-            insideMargin = PaddingValues(horizontal = AppUiTokens.CardPadding, vertical = AppUiTokens.TextInset),
-        ) {
-            Text(
-                text = "${if (inClass) "进行中" else "下一课"} · ${boundary?.let { remainingTime(now.toLocalTime(), it, inClass) }.orEmpty()}",
-                fontSize = AppUiTokens.CaptionSize,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (inClass) ds.success else ds.accent,
-            )
-            Text(
-                activeCourse.block.name,
-                fontSize = AppUiTokens.CardTitleSize,
-                lineHeight = 24.sp,
-                fontWeight = FontWeight.Medium,
-                color = ds.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-    }
-    if (hint != null) {
-        Text(
-            hint,
-            fontSize = AppUiTokens.CaptionSize,
-            lineHeight = 20.sp,
-            color = ds.sub,
-            modifier = Modifier.padding(horizontal = AppUiTokens.TextInset, vertical = 4.dp),
-        )
-    }
-}
-
-@Composable
 private fun TodayCourseTimeline(
     courses: List<TodayCourse>,
     now: LocalDateTime,
@@ -676,12 +735,20 @@ private fun TodayCourseTimeline(
     showTeacher: Boolean,
     onOpenSchedule: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
+    val ds = LocalDs.current
+    val nextIndex = if (date == now.toLocalDate()) {
+        todayAssistantCourseIndex(courses.map { it.statusAt(now, date) })
+    } else null
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         listOf("上午" to 1..4, "下午" to 5..8, "晚上" to 9..Int.MAX_VALUE).forEach { (label, sections) ->
             val periodCourses = courses.filter { it.block.startSection in sections }
             if (periodCourses.isNotEmpty()) {
-                SectionHeader(label)
-                periodCourses.forEach { course -> TodayTimelineCard(course, now, date, showTeacher, onOpenSchedule) }
+                Text(label, fontSize = 12.sp, color = ds.sub,
+                    modifier = Modifier.padding(start = AppUiTokens.TextInset, top = 4.dp).wallpaperTextSurface())
+                periodCourses.forEach { course ->
+                    TodayTimelineCard(course, now, date, showTeacher, onOpenSchedule,
+                        focused = courses.getOrNull(nextIndex ?: -1) == course)
+                }
             }
         }
         val unspecified = courses.filter { it.block.startSection < 1 }
@@ -699,67 +766,62 @@ private fun TodayTimelineCard(
     date: LocalDate,
     showTeacher: Boolean,
     onOpenSchedule: () -> Unit,
+    focused: Boolean = false,
 ) {
     val ds = LocalDs.current
     val status = course.statusAt(now, date)
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(AppUiTokens.CardPadding),
-        onClick = onOpenSchedule,
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                course.block.sectionLabel(),
-                fontSize = AppUiTokens.CaptionSize,
-                lineHeight = 20.sp,
-                color = ds.sub,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                status.label,
-                fontSize = AppUiTokens.CaptionSize,
-                lineHeight = 20.sp,
-                fontWeight = if (status == TodayCourseStatus.Ongoing) FontWeight.SemiBold else FontWeight.Normal,
-                color = when (status) {
-                    TodayCourseStatus.NotStarted -> ds.accent
-                    TodayCourseStatus.Ongoing -> ds.success
-                    TodayCourseStatus.Ended -> ds.sub
-                    TodayCourseStatus.Unknown -> ds.danger
-                },
-            )
+    val inClass = status == TodayCourseStatus.Ongoing
+    val boundary = if (inClass) course.end else course.start
+    val statusText = if (focused && boundary != null) {
+        "${if (inClass) "进行中" else "下一课"} · ${remainingTime(now.toLocalTime(), boundary, inClass)}"
+    } else status.label
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .heightIn(min = 68.dp)
+                .clickable(role = Role.Button, onClick = onOpenSchedule)
+                .padding(horizontal = AppUiTokens.TextInset, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.width(44.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                if (course.start != null && course.end != null) {
+                    Text(course.start.toString(), fontSize = 12.sp, lineHeight = 16.sp,
+                        fontWeight = FontWeight.Medium, color = ds.text, modifier = Modifier.wallpaperTextSurface())
+                    Text(course.end.toString(), fontSize = 12.sp, lineHeight = 16.sp, color = ds.sub,
+                        modifier = Modifier.wallpaperTextSurface())
+                } else {
+                    Text(course.block.sectionLabel(), fontSize = 12.sp, lineHeight = 16.sp, color = ds.sub,
+                        modifier = Modifier.wallpaperTextSurface())
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(course.block.name, fontSize = 16.sp, lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold, color = ds.text, modifier = Modifier.wallpaperTextSurface())
+                val metadata = listOf(course.block.room.ifBlank { "教室待定" },
+                    course.block.teacher.takeIf { showTeacher }.orEmpty())
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+                if (metadata.isNotBlank()) {
+                    Text(metadata, fontSize = 12.sp, lineHeight = 16.sp, color = ds.sub,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.wallpaperTextSurface())
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(course.block.sectionLabel(), fontSize = 11.sp, lineHeight = 15.sp, color = ds.sub,
+                        modifier = Modifier.wallpaperTextSurface())
+                    Text(statusText, fontSize = 11.sp, lineHeight = 15.sp,
+                        fontWeight = if (focused) FontWeight.Medium else FontWeight.Normal,
+                        modifier = Modifier.wallpaperTextSurface(),
+                        color = when (status) {
+                            TodayCourseStatus.NotStarted -> ds.accentText
+                            TodayCourseStatus.Ongoing -> ds.successText
+                            TodayCourseStatus.Ended -> ds.sub
+                            TodayCourseStatus.Unknown -> ds.danger
+                        })
+                }
+            }
         }
-        Text(
-            course.block.name,
-            fontSize = AppUiTokens.CardTitleSize,
-            lineHeight = 24.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = ds.text,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Text(
-            course.timeRange,
-            fontSize = 14.sp,
-            lineHeight = 21.sp,
-            fontWeight = FontWeight.Medium,
-            color = ds.text,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Text(
-            course.block.room.ifBlank { "教室待定" },
-            fontSize = 14.sp,
-            lineHeight = 21.sp,
-            color = ds.text,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        CardExpand(visible = showTeacher && course.block.teacher.isNotBlank()) {
-            Text(
-                course.block.teacher,
-                fontSize = AppUiTokens.CaptionSize,
-                lineHeight = 20.sp,
-                color = ds.sub,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
+        Box(Modifier.fillMaxWidth().padding(start = 66.dp, end = AppUiTokens.TextInset)
+            .height(0.5.dp).background(ds.sub.copy(alpha = if (ds.isDark) 0.16f else 0.10f)))
     }
 }
 
@@ -777,7 +839,7 @@ private fun TodayEmptyCard(title: String, message: String, action: String, onAct
             action,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
-            color = ds.accent,
+            color = ds.accentText,
             modifier = Modifier.padding(top = 8.dp),
         )
     }

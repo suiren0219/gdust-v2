@@ -74,7 +74,7 @@ internal fun TermDateField(
             Text("第一周周一", color = ds.sub, fontSize = AppUiTokens.FootnoteSize)
             Text(text, color = ds.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         }
-        Text("选择", color = ds.accent, fontSize = 14.sp)
+        Text("选择", color = ds.accentText, fontSize = 14.sp)
     }
     if (show) {
         TermDateDialog(

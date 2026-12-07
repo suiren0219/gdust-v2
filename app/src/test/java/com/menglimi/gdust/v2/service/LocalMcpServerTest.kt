@@ -6,6 +6,7 @@ import com.menglimi.gdust.v2.data.CalendarInfo
 import com.menglimi.gdust.v2.data.CourseBlock
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 import java.net.Socket
 import java.net.SocketException
 import java.nio.charset.StandardCharsets.UTF_8
@@ -83,7 +84,36 @@ class LocalMcpServerTest {
         val bytes = body.toByteArray(UTF_8)
         val header = "POST /mcp HTTP/1.1\r\nHost: $host\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n" +
             (authorization?.let { "Authorization: $it\r\n" } ?: "") + (origin?.let { "Origin: $it\r\n" } ?: "") + "\r\n"
-        socket.getOutputStream().apply { write(header.toByteArray(UTF_8)); write(bytes); flush() }
-        socket.getInputStream().readBytes().toString(UTF_8)
+        socket.getOutputStream().apply { write(header.toByteArray(UTF_8) + bytes); flush() }
+        val input = socket.getInputStream()
+        val response = ByteArrayOutputStream()
+        val ending = intArrayOf(13, 10, 13, 10)
+        var matched = 0
+        while (matched < ending.size) {
+            check(response.size() < LocalMcpContract.MAX_HEADER_BYTES) { "HTTP response headers exceed size limit" }
+            val next = input.read()
+            check(next >= 0) { "Truncated HTTP response headers" }
+            response.write(next)
+            matched = if (next == ending[matched]) matched + 1 else if (next == ending[0]) 1 else 0
+        }
+        val headers = response.toString("US-ASCII").dropLast(4).split("\r\n").drop(1)
+        check(headers.none { it.substringBefore(':').equals("Transfer-Encoding", ignoreCase = true) }) {
+            "Unsupported HTTP response Transfer-Encoding"
+        }
+        val lengths = headers.filter { it.substringBefore(':').equals("Content-Length", ignoreCase = true) }
+        check(lengths.size == 1) { "Missing or duplicate HTTP response Content-Length" }
+        val value = lengths.single().substringAfter(':', "").trim(' ', '\t')
+        val length = value.takeIf { it.isNotEmpty() && it.all { char -> char in '0'..'9' } }?.toIntOrNull()
+            ?: error("Invalid HTTP response Content-Length")
+        check(length <= 1024 * 1024) { "HTTP response Content-Length exceeds size limit" }
+        val responseBody = ByteArray(length)
+        var offset = 0
+        while (offset < length) {
+            val read = input.read(responseBody, offset, length - offset)
+            check(read > 0) { "Truncated HTTP response body" }
+            offset += read
+        }
+        response.write(responseBody)
+        response.toString(UTF_8.name())
     }
 }

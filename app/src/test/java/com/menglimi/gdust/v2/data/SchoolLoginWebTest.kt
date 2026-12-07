@@ -21,8 +21,28 @@ class SchoolLoginWebTest {
         assertEquals("portalRemote", callback.queryParameter("appId"))
         assertNull(callback.queryParameter("ticket"))
         assertNull(callback.queryParameter("loginCode"))
-        assertEquals(ChxSso.teachingWebUrl, SchoolLoginWeb.entry(SchoolService.TEACHING))
+        assertEquals(ChxSso.campusTeachingWebUrl, SchoolLoginWeb.entry(SchoolService.TEACHING))
+        assertEquals(
+            ChxSso.teachingWebUrl,
+            SchoolLoginWeb.entry(SchoolService.TEACHING, TeachingEntry.PUBLIC),
+        )
         assertEquals(ChxSso.fyssoUrl, SchoolLoginWeb.entry(SchoolService.CHX))
+    }
+
+    @Test
+    fun teachingEntriesAreFixedCasServicesWithoutReplayableTicketParameters() {
+        for (entry in listOf(TeachingEntry.CAMPUS, TeachingEntry.PUBLIC)) {
+            val url = SchoolLoginWeb.entry(SchoolService.TEACHING, entry).toHttpUrl()
+            assertEquals("https", url.scheme)
+            assertEquals("cas.gdust.edu.cn", url.host)
+            assertEquals("/lyuapServer/login", url.encodedPath)
+            assertTrue(url.queryParameter("service") in setOf(
+                "http://172.16.254.1/sso/lyiotlogin",
+                "http://gkjx.gdust.edu.cn/sso/lyiotlogin",
+            ))
+            assertNull(url.queryParameter("ticket"))
+            assertNull(url.queryParameter("loginCode"))
+        }
     }
 
     @Test

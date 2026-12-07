@@ -1,7 +1,7 @@
 // Todo grouping and storage are GDUST local logic; presentation uses NexioUI.
 package com.menglimi.gdust.v2.ui.screens
 
-import androidx.compose.foundation.background
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -10,21 +10,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,20 +33,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,7 +60,6 @@ import com.menglimi.gdust.v2.data.Todo
 import com.menglimi.gdust.v2.data.TodoKind
 import com.menglimi.gdust.v2.data.classifyNotificationTodo
 import com.menglimi.gdust.v2.data.groupTodos
-import com.menglimi.gdust.v2.ui.AiSparkleIcon
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
@@ -72,8 +71,8 @@ import com.haooz.nexioui.checkbox.Checkbox
 import com.haooz.nexioui.checkbox.CheckboxDefaults
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.ChevronForward
-import com.haooz.nexioui.icon.extended.Messages
 import com.haooz.nexioui.icon.extended.Delete
+import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText as Text
@@ -98,7 +97,12 @@ fun TodoScreen(
     var items by remember(store) { mutableStateOf(store.loadTodos()) }
     var todosReady by remember(store, active) { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
+    var showEditor by rememberSaveable { mutableStateOf(false) }
+    var draftError by rememberSaveable { mutableStateOf(false) }
+    var addedTodoId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     DisposableEffect(store, active) {
         val stop = if (active) store.observeTodos { items = store.loadTodos() } else null
         if (active) {
@@ -126,10 +130,10 @@ fun TodoScreen(
     var doneExpanded by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val widgetTodo = LocalWidgetTodoId.current
-    val requestedId = widgetTodo?.value
+    val requestedId = widgetTodo?.value ?: addedTodoId
     var highlightedId by remember { mutableStateOf<Long?>(null) }
     var highlightRemainingMs by remember(highlightedId) { mutableStateOf(3_000L) }
-    // 页头含统计卡，仍占一个 item；加上输入卡，分组起始索引保持为 2。
+    // 紧凑页头与添加入口各占一个 item，分组起始索引仍为 2。
     val targetIndex = requestedId?.let { id ->
         var index = 2
         var found: Int? = null
@@ -156,13 +160,16 @@ fun TodoScreen(
         val id = requestedId ?: return@LaunchedEffect
         val target = items.firstOrNull { it.id == id }
         if (target == null) {
-            widgetTodo?.value = null
+            if (widgetTodo?.value == id) widgetTodo.value = null
+            if (addedTodoId == id) addedTodoId = null
         } else if (target.done && !doneExpanded) {
             doneExpanded = true
         } else if (targetIndex != null) {
             listState.scrollToItem(targetIndex)
+            highlightRemainingMs = 3_000L
             highlightedId = id
-            widgetTodo?.value = null
+            if (widgetTodo?.value == id) widgetTodo.value = null
+            if (addedTodoId == id) addedTodoId = null
         }
     }
     LaunchedEffect(active, highlightedId) {
@@ -179,15 +186,31 @@ fun TodoScreen(
     val startOfToday = java.time.Instant.ofEpochMilli(nowMs)
         .atZone(java.time.ZoneId.systemDefault())
         .toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    fun dismissEditor() {
+        showEditor = false
+        draft = ""
+        draftError = false
+        keyboard?.hide()
+        focusManager.clearFocus()
+    }
+    LaunchedEffect(active) {
+        if (!active) dismissEditor()
+    }
 
     fun addDraft() {
+        if (!showEditor || !active) return
         val text = draft.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty()) {
+            draftError = true
+            return
+        }
         val (kind, course) = classifyNotificationTodo(text)
-        items = store.addTodo(text, kind = kind, course = course)
-        draft = ""
-        focusManager.clearFocus()
+        val updated = store.addTodo(text, kind = kind, course = course)
+        items = updated
+        // addTodo 把新项放在返回快照首位，用稳定 ID 复用小部件定位流程。
+        addedTodoId = updated.first().id
+        dismissEditor()
+        Toast.makeText(context, "待办已添加", Toast.LENGTH_SHORT).show()
     }
     fun setDone(id: Long, done: Boolean) {
         items = store.setTodoDone(id, done)
@@ -216,74 +239,36 @@ fun TodoScreen(
         verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
     ) {
         item(key = "todo-heading") {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
-                PageSubtitle("考试优先 · 按课程与截止时间整理")
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
-                ) {
-                    TodoMetricCard("待完成", groups.pendingCount, Modifier.weight(1f))
-                    TodoMetricCard("已完成", groups.completed.size, Modifier.weight(1f))
-                }
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                    onClick = onOpenAi,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(AiSparkleIcon, contentDescription = null, tint = ds.accent, modifier = Modifier.size(24.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("AI 学习助手", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
-                            Text("结合课表与待办整理学习计划", fontSize = AppUiTokens.CaptionSize, color = ds.sub,
-                                modifier = Modifier.padding(top = 4.dp))
-                        }
-                        Text("打开", fontSize = AppUiTokens.CaptionSize, color = ds.accent)
-                    }
-                }
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                    onClick = onOpenAiHistory,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(NexioIcons.Messages, contentDescription = null, tint = ds.sub, modifier = Modifier.size(22.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("历史对话", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.Medium, color = ds.text)
-                            Text("查看本机保存的 AI 旧会话", fontSize = AppUiTokens.CaptionSize, color = ds.sub,
-                                modifier = Modifier.padding(top = 4.dp))
-                        }
-                        Icon(NexioIcons.ChevronForward, contentDescription = null, tint = ds.sub, modifier = Modifier.size(18.dp))
-                    }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("待完成 ${groups.pendingCount} · 已完成 ${groups.completed.size}",
+                    fontSize = 14.sp, color = ds.sub)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingActionText("AI 学习助手", onClick = onOpenAi, modifier = Modifier.weight(1f))
+                    SettingActionText("历史对话", onClick = onOpenAiHistory, modifier = Modifier.weight(1f))
                 }
             }
         }
         item(key = "todo-input") {
-            AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                Text("添加待办", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
+            AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                        .clickable(role = Role.Button, onClickLabel = "打开添加待办编辑器") {
+                            draftError = false
+                            showEditor = true
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    BasicTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            .padding(vertical = 12.dp)
-                            .semantics { contentDescription = "待办内容" },
-                        textStyle = NexioTheme.textStyles.body1.copy(fontSize = 16.sp, color = ds.text),
-                        singleLine = true,
-                        cursorBrush = SolidColor(ds.accent),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { addDraft() }),
-                        decorationBox = { inner ->
-                            Box {
-                                if (draft.isEmpty()) Text("作业、考试或要做的事", fontSize = 16.sp, color = ds.sub)
-                                inner()
-                            }
-                        },
-                    )
-                    NexioActionButton("添加", enabled = draft.isNotBlank()) { addDraft() }
+                    Column(Modifier.weight(1f)) {
+                        Text("添加待办", fontSize = AppUiTokens.CardTitleSize,
+                            fontWeight = FontWeight.SemiBold, color = ds.accentText)
+                        Text("记录作业、考试或要做的事", fontSize = AppUiTokens.CaptionSize,
+                            color = ds.sub, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Icon(NexioIcons.ChevronForward, contentDescription = null,
+                        tint = ds.accentText, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -333,7 +318,7 @@ fun TodoScreen(
                         Text("已完成  ${groups.completed.size}", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold,
                             color = ds.text, modifier = Modifier.weight(1f).semantics { heading() })
                         Text(if (doneExpanded) "收起" else "展开", fontSize = AppUiTokens.CaptionSize,
-                            color = ds.accent, modifier = Modifier.padding(start = 12.dp))
+                            color = ds.accentText, modifier = Modifier.padding(start = 12.dp))
                     }
                     Text("已完成事项可以随时恢复", fontSize = AppUiTokens.CaptionSize, lineHeight = 20.sp,
                         color = ds.sub, modifier = Modifier.padding(top = 6.dp))
@@ -359,15 +344,73 @@ fun TodoScreen(
         }
     }
     }
+    TodoEditorDialog(
+        show = showEditor && active,
+        draft = draft,
+        invalid = draftError,
+        onDraftChange = { draft = it; draftError = false },
+        onDismiss = { dismissEditor() },
+        onSave = { addDraft() },
+    )
 }
 
 @Composable
-private fun TodoMetricCard(label: String, value: Int, modifier: Modifier = Modifier) {
+private fun TodoEditorDialog(
+    show: Boolean,
+    draft: String,
+    invalid: Boolean,
+    onDraftChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+) {
     val ds = LocalDs.current
-    AppCard(modifier = modifier, insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-        Text(label, fontSize = AppUiTokens.CaptionSize, color = ds.sub)
-        Text(value.toString(), fontSize = AppUiTokens.MetricSize, fontWeight = FontWeight.Bold, color = ds.text,
-            modifier = Modifier.padding(top = 8.dp))
+    OverlayDialog(
+        show = show,
+        title = "添加待办",
+        onDismissRequest = onDismiss,
+    ) {
+        val focusRequester = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(Unit) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // 与 NexioField 一致的左标签 / 右侧基础输入，补齐焦点与 IME 保存动作。
+            Row(Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("待办内容", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ds.text)
+                BasicTextField(
+                    value = draft,
+                    onValueChange = onDraftChange,
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                        .focusRequester(focusRequester)
+                        .semantics { contentDescription = "待办内容" },
+                    textStyle = NexioTheme.textStyles.body1.copy(
+                        fontSize = 16.sp, color = ds.text, textAlign = TextAlign.End),
+                    singleLine = true,
+                    cursorBrush = SolidColor(ds.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onSave() }),
+                    decorationBox = { inner ->
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                            if (draft.isEmpty()) Text("作业、考试或要做的事", fontSize = 14.sp,
+                                color = ds.sub, textAlign = TextAlign.End)
+                            inner()
+                        }
+                    },
+                )
+            }
+            if (invalid) {
+                Text("请输入待办内容", fontSize = 14.sp, color = ds.danger,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingActionText("取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                NexioActionButton("保存", modifier = Modifier.weight(1f), onClick = onSave)
+            }
+        }
     }
 }
 

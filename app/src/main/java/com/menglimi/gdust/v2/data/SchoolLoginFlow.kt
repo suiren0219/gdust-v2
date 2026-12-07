@@ -12,6 +12,10 @@ internal enum class SchoolConnection {
     PENDING, CONNECTING, AUTH_REQUIRED, VERIFIED, UNAVAILABLE, SKIPPED,
 }
 
+/** 业务拒绝与读取失败分别处理；无 Cookie 的 NOT_CONNECTED 不代表学校明确拒绝。 */
+internal fun schoolLoginProbeRequiresAuthentication(auth: ServiceAuthStatus, error: Throwable? = null): Boolean =
+    auth == ServiceAuthStatus.AUTH_REQUIRED || error is AuthFailed
+
 /**
  * 只接收各服务业务接口的验证结果；URL、Cookie 存在与网页加载完成都不是成功事件。
  *
@@ -101,10 +105,13 @@ internal class SchoolLoginFlow(
         return true
     }
 
-    fun authenticationRequired() {
-        if (!closed && pageFinished && !pageFailed && activeProbe == null) {
-            current?.let { connections[it] = SchoolConnection.AUTH_REQUIRED }
-        }
+    fun authenticationRequired(probe: Probe? = null): Boolean {
+        if (closed || complete || !pageFinished || pageFailed ||
+            (probe != null && !accepts(probe)) || (probe == null && activeProbe != null)) return false
+        revision++
+        activeProbe = null
+        connections[current!!] = SchoolConnection.AUTH_REQUIRED
+        return true
     }
 
     fun beginProbe(): Probe? {
@@ -146,6 +153,10 @@ internal class SchoolLoginFlow(
         advance()
     }
 
+    /** 完整流程在当前服务不可用后自动继续；单服务模式保留当前服务供用户重试。 */
+    fun continueAfterAutomaticFailure(): Boolean = onlyService == null && continueAfterFailure()
+
+    /** 非单服务模式可在任一服务不可用后继续下一服务；单服务模式调用后直接结束。 */
     fun continueAfterFailure(): Boolean {
         if (closed || complete || connection(current!!) != SchoolConnection.UNAVAILABLE) return false
         advance()
@@ -197,9 +208,15 @@ internal object SchoolLoginWeb {
     val portalLoginUrl: String = "https://cas.gdust.edu.cn/cas/?service=" +
         URLEncoder.encode(PORTAL_CALLBACK, "UTF-8")
 
-    fun entry(service: SchoolService): String = when (service) {
+    fun entry(
+        service: SchoolService,
+        teachingEntry: TeachingEntry = TeachingEntry.CAMPUS,
+    ): String = when (service) {
         SchoolService.PORTAL -> portalLoginUrl
-        SchoolService.TEACHING -> ChxSso.teachingWebUrl
+        SchoolService.TEACHING -> when (teachingEntry) {
+            TeachingEntry.CAMPUS -> ChxSso.campusTeachingWebUrl
+            TeachingEntry.PUBLIC -> ChxSso.teachingWebUrl
+        }
         SchoolService.CHX -> ChxSso.fyssoUrl
     }
 

@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_background">#0E0E10</color>
-    <color name="widget_card">#1C1C1E</color>
-    <color name="widget_text">#F2F2F7</color>
-    <color name="widget_sub">#9EFFFFFF</color>
-    <color name="widget_accent">#7AB0FF</color>
-    <color name="widget_accent_soft">#3D7AB0FF</color>
-    <color name="widget_danger">#FF6B6B</color>
-    <color name="widget_accent_text">#7AB0FF</color>
-    <color name="widget_danger_text">#FF6B6B</color>
+    <color name="widget_background">#1A1A1A</color>
+    <color name="widget_card">#1A1A1A</color>
+    <color name="widget_item">#262626</color>
+    <color name="widget_power_card">#242424</color>
+    <color name="widget_active">#1B2730</color>
+    <color name="widget_text">#EEEEEE</color>
+    <color name="widget_sub">#AAAAAA</color>
+    <color name="widget_accent">#4788FF</color>
+    <color name="widget_accent_soft">#2B3B54</color>
+    <color name="widget_danger">#F12522</color>
+    <color name="widget_accent_text">#649BFF</color>
+    <color name="widget_danger_text">#F44C4A</color>
 </resources>

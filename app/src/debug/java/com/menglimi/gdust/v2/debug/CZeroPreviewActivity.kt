@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.os.Bundle
 import android.view.MotionEvent
 import android.widget.FrameLayout
@@ -19,11 +22,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -37,6 +42,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -59,8 +66,14 @@ import com.menglimi.gdust.v2.data.PowerDetail
 import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
 import com.haooz.nexioui.scaffold.Scaffold as NexioScaffold
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.menglimi.gdust.v2.ui.AppMaterialStyle
+import com.menglimi.gdust.v2.ui.AppThemeMode
+import com.menglimi.gdust.v2.ui.AppWallpaperBackground
+import com.menglimi.gdust.v2.ui.AppWallpaperLayer
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.NexioAppTheme
+import com.menglimi.gdust.v2.ui.NexioPageScaffold
+import com.menglimi.gdust.v2.ui.WallpaperState
 import com.menglimi.gdust.v2.ui.rememberAppBackdrop
 import com.menglimi.gdust.v2.ui.nexio.NexioBottomBar
 import com.menglimi.gdust.v2.ui.schedule.ScheduleScreen
@@ -106,7 +119,7 @@ import java.util.UUID
 
 /** 仅 debug 的本机视觉入口；不借用 App.repo，不启动登录、同步或后台任务。 */
 class CZeroPreviewActivity : ComponentActivity() {
-    private lateinit var previewContext: Context
+    private lateinit var previewContext: PreviewContext
     private lateinit var repo: Repository
     private var request by mutableStateOf(PreviewRequest())
 
@@ -114,13 +127,32 @@ class CZeroPreviewActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         previewContext = PreviewContext(this)
-        seedPreview(previewContext, reset = savedInstanceState == null)
-        repo = Repository(previewContext)
         request = PreviewRequest.from(intent).copy(revision = savedInstanceState?.getInt("preview_revision") ?: 0)
+        seedPreview(previewContext, reset = savedInstanceState == null)
+        previewContext.setAppearance(request, savedInstanceState)
+        repo = Repository(previewContext)
         setContent {
             CompositionLocalProvider(LocalContext provides previewContext) {
-                NexioAppTheme {
-                    key(request) { PreviewPages(repo, request) }
+                key(
+                    request.revision, request.screen, request.kind, request.shape,
+                    request.width, request.height, request.section,
+                    request.material.key, request.theme.key, request.wallpaper,
+                ) {
+                    NexioAppTheme {
+                        val wallpaper = remember(request.wallpaper) {
+                            WallpaperState(
+                                bitmap = if (request.wallpaper == "demo") contrastPreviewWallpaper() else null,
+                                blur = 0f,
+                                dim = 0f,
+                                error = null,
+                                choose = {},
+                                clear = {},
+                                setBlur = {},
+                                setDim = {},
+                            )
+                        }
+                        AppWallpaperBackground(wallpaper) { PreviewPages(repo, request) }
+                    }
                 }
             }
         }
@@ -128,6 +160,7 @@ class CZeroPreviewActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("preview_revision", request.revision)
+        previewContext.saveAppearance(outState)
         super.onSaveInstanceState(outState)
     }
 
@@ -135,23 +168,120 @@ class CZeroPreviewActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         // adb 热启动也重新装载 fixture；旋转/深浅色重建则保留本次交互。
+        val nextRequest = PreviewRequest.from(intent).copy(revision = request.revision + 1)
         seedPreview(previewContext, reset = true)
+        previewContext.setAppearance(nextRequest)
         repo = Repository(previewContext)
-        request = PreviewRequest.from(intent).copy(revision = request.revision + 1)
+        request = nextRequest
     }
 }
 
 /** Store、Repository 及 WidgetDataSource 的 applicationContext 路径都留在隔离区。 */
 private class PreviewContext(base: Context) : ContextWrapper(base) {
+    private val cache by lazy {
+        PreviewAppearancePreferences(super.getSharedPreferences("czero_preview_gdust_cache", MODE_PRIVATE))
+    }
+
     override fun getApplicationContext(): Context = this
 
     override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
-        super.getSharedPreferences("czero_preview_$name", mode)
+        if (name == "gdust_cache") cache else super.getSharedPreferences("czero_preview_$name", mode)
+
+    fun setAppearance(request: PreviewRequest, restored: Bundle? = null) {
+        cache.edit()
+            .putString("ui_style", restored?.getString("preview_material") ?: request.material.key)
+            .putString("theme_mode", restored?.getString("preview_theme") ?: request.theme.key)
+            .putBoolean("monet_enabled", restored?.getBoolean("preview_monet", false) ?: false)
+            .apply()
+    }
+
+    fun saveAppearance(outState: Bundle) {
+        outState.putString("preview_material", cache.getString("ui_style", AppMaterialStyle.SOFT.key))
+        outState.putString("preview_theme", cache.getString("theme_mode", AppThemeMode.SYSTEM.key))
+        outState.putBoolean("preview_monet", cache.getBoolean("monet_enabled", false))
+    }
+}
+
+/** 仅外观键留在内存；fixture 仍使用原有隔离缓存，生产主题和设置监听同一个偏好入口。 */
+private class PreviewAppearancePreferences(private val delegate: SharedPreferences) : SharedPreferences by delegate {
+    private val defaults = mapOf<String, Any>(
+        "ui_style" to AppMaterialStyle.SOFT.key,
+        "theme_mode" to AppThemeMode.SYSTEM.key,
+        "monet_enabled" to false,
+    )
+    private val values = defaults.toMutableMap()
+    private val listeners = mutableSetOf<SharedPreferences.OnSharedPreferenceChangeListener>()
+
+    override fun getString(key: String, defValue: String?): String? =
+        if (key in defaults) values[key] as? String ?: defValue else delegate.getString(key, defValue)
+
+    override fun getBoolean(key: String, defValue: Boolean): Boolean =
+        if (key in defaults) values[key] as? Boolean ?: defValue else delegate.getBoolean(key, defValue)
+
+    override fun contains(key: String): Boolean = key in defaults || delegate.contains(key)
+
+    override fun getAll(): MutableMap<String, *> {
+        val all = delegate.all.toMutableMap()
+        all.putAll((this@PreviewAppearancePreferences).values)
+        return all
+    }
+
+    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        listeners += listener
+        delegate.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        listeners -= listener
+        delegate.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
+    override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+        private val editor = delegate.edit()
+        private val pending = mutableMapOf<String, Any>()
+
+        override fun putString(key: String, value: String?): SharedPreferences.Editor = apply {
+            if (key in defaults) pending[key] = value ?: defaults.getValue(key) else editor.putString(key, value)
+        }
+        override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor = apply {
+            if (key in defaults) pending[key] = value else editor.putBoolean(key, value)
+        }
+        override fun putStringSet(key: String, value: MutableSet<String>?): SharedPreferences.Editor = apply {
+            editor.putStringSet(key, value)
+        }
+        override fun putInt(key: String, value: Int): SharedPreferences.Editor = apply { editor.putInt(key, value) }
+        override fun putLong(key: String, value: Long): SharedPreferences.Editor = apply { editor.putLong(key, value) }
+        override fun putFloat(key: String, value: Float): SharedPreferences.Editor = apply { editor.putFloat(key, value) }
+        override fun remove(key: String): SharedPreferences.Editor = apply {
+            if (key in defaults) pending[key] = defaults.getValue(key) else editor.remove(key)
+        }
+        override fun clear(): SharedPreferences.Editor = apply {
+            editor.clear()
+            pending.putAll(defaults)
+        }
+        private fun publish() {
+            val changed = pending.filter { (key, value) -> values[key] != value }.keys
+            values.putAll(pending)
+            pending.clear()
+            changed.forEach { key ->
+                listeners.toList().forEach { it.onSharedPreferenceChanged(this@PreviewAppearancePreferences, key) }
+            }
+        }
+        override fun commit(): Boolean {
+            publish()
+            return editor.commit()
+        }
+        override fun apply() {
+            publish()
+            editor.apply()
+        }
+    }
 }
 
 private val mainPages = listOf("today", "schedule", "power", "todo")
-private val previewPages = mainPages + listOf("history", "widgets", "settings", "permission_settings", "profile", "about", "widget_render", "term_import", "identity", "identity_pending", "birthday", "desktop", "learning_result", "schedule_loading", "services", "service_status", "chx_entry", "chx_courses", "notices", "ai", "ai_settings", "login")
+private val previewPages = mainPages + listOf("history", "widgets", "settings", "permission_settings", "profile", "about", "widget_render", "term_import", "identity", "identity_pending", "birthday", "desktop", "learning_result", "schedule_loading", "services", "service_status", "chx_entry", "chx_courses", "notices", "ai", "ai_settings", "login", "surfaces")
 
+/** Intent：material=soft|liquid|frosted|none；主题依次读取 theme、theme_mode、boolean dark，默认 SYSTEM；wallpaper=none|demo（contrast 别名）。 */
 private data class PreviewRequest(
     val screen: String = "today",
     val kind: String = "schedule",
@@ -159,11 +289,15 @@ private data class PreviewRequest(
     val width: Int = 0,
     val height: Int = 0,
     val section: String? = null,
+    val material: AppMaterialStyle = AppMaterialStyle.SOFT,
+    val theme: AppThemeMode = AppThemeMode.SYSTEM,
+    val wallpaper: String = "none",
     val revision: Int = 0,
 ) {
     companion object {
         fun from(intent: Intent) = PreviewRequest(
             screen = intent.getStringExtra("screen")?.lowercase(Locale.ROOT)
+                ?.let { if (it == "cards") "surfaces" else it }
                 ?.takeIf { it in previewPages } ?: "today",
             kind = intent.getStringExtra("kind")?.lowercase(Locale.ROOT)
                 ?.takeIf { it in listOf("schedule", "power", "todo") } ?: "schedule",
@@ -172,9 +306,35 @@ private data class PreviewRequest(
             width = intent.getIntExtra("width", 0).takeIf { it in 57..420 } ?: 0,
             height = intent.getIntExtra("height", 0).takeIf { it in 48..600 } ?: 0,
             section = intent.getStringExtra("section"),
+            material = AppMaterialStyle.fromKey(intent.getStringExtra("material")),
+            theme = (intent.getStringExtra("theme") ?: intent.getStringExtra("theme_mode"))?.let {
+                AppThemeMode.fromKey(it)
+            } ?: if (intent.hasExtra("dark")) {
+                if (intent.getBooleanExtra("dark", false)) AppThemeMode.DARK else AppThemeMode.LIGHT
+            } else AppThemeMode.SYSTEM,
+            wallpaper = when (intent.getStringExtra("wallpaper")?.lowercase(Locale.ROOT)) {
+                "demo", "contrast" -> "demo"
+                else -> "none"
+            },
         )
     }
 }
+
+/** 固定黑白棋盘及彩色条带；仅在内存绘制，不读取文件、URI、系统壁纸或网络。 */
+private fun contrastPreviewWallpaper() = Bitmap.createBitmap(512, 1024, Bitmap.Config.ARGB_8888).apply {
+    val canvas = Canvas(this)
+    val paint = Paint()
+    for (row in 0 until 16) {
+        for (column in 0 until 8) {
+            paint.color = if ((row + column) % 2 == 0) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+            canvas.drawRect(column * 64f, row * 64f, (column + 1) * 64f, (row + 1) * 64f, paint)
+        }
+    }
+    paint.color = android.graphics.Color.CYAN
+    canvas.drawRect(96f, 0f, 120f, 1024f, paint)
+    paint.color = android.graphics.Color.MAGENTA
+    canvas.drawRect(384f, 0f, 408f, 1024f, paint)
+}.asImageBitmap()
 
 @Composable
 private fun PreviewPages(repo: Repository, request: PreviewRequest) {
@@ -236,11 +396,12 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
     ) {
         NexioScaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = LocalDs.current.bg,
+            containerColor = Color.Transparent,
             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         ) {
-            Box(Modifier.fillMaxSize().background(LocalDs.current.bg)) {
+            Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().layerBackdrop(previewBackdrop)) {
+                    AppWallpaperLayer()
                     key(screen) {
             when (screen) {
                 "today" -> TodayScreen(
@@ -350,6 +511,7 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                 "profile" -> ProfileScreen(repo, onBack = back)
                 "about" -> AboutScreen(repo, onBack = back)
                 "permission_settings" -> PermissionSettingsScreen(onBack = back)
+                "surfaces" -> OfflineCardPreview(request, onBack = back)
                 "widget_render" -> RealWidgetPreview(request.kind, request.shape, request.width, request.height)
                 "term_import" -> TermImportScreen(repo, onBack = back, onImported = { _, _ -> offlineAction() })
                 "schedule_loading" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -397,6 +559,53 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineCardPreview(request: PreviewRequest, onBack: () -> Unit) {
+    val ds = LocalDs.current
+    var clicks by rememberSaveable { mutableStateOf(0) }
+    NexioPageScaffold(title = "离线卡片预览", onBack = onBack) { contentPadding, _, _ ->
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding)
+                .padding(horizontal = nexioPagePadding()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "${request.material.key} · ${if (ds.isDark) "DARK" else "LIGHT"} · ${request.wallpaper}",
+                fontSize = 13.sp,
+                color = ds.sub,
+                modifier = Modifier.background(ds.bg).padding(8.dp),
+            )
+            listOf(
+                Triple("宽卡 · 2:1", 340.dp, 2f),
+                Triple("方卡 · 1:1", 200.dp, 1f),
+                Triple("高卡 · 1:2", 160.dp, 0.5f),
+            ).forEach { (label, maxWidth, ratio) ->
+                AppCard(
+                    modifier = Modifier.widthIn(max = maxWidth).fillMaxWidth().aspectRatio(ratio),
+                    insideMargin = PaddingValues(16.dp),
+                ) {
+                    Text(label, fontSize = 17.sp, color = ds.text)
+                    Text("46.8", fontSize = 34.sp, color = ds.text, modifier = Modifier.padding(top = 8.dp))
+                    Text("本机合成读数 · 长标题与多行说明的可读性检查", fontSize = 13.sp, color = ds.sub)
+                }
+            }
+            AppCard(
+                modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth().aspectRatio(2f),
+                cornerRadius = 28.dp,
+                insideMargin = PaddingValues(16.dp),
+                onClick = { clicks++ },
+            ) {
+                Text("自定义圆角 · 28dp", fontSize = 17.sp, color = ds.text)
+                Text("已点击 $clicks 次", fontSize = 22.sp, color = ds.text, modifier = Modifier.padding(top = 8.dp))
+                Text("点击检查计数更新与自定义圆角裁切。", fontSize = 13.sp, color = ds.sub)
             }
         }
     }

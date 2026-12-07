@@ -5,9 +5,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -245,25 +247,23 @@ fun PowerScreen(repo: Repository) {
                 }
             }
             Spacer(Modifier.height(AppUiTokens.CardGap))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
-                AppCard(Modifier.weight(1f), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
+                AppCard(Modifier.weight(1f).fillMaxHeight(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
                     PowerMetric("今日用电", detail?.todayUse?.let { "%.1f".format(it) } ?: "—", unit = "度")
                 }
-                AppCard(Modifier.weight(1f), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+                AppCard(Modifier.weight(1f).fillMaxHeight(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
                     PowerMetric("粗估可用", daysLeft?.let { "约 %.1f".format(it) } ?: "—", unit = "天",
                         warn = daysLeft?.let { it < 3 } == true)
+                    Text(
+                        estimate.state.explanation,
+                        fontSize = AppUiTokens.CaptionSize,
+                        lineHeight = 19.sp,
+                        color = secondary,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
             }
-            FootnoteText(
-                estimate.state.explanation,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            FootnoteText(
-                "${queryPreset.title} · " +
-                    (queryPlan.intervalMinutes?.let { "当前约每 $it 分钟采样" } ?: "仅手动刷新时采样") +
-                    "，保留最近 30 天。",
-                modifier = Modifier.padding(top = 4.dp, bottom = AppUiTokens.CardGap),
-            )
+            Spacer(Modifier.height(AppUiTokens.CardGap))
 
             if (weekUsage.days.isNotEmpty()) {
                 PowerWeekUsageCard(weekUsage)
@@ -308,6 +308,12 @@ fun PowerScreen(repo: Repository) {
                         }
                     }
                     Text(
+                        "${queryPreset.title} · " +
+                            (queryPlan.intervalMinutes?.let { "当前约每 $it 分钟采样" } ?: "仅手动刷新时采样") +
+                            "，保留最近 30 天。",
+                        fontSize = AppUiTokens.CaptionSize, lineHeight = 19.sp, color = secondary,
+                    )
+                    Text(
                         queryPlan.intervalMinutes?.let { "当前节奏约 $it 分钟 · ${queryPlan.reason}" } ?: queryPlan.reason,
                         fontSize = AppUiTokens.CaptionSize, color = secondary,
                     )
@@ -316,7 +322,7 @@ fun PowerScreen(repo: Repository) {
                             "低电量和掉电预警保留，同类提醒间隔 12 小时。",
                         fontSize = AppUiTokens.CaptionSize, lineHeight = 19.sp, color = secondary,
                     )
-                    if (intervalSaved) Text("已保存", fontSize = AppUiTokens.CaptionSize, color = ds.accent)
+                    if (intervalSaved) Text("已保存", fontSize = AppUiTokens.CaptionSize, color = ds.accentText)
                 }
             }
             Spacer(Modifier.height(AppUiTokens.CardGap))

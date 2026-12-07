@@ -63,7 +63,7 @@ fun ServiceStatusCard(
             Text("服务连接", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
             Text(
                 if (offlinePreview) "离线演示 · 状态为虚构数据，连接操作已禁用。"
-                else "门户、教务与学习通各自连接；验证或补连一项，不影响其他项。",
+                else "验证仅检查当前服务；连接会依次尝试门户、教务和学习通，教务优先校园网，失败后尝试公网。",
                 fontSize = 13.sp,
                 lineHeight = 20.sp,
                 color = ds.sub,
@@ -127,7 +127,7 @@ private fun ServiceStatusRow(
             lineHeight = 20.sp,
             color = when {
                 presentation.isError -> ds.danger
-                presentation.isGood -> ds.success
+                presentation.isGood -> ds.successText
                 else -> ds.sub
             },
         )

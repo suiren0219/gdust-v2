@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 小部件 picker 预览底：随系统深浅色切换的 CZeroX 实底卡 -->
+<!-- 4×2 与紧凑预览外层底色 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="@color/widget_card" />
-    <corners android:radius="24dp" />
+    <solid android:color="@color/widget_background" />
+    <corners android:radius="20dp" />
 </shape>

@@ -1,17 +1,50 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/preview_row_black" android:gravity="center_vertical"
-    android:orientation="horizontal" android:paddingHorizontal="12dp">
-    <TextView android:layout_width="38dp" android:layout_height="32dp" android:background="@drawable/preview_row_green_badge"
-        android:gravity="center" android:text="5" android:textColor="#FF000000" android:textSize="14sp" android:textStyle="bold" />
-    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-        android:orientation="vertical" android:paddingHorizontal="10dp">
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="完成第三章习题并整理错题" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="作业 · 今天 23:00" android:textColor="#FFFF6B6B" android:textSize="11sp" android:maxLines="1" />
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/preview_glass"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp">
+    <ImageView
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="10dp"
+        android:background="@drawable/preview_check" />
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="完成英语听力打卡"
+            android:textColor="@color/widget_text"
+            android:textSize="@dimen/widget_text_body"
+            android:maxLines="1"
+            android:ellipsize="end" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="英语 · 今天 18:00"
+            android:textColor="@color/widget_sub"
+            android:textSize="@dimen/widget_text_caption"
+            android:maxLines="1"
+            android:ellipsize="end" />
     </LinearLayout>
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="待办" android:textColor="#FF30D158" android:textSize="12sp" android:textStyle="bold" />
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/preview_badge"
+        android:paddingStart="8dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="3dp"
+        android:text="待办"
+        android:textColor="@color/widget_accent"
+        android:textSize="10sp"
+        android:maxLines="1" />
 </LinearLayout>

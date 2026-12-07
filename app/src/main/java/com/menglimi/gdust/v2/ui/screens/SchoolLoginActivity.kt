@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
+import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
@@ -23,19 +24,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -48,10 +48,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
@@ -66,6 +68,10 @@ import com.menglimi.gdust.v2.data.SchoolConnection
 import com.menglimi.gdust.v2.data.SchoolLoginFlow
 import com.menglimi.gdust.v2.data.SchoolLoginWeb
 import com.menglimi.gdust.v2.data.SchoolService
+import com.menglimi.gdust.v2.data.TeachingEntry
+import com.menglimi.gdust.v2.data.TeachingEntryFailure
+import com.menglimi.gdust.v2.data.TeachingEntryPolicy
+import com.menglimi.gdust.v2.data.schoolLoginProbeRequiresAuthentication
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppTheme
 import com.menglimi.gdust.v2.ui.LocalDs
@@ -79,7 +85,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.material3.Icon
-import com.haooz.nexioui.button.Button
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatIconButton
 import com.haooz.nexioui.button.FlatTextButton as TextButton
@@ -136,11 +141,12 @@ class SchoolLoginActivity : ComponentActivity() {
     private var currentPage by mutableStateOf<String?>(null)
     private var currentService by mutableStateOf<SchoolService?>(SchoolService.PORTAL)
     private var pageFailed = false
+    private var identityMismatch by mutableStateOf(false)
     private var openedChxHome = false
     private var teachingOnly = false
     private var singleService: SchoolService? = null
-    private var teachingEntry by mutableStateOf(ChxSso.teachingWebUrl)
-    private var triedCampus = false
+    private var teachingEntry by mutableStateOf(ChxSso.campusTeachingWebUrl)
+    private var teachingEntryPolicy = TeachingEntryPolicy()
     private var closing = false
     private var probeJob: Job? = null
     private var pageJob: Job? = null
@@ -152,6 +158,7 @@ class SchoolLoginActivity : ComponentActivity() {
         enableEdgeToEdge()
         repo = (application as App).repo
         val sameProcess = savedInstanceState?.getString("process_instance") == processInstance
+        identityMismatch = sameProcess && savedInstanceState?.getBoolean("identity_mismatch") == true
         val requestedStart = intent.getStringExtra(EXTRA_START_SERVICE)?.let { name ->
             SchoolService.entries.firstOrNull { it.name == name }
         } ?: SchoolService.PORTAL
@@ -159,10 +166,15 @@ class SchoolLoginActivity : ComponentActivity() {
             SchoolService.entries.firstOrNull { it.name == name }
         }
         teachingOnly = intent.getBooleanExtra(EXTRA_TEACHING_ONLY, false)
-        teachingEntry = savedInstanceState?.getString("teaching_entry")
+        teachingEntry = if (sameProcess) savedInstanceState?.getString("teaching_entry")
             ?.takeIf { it in setOf(ChxSso.teachingWebUrl, ChxSso.campusTeachingWebUrl, ChxSso.TEACHING_VPN_LOGIN) }
-            ?: ChxSso.teachingWebUrl
-        triedCampus = teachingEntry != ChxSso.teachingWebUrl
+            ?: ChxSso.campusTeachingWebUrl else ChxSso.campusTeachingWebUrl
+        teachingEntryPolicy = TeachingEntryPolicy(
+            savedAttempts = if (sameProcess) savedInstanceState?.getStringArrayList("teaching_attempts") else null,
+            current = savedInstanceState?.takeIf { sameProcess }?.getString("teaching_selection")
+                ?.let { saved -> TeachingEntry.entries.firstOrNull { it.name == saved } }
+                ?: if (teachingEntry == ChxSso.teachingWebUrl) TeachingEntry.PUBLIC else TeachingEntry.CAMPUS,
+        )
         sessionVersion = if (sameProcess) savedInstanceState!!.getLong("session_version") else repo.sessionVersion.value
         if (!repo.isCurrentSession(sessionVersion)) {
             finish()
@@ -227,14 +239,24 @@ class SchoolLoginActivity : ComponentActivity() {
                 SideEffect {
                     root.setBackgroundColor(ds.bg.toArgb())
                 }
+                var detailsExpanded by remember(currentService) { mutableStateOf(false) }
                 Column(Modifier.fillMaxWidth().background(ds.bg)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("学校统一登录", color = ds.text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                            Text(host.ifBlank { "门户 · 教务 · 学习通" }, color = ds.sub, fontSize = 12.sp, maxLines = 1)
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (pageError == null && (pageProgress < 100 || probing)) {
+                                    CircularProgressIndicator(Modifier.size(14.dp), color = ds.accent, strokeWidth = 2.dp)
+                                }
+                                Text(currentService?.let { "学校登录 · ${it.label}" } ?: "学校统一登录",
+                                    modifier = Modifier.weight(1f), color = ds.text, fontSize = 18.sp,
+                                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(host.ifBlank { "门户 · 教务 · 学习通" }, color = ds.sub,
+                                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        FlatIconButton(onClick = ::retryService, enabled = initialized,
+                        FlatIconButton(onClick = ::retryService, enabled = initialized && !identityMismatch,
                             minWidth = 44.dp, minHeight = 44.dp) {
                             Icon(NexioIcons.Refresh, "重试当前服务", Modifier.size(22.dp), tint = ds.text)
                         }
@@ -242,62 +264,89 @@ class SchoolLoginActivity : ComponentActivity() {
                             Icon(NexioIcons.Close, "关闭登录", Modifier.size(22.dp), tint = ds.text)
                         }
                     }
-                    SchoolLoginProgress(
-                        // 沿用现有可观察摘要刷新状态，不以网页加载进度推断认证结果。
-                        connections = remember(summary, initialized) {
-                            SchoolService.entries.associateWith { flow.connection(it) }
-                        },
-                        message = message,
-                        error = pageError,
-                        loading = pageProgress < 100 || probing,
-                        skipLabel = if (teachingOnly) "返回课表导入"
-                            else if (currentService == SchoolService.CHX) "稍后连接"
-                            else "跳过${currentService?.label.orEmpty()}",
-                        onSkip = if (initialized && currentService != null) ::skipService else null,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    )
-                    if (initialized && currentService == SchoolService.TEACHING) {
-                        Button(onClick = {
-                            teachingEntry = if (teachingEntry == ChxSso.teachingWebUrl)
-                                ChxSso.campusTeachingWebUrl else ChxSso.teachingWebUrl
-                            triedCampus = teachingEntry == ChxSso.campusTeachingWebUrl
-                            startCurrentService()
-                        }, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
-                            Text(if (teachingEntry == ChxSso.teachingWebUrl) "切换校园网教务入口" else "切换公网教务入口", fontSize = 13.sp)
-                        }
-                    }
-                    if (initialized && currentService == SchoolService.TEACHING && pageError != null) {
-                        Button(onClick = {
-                            triedCampus = true
-                            teachingEntry = ChxSso.TEACHING_VPN_LOGIN
-                            startCurrentService()
-                        }, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
-                            Text("使用校外 WebVPN", fontSize = 13.sp)
-                        }
-                    }
-                    if (initialized && currentService == SchoolService.CHX) {
-                        Button(onClick = {
-                            replaceWebView()
-                            navigate(ChxSso.DIRECT_LOGIN)
-                            summary = flow.summary()
-                        }, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
-                            Text("使用学习通账号登录", fontSize = 13.sp)
-                        }
-                    }
-                    if (initialized && currentService != null) {
-                        Button(onClick = ::skipService,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-                            Text(if (teachingOnly) "返回课表导入"
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // 唯一跳过入口独立于详情和横向滚动区，保留各模式的返回语义。
+                        if (initialized && currentService != null && !identityMismatch) {
+                            val skipDescription = if (teachingOnly) "返回课表导入"
                                 else if (singleService != null || currentService == SchoolService.CHX)
                                     "稍后连接${currentService?.label.orEmpty()}"
-                                else "暂时跳过${currentService?.label.orEmpty()}，继续连接", fontSize = 13.sp)
+                                else "暂时跳过${currentService?.label.orEmpty()}，继续连接"
+                            SchoolLoginAction(
+                                text = if (teachingOnly) "返回导入"
+                                    else if (singleService != null || currentService == SchoolService.CHX) "稍后连接"
+                                    else "跳过${currentService?.label.orEmpty()}",
+                                onClick = ::skipService,
+                                modifier = Modifier.semantics { contentDescription = skipDescription },
+                            )
                         }
+                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SchoolLoginAction(
+                                text = if (pageError != null) {
+                                    if (detailsExpanded) "收起错误" else "查看错误"
+                                } else if (detailsExpanded) "收起详情" else "登录详情",
+                                onClick = { detailsExpanded = !detailsExpanded },
+                                error = pageError != null,
+                                modifier = Modifier.semantics {
+                                    stateDescription = if (detailsExpanded) "已展开" else "已收起"
+                                },
+                            )
+                            if (initialized && !identityMismatch && currentService == SchoolService.TEACHING) {
+                                SchoolLoginAction(
+                                    text = if (teachingEntry == ChxSso.campusTeachingWebUrl) "切换公网教务入口" else "切换校园网教务入口",
+                                    onClick = {
+                                        val previous = if (teachingEntry == ChxSso.campusTeachingWebUrl)
+                                            TeachingEntry.CAMPUS else TeachingEntry.PUBLIC
+                                        teachingEntry = SchoolLoginWeb.entry(
+                                            SchoolService.TEACHING, teachingEntryPolicy.manualSwitch(previous),
+                                        )
+                                        startCurrentService()
+                                    },
+                                )
+                            }
+                            if (initialized && !identityMismatch && currentService == SchoolService.TEACHING && pageError != null) {
+                                SchoolLoginAction(text = "使用校外 WebVPN", onClick = {
+                                    teachingEntry = ChxSso.TEACHING_VPN_LOGIN
+                                    startCurrentService()
+                                })
+                            }
+                            if (initialized && !identityMismatch && currentService == SchoolService.CHX) {
+                                SchoolLoginAction(text = "使用学习通账号登录", onClick = {
+                                    replaceWebView()
+                                    navigate(ChxSso.DIRECT_LOGIN)
+                                    summary = flow.summary()
+                                })
+                            }
+                        }
+                    }
+                    CardExpand(visible = detailsExpanded) {
+                        SchoolLoginProgress(
+                            // 沿用现有可观察摘要刷新状态，不以网页加载进度推断认证结果。
+                            connections = remember(summary, initialized) {
+                                SchoolService.entries.associateWith { flow.connection(it) }
+                            },
+                            message = message,
+                            error = pageError,
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        )
                     }
                 }
             }
         }
         // 学校 CAS 使用 100vh。网页由原生布局测量，避免 Compose AndroidView 的零高视口。
-        val toolbarContainer = ScrollView(this).apply {
+        val toolbarContainer = object : ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                // 按避让系统栏、键盘后的实际余高限制整个头部；极短窗口也为网页保留至少一半。
+                val headerLimit = minOf(MeasureSpec.getSize(heightMeasureSpec) / 2,
+                    (240 * resources.displayMetrics.density).toInt())
+                val boundedHeightSpec = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED)
+                    heightMeasureSpec else MeasureSpec.makeMeasureSpec(headerLimit, MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, boundedHeightSpec)
+            }
+        }.apply {
             isFillViewport = false
             addView(toolbar, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
@@ -344,7 +393,7 @@ class SchoolLoginActivity : ComponentActivity() {
     }
 
     private fun navigate(url: String) {
-        if (closing || !flow.navigating(url)) return
+        if (closing || identityMismatch || !flow.navigating(url)) return
         cancelProbe()
         currentPage = null
         pageFailed = false
@@ -376,31 +425,53 @@ class SchoolLoginActivity : ComponentActivity() {
         parent.addView(web, index, params)
     }
 
+    private fun traceFlow(event: String) {
+        if (com.menglimi.gdust.v2.BuildConfig.DEBUG) {
+            android.util.Log.d("SchoolLoginFlow", "$event service=${flow.current?.name ?: "COMPLETE"} " +
+                "entry=${teachingEntryPolicy.current.name} states=${flow.snapshot().joinToString(",")}")
+        }
+    }
+
     private fun startCurrentService() {
         if (closing) return
         if (!currentSession()) return finishFlow()
         currentService = flow.current
         val service = currentService ?: return finishFlow()
+        if (identityMismatch) {
+            pageError = "学校网页账号与当前账号不同，请先退出当前账号再登录。"
+            pageProgress = 100
+            return
+        }
         message = when {
             singleService != null -> "正在连接${service.label}，验证完成后返回；其他服务保持原状态。"
             service == SchoolService.PORTAL -> "请在学校网页完成认证，随后自动连接教务和学习通。"
             else -> "正在复用学校网页会话连接${service.label}，请等待验证。"
         }
         openedChxHome = false
+        if (service == SchoolService.TEACHING) {
+            teachingEntryPolicy.firstAutomaticAttempt()?.let { entry ->
+                teachingEntry = SchoolLoginWeb.entry(service, entry)
+            }
+        }
+        traceFlow("start")
         replaceWebView()
         navigate(if (service == SchoolService.TEACHING) teachingEntry else SchoolLoginWeb.entry(service))
         summary = flow.summary()
     }
 
     private fun retryService() {
-        if (!initialized || closing || flow.complete) return
+        if (!initialized || closing || identityMismatch || flow.complete) return
         if (!currentSession()) return finishFlow()
-        // 从不 reload 含 ticket 的中转页，重试仍由 CAS 为此 service 生成新票。
+        // 显式重试开始新一轮教务尝试，从校园网入口重新申请票据。
+        if (flow.current == SchoolService.TEACHING) {
+            teachingEntryPolicy = TeachingEntryPolicy()
+            teachingEntry = ChxSso.campusTeachingWebUrl
+        }
         startCurrentService()
     }
 
     private fun skipService() {
-        if (!initialized || closing) return
+        if (!initialized || closing || identityMismatch) return
         if (!currentSession() || teachingOnly) return finishFlow()
         flow.skip()
         cancelProbe()
@@ -412,6 +483,7 @@ class SchoolLoginActivity : ComponentActivity() {
 
     private fun serviceVerified(probe: SchoolLoginFlow.Probe) {
         if (!validPage(probe) || !flow.verified(probe)) return
+        traceFlow("verified")
         // 当前协程会立即返回；脱开引用后下一站无需等待它的 finally。
         probeJob = null
         probing = false
@@ -425,42 +497,21 @@ class SchoolLoginActivity : ComponentActivity() {
     private fun handleLoadFailure(error: String) {
         if (closing || !initialized || pageFailed || flow.complete) return
         if (!currentSession()) return finishFlow()
-        failed(error)
-        web.stopLoading()
-        // 默认错误文档会显示带 ticket 的地址；恢复提示和操作由原生工具栏承载。
-        web.visibility = android.view.View.INVISIBLE
-        if (flow.current != SchoolService.TEACHING) return
-        if (!triedCampus) {
-            triedCampus = true
-            pageError = "$error 正在切换校园网教务入口…"
-            pageJob = lifecycleScope.launch {
-                delay(800L)
-                if (closing || !currentSession()) return@launch
-                teachingEntry = ChxSso.campusTeachingWebUrl
-                startCurrentService()
-            }
-        } else if (singleService == null) {
-            // 仅全流程在教务失败后自动继续学习通；单服务（含教务 only）停在本服务，
-            // 由用户选择重试或 WebVPN，不自动进入其他服务。
-            pageError = "$error 教务暂未连接，正在继续连接学习通。"
-            pageJob = lifecycleScope.launch {
-                delay(1_500L)
-                if (closing || !currentSession() || !flow.continueAfterFailure()) return@launch
-                startCurrentService()
-            }
-        }
+        failed(error, failure = TeachingEntryFailure.LOAD)
     }
 
-    /**
-     * 标记当前服务失败：业务明确拒绝（probe 返回 false / AuthFailed）记认证失败，
-     * 加载失败或未知（null）记不可用。取消（流已关闭或 probe 失效）不进入这里。
-     * [probe] 为空时取当前服务；单服务下两者一致。
-     */
+    /** 业务明确拒绝时停留当前服务；无会话、加载失败和未知结果保留有界自动回退。 */
     private fun failed(
         message: String, probe: SchoolLoginFlow.Probe? = null,
         authRequired: Boolean = false, recordConnection: Boolean = true,
+        failure: TeachingEntryFailure = TeachingEntryFailure.HEALTH_CHECK,
+        continueAutomatically: Boolean = true,
     ) {
-        if (closing || !initialized || !flow.unavailable(probe)) return
+        if (closing || !initialized) return
+        val authenticationRequired = authRequired || failure == TeachingEntryFailure.AUTHENTICATION_REQUIRED
+        val accepted = if (authenticationRequired) flow.authenticationRequired(probe) else flow.unavailable(probe)
+        if (!accepted) return
+        traceFlow(if (authenticationRequired) "authentication_required" else "unavailable")
         cancelProbe()
         cancelPageWatch()
         pageFailed = true
@@ -469,9 +520,42 @@ class SchoolLoginActivity : ComponentActivity() {
         pageError = message
         val service = probe?.service ?: flow.current
         if (recordConnection && service != null && currentSession()) {
-            if (authRequired) repo.recordServiceAuthRequired(service, sessionVersion)
+            if (authenticationRequired) repo.recordServiceAuthRequired(service, sessionVersion)
             else repo.recordServiceUnavailable(service, sessionVersion)
         }
+        web.stopLoading()
+        // 错误页可能带一次性票据，只显示原生错误说明，不保留错误文档。
+        web.visibility = android.view.View.INVISIBLE
+        if (!continueAutomatically || authenticationRequired || !currentSession()) return
+        val fallback = if (service == SchoolService.TEACHING && teachingEntry != ChxSso.TEACHING_VPN_LOGIN) {
+            teachingEntryPolicy.automaticFallbackAfterFailure(teachingEntryPolicy.current, failure)
+        } else null
+        if (fallback == null && singleService != null) return
+        if (fallback != null) {
+            teachingEntry = SchoolLoginWeb.entry(SchoolService.TEACHING, fallback)
+            traceFlow("teaching_fallback")
+            pageError = "$message 正在尝试${if (fallback == TeachingEntry.CAMPUS) "校园网" else "公网"}教务入口…"
+        } else {
+            pageError = "$message 本项暂未连接，继续尝试其余服务。"
+        }
+        val revision = pageRevision
+        pageJob = lifecycleScope.launch {
+            delay(800L)
+            if (closing || revision != pageRevision || !pageFailed || flow.current != service) return@launch
+            if (!currentSession()) return@launch finishFlow()
+            pageJob = null
+            if (fallback != null || flow.continueAfterAutomaticFailure()) {
+                traceFlow(if (fallback != null) "teaching_entry_retry" else "advance_after_failure")
+                startCurrentService()
+            }
+        }
+    }
+
+    private fun failedProbe(message: String, probe: SchoolLoginFlow.Probe, error: Exception? = null) {
+        failed(message, probe,
+            authRequired = schoolLoginProbeRequiresAuthentication(repo.serviceConnections.value[probe.service].auth, error),
+            recordConnection = false,
+            continueAutomatically = !identityMismatch)
     }
 
     private fun checkPage(url: String) {
@@ -480,6 +564,9 @@ class SchoolLoginActivity : ComponentActivity() {
         val service = flow.current ?: return
         if (SchoolLoginWeb.isAuthenticationPage(url)) {
             if (pageJob?.isActive == true) return
+            flow.authenticationRequired()
+            traceFlow("authentication_required")
+            summary = flow.summary()
             val revision = pageRevision
             message = "正在显示${service.label}认证页面…"
             val job = lifecycleScope.launch(start = CoroutineStart.LAZY) {
@@ -502,7 +589,7 @@ class SchoolLoginActivity : ComponentActivity() {
                     message = if (service == SchoolService.PORTAL) "请在下方学校页面认证，完成后会自动继续。"
                         else "学校仍要求${service.label}认证，请在此完成；网页会话会保留，完成后自动继续。"
                 } else {
-                    failed("认证页面未能正常显示，请点右上角重试，或暂时跳过当前服务。已连接的服务会保留。")
+                    pageError = "认证页面尚未显示可用内容，可重试或手动切换入口。请完成网页认证后继续。"
                 }
             }
             pageJob = job
@@ -531,7 +618,7 @@ class SchoolLoginActivity : ComponentActivity() {
                                 val accepted = repo.acceptPortalWebSession(token, sessionVersion)
                                 if (!validPage(probe)) return@launch
                                 if (accepted) serviceVerified(probe)
-                                else failed("门户尚未确认学校身份，请重试当前服务。", probe, recordConnection = false)
+                                else failedProbe("门户尚未确认学校身份，请重试当前服务。", probe)
                                 return@launch
                             }
                             delay(500)
@@ -542,8 +629,8 @@ class SchoolLoginActivity : ComponentActivity() {
                         val alive = repo.verifyTeachingWebSession(url, sessionVersion)
                         if (!validPage(probe)) return@launch
                         if (alive == true) serviceVerified(probe)
-                        else failed(if (alive == false) "教务尚未确认登录，请重试学校认证。"
-                            else "教务暂时未返回可验证数据，可重试或稍后连接。", probe, recordConnection = false)
+                        else failedProbe(if (alive == false) "教务尚未确认登录，请重试学校认证。"
+                            else "教务暂时未返回可验证数据，可重试或稍后连接。", probe)
                     }
                     SchoolService.CHX -> {
                         repeat(10) {
@@ -553,8 +640,8 @@ class SchoolLoginActivity : ComponentActivity() {
                                 if (!validPage(probe)) return@launch
                                 if (alive == true) serviceVerified(probe)
                                 else if (openedChxHome) {
-                                    failed(if (alive == false) "学习通尚未确认登录，请重试学校认证。"
-                                        else "学习通暂时无法验证，已连接的学校服务会保留。", probe, recordConnection = false)
+                                    failedProbe(if (alive == false) "学习通尚未确认登录，请重试学校认证。"
+                                        else "学习通暂时无法验证，已连接的学校服务会保留。", probe)
                                 } else {
                                     openedChxHome = true
                                     navigate(ChxSso.HOME)
@@ -575,10 +662,11 @@ class SchoolLoginActivity : ComponentActivity() {
                 throw cancelled
             } catch (error: Exception) {
                 if (validPage(probe)) {
-                    failed(if (error is AuthFailed) "${service.label}未接受当前登录，请重试学校认证。"
-                        else if (error.message == "学校网页账号与当前账号不同，请先退出当前账号再登录。") error.message.orEmpty()
+                    identityMismatch = error.message == "学校网页账号与当前账号不同，请先退出当前账号再登录。"
+                    failedProbe(if (error is AuthFailed) "${service.label}未接受当前登录，请重试学校认证。"
+                        else if (identityMismatch) error.message.orEmpty()
                         else "${service.label}暂时无法验证，可重试或继续连接其他服务。",
-                        probe, recordConnection = false)
+                        probe, error)
                 }
             } finally {
                 if (flow.endProbe(probe)) {
@@ -704,6 +792,7 @@ class SchoolLoginActivity : ComponentActivity() {
 
     private fun finishFlow() {
         if (closing || isFinishing || isDestroyed) return
+        traceFlow("finish")
         closing = true
         flow.close()
         preparationJob?.cancel()
@@ -728,8 +817,11 @@ class SchoolLoginActivity : ComponentActivity() {
         outState.putLong("session_version", sessionVersion)
         outState.putString("process_instance", processInstance)
         outState.putBoolean("flow_prepared", initialized)
+        outState.putBoolean("identity_mismatch", identityMismatch)
         outState.putLong("chx_version", chxVersion)
         outState.putString("teaching_entry", teachingEntry)
+        outState.putStringArrayList("teaching_attempts", ArrayList(teachingEntryPolicy.snapshot()))
+        outState.putString("teaching_selection", teachingEntryPolicy.current.name)
         outState.putStringArrayList("flow_connections", ArrayList(flow.snapshot()))
         // 不序列化网页历史：配置变化后从当前 service 重启，避免恢复并重放 ticket。
         super.onSaveInstanceState(outState)
@@ -761,82 +853,74 @@ class SchoolLoginActivity : ComponentActivity() {
 }
 
 @Composable
+private fun SchoolLoginAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    error: Boolean = false,
+) {
+    val ds = LocalDs.current
+    TextButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        minWidth = 64.dp,
+        minHeight = 44.dp,
+        cornerRadius = 100.dp,
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+        colors = ButtonDefaults.textButtonColors(color = ds.text, textColor = if (error) ds.danger else ds.text),
+        textStyle = TextStyle(fontSize = 13.sp, lineHeight = 19.sp),
+    )
+}
+
+@Composable
 private fun SchoolLoginProgress(
     connections: Map<SchoolService, SchoolConnection>,
     message: String,
     error: String?,
-    loading: Boolean,
-    skipLabel: String,
-    onSkip: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val ds = LocalDs.current
-    val compactHeight = LocalConfiguration.current.screenHeightDp < 480
     AppCard(
         modifier = modifier.padding(horizontal = 16.dp).widthIn(max = 680.dp)
             .fillMaxWidth().padding(bottom = 8.dp),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = if (compactHeight) 140.dp else 180.dp)
-                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SchoolService.entries.forEach { service ->
-                    val connection = connections.getValue(service)
-                    val status = when (connection) {
-                        SchoolConnection.PENDING -> "待处理"
-                        SchoolConnection.CONNECTING -> "当前连接"
-                        SchoolConnection.AUTH_REQUIRED -> "待认证"
-                        SchoolConnection.VERIFIED -> "已完成"
-                        SchoolConnection.UNAVAILABLE -> "未验证"
-                        SchoolConnection.SKIPPED -> "已跳过"
-                    }
-                    val markerColor = when (connection) {
-                        SchoolConnection.VERIFIED -> ds.successTint
-                        SchoolConnection.CONNECTING, SchoolConnection.AUTH_REQUIRED -> ds.accentSoft
-                        SchoolConnection.UNAVAILABLE -> ds.danger.copy(alpha = 0.12f)
-                        SchoolConnection.PENDING, SchoolConnection.SKIPPED -> ds.bg
-                    }
-                    Column(
-                        Modifier.weight(1f).semantics(mergeDescendants = true) {},
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.background(markerColor, CircleShape)
-                                .padding(horizontal = 6.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
-                                Text("${service.ordinal + 1}", color = ds.text, fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium)
-                            }
-                            Text(service.label, color = ds.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        }
-                        Text(status, color = if (connection == SchoolConnection.UNAVAILABLE) ds.danger else ds.sub,
-                            fontSize = 12.sp, lineHeight = 16.sp)
-                    }
+            // 错误优先展示；整个头部统一滚动，避免嵌套纵向滚动区。
+            Text(error ?: message, color = if (error != null) ds.danger else ds.sub,
+                fontSize = 13.sp, lineHeight = 19.sp)
+            SchoolService.entries.forEach { service ->
+                val connection = connections.getValue(service)
+                val status = when (connection) {
+                    SchoolConnection.PENDING -> "待处理"
+                    SchoolConnection.CONNECTING -> "当前连接"
+                    SchoolConnection.AUTH_REQUIRED -> "待认证"
+                    SchoolConnection.VERIFIED -> "已完成"
+                    SchoolConnection.UNAVAILABLE -> "未验证"
+                    SchoolConnection.SKIPPED -> "已跳过"
                 }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                val markerColor = when (connection) {
+                    SchoolConnection.VERIFIED -> ds.successTint
+                    SchoolConnection.CONNECTING, SchoolConnection.AUTH_REQUIRED -> ds.accentSoft
+                    SchoolConnection.UNAVAILABLE -> ds.danger.copy(alpha = 0.12f)
+                    SchoolConnection.PENDING, SchoolConnection.SKIPPED -> ds.bg
+                }
+                Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (loading && error == null) {
-                        CircularProgressIndicator(Modifier.size(14.dp), color = ds.accent, strokeWidth = 2.dp)
+                    Box(Modifier.background(markerColor, CircleShape)
+                        .padding(horizontal = 6.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
+                        Text("${service.ordinal + 1}", color = ds.text, fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium)
                     }
-                    Text(error ?: message, modifier = Modifier.weight(1f),
-                        color = if (error != null) ds.danger else ds.sub, fontSize = 13.sp, lineHeight = 19.sp)
-                }
-                if (onSkip != null) {
-                    TextButton(
-                        text = skipLabel,
-                        onClick = onSkip,
-                        minWidth = 64.dp,
-                        minHeight = 36.dp,
-                        cornerRadius = 100.dp,
-                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        colors = ButtonDefaults.textButtonColors(color = ds.text, textColor = ds.sub),
-                        textStyle = TextStyle(fontSize = 13.sp),
-                    )
+                    Text(service.label, modifier = Modifier.weight(1f), color = ds.text,
+                        fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(status, modifier = Modifier.weight(1f),
+                        color = if (connection == SchoolConnection.UNAVAILABLE) ds.danger else ds.sub,
+                        fontSize = 12.sp, lineHeight = 16.sp)
                 }
             }
         }

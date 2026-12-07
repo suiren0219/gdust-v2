@@ -1,21 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/preview_glass" android:orientation="vertical"
-    android:gravity="center_horizontal" android:padding="@dimen/widget_padding_tall">
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:paddingHorizontal="7dp" android:paddingVertical="3dp" android:background="@drawable/preview_badge"
-        android:text="第 1 周" android:textSize="@dimen/widget_text_caption" android:textStyle="bold"
-        android:textColor="@color/widget_accent_text" android:gravity="center" android:maxLines="1" />
-    <TextView android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1" />
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="3" android:textSize="@dimen/widget_text_tall_number" android:textStyle="bold"
-        android:textColor="@color/widget_text" android:gravity="center" android:maxLines="1" />
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="剩余课程" android:textSize="@dimen/widget_text_label" android:textColor="@color/widget_sub"
-        android:gravity="center" android:maxLines="2" android:ellipsize="end" />
-    <TextView android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1" />
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="今日剩 3 堂" android:textSize="@dimen/widget_text_caption" android:textColor="@color/widget_sub"
-        android:gravity="center" android:maxLines="2" android:ellipsize="end" />
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/preview_card"
+    android:orientation="vertical"
+    android:paddingStart="8dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="10dp">
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="周日"
+        android:textColor="@color/widget_text"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:includeFontPadding="false"
+        android:maxLines="1" />
+    <TextView
+        android:layout_width="1dp"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="高等\n数学"
+        android:textColor="@color/widget_text"
+        android:textSize="14sp"
+        android:includeFontPadding="false"
+        android:maxLines="2" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="08:30"
+        android:textColor="@color/widget_sub"
+        android:textSize="11sp"
+        android:includeFontPadding="false"
+        android:maxLines="1" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="A-301"
+        android:textColor="@color/widget_sub"
+        android:textSize="11sp"
+        android:includeFontPadding="false"
+        android:maxLines="1" />
+    <TextView
+        android:layout_width="1dp"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="余2堂"
+        android:textColor="@color/widget_sub"
+        android:textSize="10sp"
+        android:includeFontPadding="false"
+        android:maxLines="1" />
 </LinearLayout>
