@@ -230,7 +230,7 @@ fun ChxEntryScreen(
                     else -> connection.title
                 },
                 fontSize = AppUiTokens.StatusSize, fontWeight = FontWeight.SemiBold,
-                color = if (connection.verified) ds.accent else ds.text,
+                color = if (connection.verified) ds.accentText else ds.text,
                 modifier = Modifier.padding(top = 8.dp),
             )
             if (!offlinePreview && saved && repo.store.chxCookieAt > 0) {
@@ -329,7 +329,7 @@ fun ChxEntryScreen(
                 insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 onClick = { helpExpanded = !helpExpanded }, role = Role.Button,
                 title = "连接与帮助",
-                endActions = { Text(if (helpExpanded) "收起" else "展开", fontSize = 13.sp, color = ds.accent) },
+                endActions = { Text(if (helpExpanded) "收起" else "展开", fontSize = 13.sp, color = ds.accentText) },
             )
             CardExpand(visible = helpExpanded) {
                 onNotifications?.let { callback ->
@@ -420,7 +420,7 @@ internal fun ChxReadDetails(message: String) {
         insideMargin = PaddingValues(vertical = 12.dp),
         onClick = { expanded = !expanded }, role = Role.Button,
     ) {
-        Text(if (expanded) "收起详情" else "查看详情", fontSize = 14.sp, color = ds.accent)
+        Text(if (expanded) "收起详情" else "查看详情", fontSize = 14.sp, color = ds.accentText)
     }
     if (expanded) Text(message, fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub)
 }

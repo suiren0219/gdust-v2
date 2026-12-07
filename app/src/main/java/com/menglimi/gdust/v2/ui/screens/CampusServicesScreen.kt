@@ -254,7 +254,7 @@ internal fun ServiceActionRow(
         Text(title, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
         Text(description, fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
             modifier = Modifier.padding(top = 4.dp))
-        if (detail != null) Text(detail, fontSize = 13.sp, color = ds.accent,
+        if (detail != null) Text(detail, fontSize = 13.sp, color = ds.accentText,
             modifier = Modifier.padding(top = 4.dp))
     }
 }

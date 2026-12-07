@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
@@ -186,6 +187,10 @@ class WallpaperState internal constructor(
 
 val LocalWallpaperState = androidx.compose.runtime.staticCompositionLocalOf<WallpaperState?> { null }
 
+/** 保留用户遮罩强度，深色压暗、浅色柔雾提亮。 */
+internal fun wallpaperScrimColor(isDark: Boolean, dim: Float): Color =
+    (if (isDark) Color.Black else Color.White).copy(alpha = dim.coerceIn(0f, 0.85f))
+
 /** 只记录壁纸的独立兄弟图层，卡片采样不会再包含卡片自身。 */
 internal val LocalWallpaperBackdrop = androidx.compose.runtime.staticCompositionLocalOf<GlassBackdrop?> { null }
 
@@ -204,7 +209,7 @@ fun AppWallpaperLayer(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().blur(state.blur.dp.coerceIn(0.dp, 40.dp)),
             )
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = state.dim.coerceIn(0f, 0.85f))))
+            Box(Modifier.fillMaxSize().background(wallpaperScrimColor(ds.isDark, state.dim)))
         }
     }
 }
@@ -233,13 +238,29 @@ fun AppWallpaperBackground(
 fun hasActiveWallpaper(): Boolean = LocalWallpaperState.current?.bitmap != null
 
 @Composable
-fun wallpaperSurfaceColor(base: Color = LocalDs.current.card): Color =
-    if (hasActiveWallpaper()) base.copy(alpha = if (LocalDs.current.isDark) 0.78f else 0.84f) else base
+fun wallpaperSurfaceColor(base: Color = LocalDs.current.card): Color {
+    val ds = LocalDs.current
+    val wallpaper = LocalWallpaperState.current
+    if (wallpaper?.bitmap == null) return base
+    val alpha = remember(base, ds, wallpaper.dim) {
+        wallpaperTextSurfaceAlpha(base, ds, wallpaper.dim)
+    }
+    return base.copy(alpha = alpha)
+}
 
 /** 裸露在壁纸上的说明文字使用主题底衬，避免依赖图片本身的明暗。 */
 @Composable
 fun Modifier.wallpaperTextSurface(): Modifier =
     if (hasActiveWallpaper()) background(wallpaperSurfaceColor(), RoundedCornerShape(10.dp)) else this
+
+/** 相关文字共用受保护的区域材质；无壁纸时保留原有主题布局。 */
+@Composable
+fun Modifier.wallpaperRegionSurface(cornerRadius: Dp = AppUiTokens.CardCorner): Modifier =
+    if (hasActiveWallpaper()) appCardSurface(
+        cornerRadius = cornerRadius,
+        color = LocalDs.current.card,
+        protectWallpaperText = true,
+    ) else this
 
 /** All business pages share the app theme surface; the wallpaper is drawn by the root background layer. */
 @Composable

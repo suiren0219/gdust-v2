@@ -35,6 +35,14 @@ data class Ds(
     val inset: Color,
 ) {
     val brandBlue: Color get() = accent
+    /** 文字与图形强调色分离；每个不可变实例只计算一次，copy 后重新计算。 */
+    val accentText: Color by lazy { readableText(accent) }
+    val successText: Color by lazy { readableText(success) }
+
+    internal fun readableText(color: Color): Color = readableSemanticText(
+        color, listOf(bg, card, inset, breakBar, accentSoft, successTint),
+        preferredSurface = card, preferredRatio = 6f,
+    )
     /** 主操作按钮保持白字可读；默认蓝沿用现有值，Monet 主色按需压暗。 */
     val primaryAction: Color get() = if (accent == Color(0xFF0A84FF)) Color(0xFF0066CC) else readablePrimaryAction(accent)
     /** 危险操作按钮使用满足白字对比度的深红底，不影响错误状态文字色。 */
@@ -156,6 +164,36 @@ internal fun readablePrimaryAction(accent: Color): Color {
     return action
 }
 
+internal fun textContrast(foreground: Color, surface: Color): Float {
+    val a = foreground.compositeOver(surface).luminance()
+    val b = surface.luminance()
+    return (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+}
+
+/** 保留色相并调整 HCT tone；无共同解时返回候选中最好的最差比值，不承诺达标。 */
+internal fun readableSemanticText(
+    foreground: Color,
+    surfaces: List<Color>,
+    minRatio: Float = 4.5f,
+    preferredSurface: Color? = null,
+    preferredRatio: Float = minRatio,
+): Color {
+    require(minRatio in 1f..21f && preferredRatio in minRatio..21f)
+    if (surfaces.isEmpty() || surfaces.all { textContrast(foreground, it) >= minRatio }) return foreground
+    val original = Hct.fromInt(foreground.toArgb())
+    val candidates = (0..100).map { tone ->
+        Color(Hct.from(original.hue, original.chroma, tone.toDouble()).toInt()).copy(alpha = foreground.alpha)
+    }
+    fun worst(color: Color): Float = surfaces.minOf { textContrast(color, it) }
+    val readable = candidates.filter { worst(it) >= minRatio + 0.01f }
+    val preferred = if (preferredSurface == null) readable else readable.filter {
+        textContrast(it, preferredSurface) >= preferredRatio
+    }
+    val eligible = preferred.ifEmpty { readable }
+    return eligible.minByOrNull { kotlin.math.abs(Hct.fromInt(it.toArgb()).tone - original.tone) }
+        ?: (candidates + foreground).maxBy { worst(it) }
+}
+
 /** 由主题色板生成卡片、强调色与说明色；无 Monet 时保留当前 GDUST 设计令牌。 */
 fun dsFor(dark: Boolean, colors: NexioColorScheme = nexioColors(dark)): Ds = Ds(
     bg = colors.background,
@@ -170,7 +208,7 @@ fun dsFor(dark: Boolean, colors: NexioColorScheme = nexioColors(dark)): Ds = Ds(
     danger = colors.error,
     isDark = dark,
     inset = if (dark && colors.primary == Color(0xFF0A84FF)) Color(0xFF2E2E2E) else colors.surfaceContainerHigh,
-)
+).let { ds -> ds.copy(danger = ds.readableText(colors.error)) }
 
 /** Material 排版统一：主文字与页面底色保持高对比。 */
 @Composable

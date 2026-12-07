@@ -81,7 +81,6 @@ import com.menglimi.gdust.v2.data.UniversityKnowledge
 import com.menglimi.gdust.v2.data.buildStudentContext
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
-import com.menglimi.gdust.v2.ui.hasActiveWallpaper
 import com.menglimi.gdust.v2.ui.LocalAiChatGlassCards
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
@@ -113,7 +112,7 @@ fun AiChatScreen(
 ) {
     val ds = LocalDs.current
     val active = LocalPageActive.current
-    val enableGlassCards = hasActiveWallpaper() && !LocalMaterialNoneEnabled.current &&
+    val enableGlassCards = !LocalMaterialNoneEnabled.current &&
         NexioMaterial.glassEffectsEnabled() && NexioMaterial.glassBlurDp() > 0f &&
         isRenderEffectSupported()
     val preview = offlinePreview || com.menglimi.gdust.v2.BuildConfig.PREVIEW_TARGET

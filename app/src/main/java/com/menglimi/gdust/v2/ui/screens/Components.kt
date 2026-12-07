@@ -116,18 +116,24 @@ fun PageTitle(title: String, subtitle: String? = null, onBack: (() -> Unit)? = n
     }
 }
 
-/** 分组标题，与折叠大标题左缘对齐；[trailing] 为右侧计数等短说明。 */
+/** 分组标题；已由外层区域保护时可关闭 [protectFromWallpaper]，避免重复底衬。 */
 @Composable
-fun SectionHeader(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
+fun SectionHeader(
+    text: String,
+    modifier: Modifier = Modifier,
+    trailing: String? = null,
+    protectFromWallpaper: Boolean = true,
+) {
     val ds = LocalDs.current
     val color = if (hasActiveWallpaper()) ds.text else ds.sub
+    val textSurface = if (protectFromWallpaper) Modifier.wallpaperTextSurface() else Modifier
     val margin = PaddingValues(horizontal = AppUiTokens.TextInset, vertical = 8.dp)
     if (trailing == null) {
         SmallTitle(
             text = text,
             textColor = color,
             insideMargin = margin,
-            modifier = modifier.padding(top = 6.dp).wallpaperTextSurface().semantics { heading() },
+            modifier = modifier.padding(top = 6.dp).then(textSurface).semantics { heading() },
         )
         return
     }
@@ -140,14 +146,14 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier, trailing: String?
             text = text,
             textColor = color,
             insideMargin = margin,
-            modifier = Modifier.weight(1f, fill = false).wallpaperTextSurface().semantics { heading() },
+            modifier = Modifier.weight(1f, fill = false).then(textSurface).semantics { heading() },
         )
         Text(
             text = trailing,
             fontSize = AppUiTokens.CaptionSize,
             color = color,
             maxLines = 1,
-            modifier = Modifier.wallpaperTextSurface().padding(margin),
+            modifier = textSurface.padding(margin),
         )
     }
 }

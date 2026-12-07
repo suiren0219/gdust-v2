@@ -199,7 +199,7 @@ fun LoginScreen(
                 .clickable(role = Role.Button, onClick = onPreview),
             contentAlignment = Alignment.CenterStart,
         ) {
-            FootnoteText("先看看界面（不登录）›", color = ds.accent)
+            FootnoteText("先看看界面（不登录）›", color = ds.accentText)
         }
 
         // 未登录也能进入设置和关于页。
@@ -208,7 +208,7 @@ fun LoginScreen(
                 .clickable(role = Role.Button, onClick = onOpenSettings),
             contentAlignment = Alignment.CenterStart,
         ) {
-            FootnoteText("设置 ›", color = ds.accent)
+            FootnoteText("设置 ›", color = ds.accentText)
         }
         Spacer(Modifier.height(16.dp))
     }
