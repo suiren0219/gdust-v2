@@ -71,6 +71,7 @@ import com.menglimi.gdust.v2.data.SchoolService
 import com.menglimi.gdust.v2.data.TeachingEntry
 import com.menglimi.gdust.v2.data.TeachingEntryFailure
 import com.menglimi.gdust.v2.data.TeachingEntryPolicy
+import com.menglimi.gdust.v2.data.schoolLoginProbeRequiresAuthentication
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppTheme
 import com.menglimi.gdust.v2.ui.LocalDs
@@ -499,19 +500,18 @@ class SchoolLoginActivity : ComponentActivity() {
         failed(error, failure = TeachingEntryFailure.LOAD)
     }
 
-    /**
-     * 标记当前服务失败：业务明确拒绝（probe 返回 false / AuthFailed）记认证失败，
-     * 加载失败或未知（null）记不可用。取消（流已关闭或 probe 失效）不进入这里。
-     * [probe] 为空时取当前服务；单服务下两者一致。
-     */
+    /** 业务明确拒绝时停留当前服务；无会话、加载失败和未知结果保留有界自动回退。 */
     private fun failed(
         message: String, probe: SchoolLoginFlow.Probe? = null,
         authRequired: Boolean = false, recordConnection: Boolean = true,
         failure: TeachingEntryFailure = TeachingEntryFailure.HEALTH_CHECK,
         continueAutomatically: Boolean = true,
     ) {
-        if (closing || !initialized || !flow.unavailable(probe)) return
-        traceFlow("unavailable")
+        if (closing || !initialized) return
+        val authenticationRequired = authRequired || failure == TeachingEntryFailure.AUTHENTICATION_REQUIRED
+        val accepted = if (authenticationRequired) flow.authenticationRequired(probe) else flow.unavailable(probe)
+        if (!accepted) return
+        traceFlow(if (authenticationRequired) "authentication_required" else "unavailable")
         cancelProbe()
         cancelPageWatch()
         pageFailed = true
@@ -520,14 +520,13 @@ class SchoolLoginActivity : ComponentActivity() {
         pageError = message
         val service = probe?.service ?: flow.current
         if (recordConnection && service != null && currentSession()) {
-            if (authRequired) repo.recordServiceAuthRequired(service, sessionVersion)
+            if (authenticationRequired) repo.recordServiceAuthRequired(service, sessionVersion)
             else repo.recordServiceUnavailable(service, sessionVersion)
         }
         web.stopLoading()
         // 错误页可能带一次性票据，只显示原生错误说明，不保留错误文档。
         web.visibility = android.view.View.INVISIBLE
-        if (!continueAutomatically || authRequired ||
-            failure == TeachingEntryFailure.AUTHENTICATION_REQUIRED || !currentSession()) return
+        if (!continueAutomatically || authenticationRequired || !currentSession()) return
         val fallback = if (service == SchoolService.TEACHING && teachingEntry != ChxSso.TEACHING_VPN_LOGIN) {
             teachingEntryPolicy.automaticFallbackAfterFailure(teachingEntryPolicy.current, failure)
         } else null
@@ -550,6 +549,13 @@ class SchoolLoginActivity : ComponentActivity() {
                 startCurrentService()
             }
         }
+    }
+
+    private fun failedProbe(message: String, probe: SchoolLoginFlow.Probe, error: Exception? = null) {
+        failed(message, probe,
+            authRequired = schoolLoginProbeRequiresAuthentication(repo.serviceConnections.value[probe.service].auth, error),
+            recordConnection = false,
+            continueAutomatically = !identityMismatch)
     }
 
     private fun checkPage(url: String) {
@@ -612,7 +618,7 @@ class SchoolLoginActivity : ComponentActivity() {
                                 val accepted = repo.acceptPortalWebSession(token, sessionVersion)
                                 if (!validPage(probe)) return@launch
                                 if (accepted) serviceVerified(probe)
-                                else failed("门户尚未确认学校身份，请重试当前服务。", probe, recordConnection = false)
+                                else failedProbe("门户尚未确认学校身份，请重试当前服务。", probe)
                                 return@launch
                             }
                             delay(500)
@@ -623,8 +629,8 @@ class SchoolLoginActivity : ComponentActivity() {
                         val alive = repo.verifyTeachingWebSession(url, sessionVersion)
                         if (!validPage(probe)) return@launch
                         if (alive == true) serviceVerified(probe)
-                        else failed(if (alive == false) "教务尚未确认登录，请重试学校认证。"
-                            else "教务暂时未返回可验证数据，可重试或稍后连接。", probe, recordConnection = false)
+                        else failedProbe(if (alive == false) "教务尚未确认登录，请重试学校认证。"
+                            else "教务暂时未返回可验证数据，可重试或稍后连接。", probe)
                     }
                     SchoolService.CHX -> {
                         repeat(10) {
@@ -634,8 +640,8 @@ class SchoolLoginActivity : ComponentActivity() {
                                 if (!validPage(probe)) return@launch
                                 if (alive == true) serviceVerified(probe)
                                 else if (openedChxHome) {
-                                    failed(if (alive == false) "学习通尚未确认登录，请重试学校认证。"
-                                        else "学习通暂时无法验证，已连接的学校服务会保留。", probe, recordConnection = false)
+                                    failedProbe(if (alive == false) "学习通尚未确认登录，请重试学校认证。"
+                                        else "学习通暂时无法验证，已连接的学校服务会保留。", probe)
                                 } else {
                                     openedChxHome = true
                                     navigate(ChxSso.HOME)
@@ -657,11 +663,10 @@ class SchoolLoginActivity : ComponentActivity() {
             } catch (error: Exception) {
                 if (validPage(probe)) {
                     identityMismatch = error.message == "学校网页账号与当前账号不同，请先退出当前账号再登录。"
-                    failed(if (error is AuthFailed) "${service.label}未接受当前登录，请重试学校认证。"
-                        else if (error.message == "学校网页账号与当前账号不同，请先退出当前账号再登录。") error.message.orEmpty()
+                    failedProbe(if (error is AuthFailed) "${service.label}未接受当前登录，请重试学校认证。"
+                        else if (identityMismatch) error.message.orEmpty()
                         else "${service.label}暂时无法验证，可重试或继续连接其他服务。",
-                        probe, recordConnection = false,
-                        continueAutomatically = error.message != "学校网页账号与当前账号不同，请先退出当前账号再登录。")
+                        probe, error)
                 }
             } finally {
                 if (flow.endProbe(probe)) {

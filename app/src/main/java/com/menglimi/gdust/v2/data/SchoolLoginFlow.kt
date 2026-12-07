@@ -12,6 +12,10 @@ internal enum class SchoolConnection {
     PENDING, CONNECTING, AUTH_REQUIRED, VERIFIED, UNAVAILABLE, SKIPPED,
 }
 
+/** 业务拒绝与读取失败分别处理；无 Cookie 的 NOT_CONNECTED 不代表学校明确拒绝。 */
+internal fun schoolLoginProbeRequiresAuthentication(auth: ServiceAuthStatus, error: Throwable? = null): Boolean =
+    auth == ServiceAuthStatus.AUTH_REQUIRED || error is AuthFailed
+
 /**
  * 只接收各服务业务接口的验证结果；URL、Cookie 存在与网页加载完成都不是成功事件。
  *
@@ -101,10 +105,13 @@ internal class SchoolLoginFlow(
         return true
     }
 
-    fun authenticationRequired() {
-        if (!closed && pageFinished && !pageFailed && activeProbe == null) {
-            current?.let { connections[it] = SchoolConnection.AUTH_REQUIRED }
-        }
+    fun authenticationRequired(probe: Probe? = null): Boolean {
+        if (closed || complete || !pageFinished || pageFailed ||
+            (probe != null && !accepts(probe)) || (probe == null && activeProbe != null)) return false
+        revision++
+        activeProbe = null
+        connections[current!!] = SchoolConnection.AUTH_REQUIRED
+        return true
     }
 
     fun beginProbe(): Probe? {
