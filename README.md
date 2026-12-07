@@ -2,7 +2,7 @@
 
 面向广东科技学院学生的开源 Android 应用，提供课表、校园服务、宿舍电量和待办。项目由个人维护，与学校官方无关。学校信息以官网为准。[广东科技学院官网](https://www.gdust.edu.cn/)
 
-本仓库是 `gdust-v2` 的唯一主仓；主 Android 应用为 alpha.28。`nexio/` 保留 Nexio 最新跨端独立子工程，`legacy/kedian/` 保留旧合体 App/CLI 形态；两者尚未统一数据，也不代表所有功能已迁入主 App。
+本仓库是 `gdust-v2` 的唯一主仓；主 Android 应用当前源码版本为 `20261207-234434`（versionCode `20261207`），实际发布状态以 Releases 为准。`nexio/` 保留 Nexio 最新跨端独立子工程，`legacy/kedian/` 保留旧合体 App/CLI 形态；两者尚未统一数据，也不代表所有功能已迁入主 App。
 
 ## 下载
 
