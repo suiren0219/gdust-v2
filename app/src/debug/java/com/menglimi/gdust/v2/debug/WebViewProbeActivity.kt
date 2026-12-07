@@ -29,6 +29,7 @@ import androidx.compose.ui.viewinterop.AndroidView
  *
  * mode:
  *   school              直接打开实际统一登录 Activity，不注入账号或伪造认证结果
+ *   exit-info           读取本应用最近一次 ANR 的主线程栈，不输出其他应用或账号数据
  *   bare                裸 WebView（对照，已知正常）
  *   full                裸 WebView + 与联动页相同的 WebSettings（对照，已知正常）
  *   compose-box         Box 里 AndroidView（最小复现，已知白屏）
@@ -46,6 +47,23 @@ class WebViewProbeActivity : ComponentActivity() {
         WebView.setWebContentsDebuggingEnabled(true)
 
         val mode = intent.getStringExtra("mode") ?: "bare"
+        if (mode == "exit-info") {
+            val activityManager = getSystemService(android.app.ActivityManager::class.java)
+            Thread {
+                val exits = activityManager.getHistoricalProcessExitReasons(packageName, 0, 10)
+                val anr = exits.firstOrNull { it.reason == android.app.ApplicationExitInfo.REASON_ANR }
+                android.util.Log.i("SchoolLoginExitInfo", "anr=${anr != null} reason=${anr?.description.orEmpty()}")
+                runCatching {
+                    anr?.traceInputStream?.bufferedReader()?.useLines { lines ->
+                        val main = lines.dropWhile { !it.startsWith("\"main\"") }
+                            .take(100).takeWhile { it.isNotBlank() }.joinToString("\n")
+                        main.chunked(3000).forEach { android.util.Log.i("SchoolLoginExitInfo", it) }
+                    }
+                }.onFailure { android.util.Log.i("SchoolLoginExitInfo", "trace_unavailable=${it.javaClass.simpleName}") }
+            }.start()
+            finish()
+            return
+        }
         if (mode in setOf("school", "teaching", "learning")) {
             startActivity(when (mode) {
                 "teaching" -> com.menglimi.gdust.v2.ui.screens.SchoolLoginActivity.teachingIntent(this)

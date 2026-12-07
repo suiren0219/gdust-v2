@@ -31,8 +31,17 @@ object ChxSso {
 
     /** 教务（正方）网页入口，同样走 CAS，验证「一次登录双通」用。 */
     private const val TEACHING_SERVICE = "http://gkjx.gdust.edu.cn/sso/lyiotlogin"
-    // 门户“教学综合服务平台”公布的校园网入口；公网失败时由 CAS 重新签票。
+    // 门户“教学综合服务平台”公布的校园网入口；优先尝试，失败后从公网 CAS 入口重新签票。
     private const val CAMPUS_TEACHING_SERVICE = "http://172.16.254.1/sso/lyiotlogin"
+
+    /**
+     * 教务的两个白名单入口：CAMPUS 优先，PUBLIC 用于校园网入口的公网回退。
+     * 重新访问 CAS 入口，由 CAS 为目标 service 重新签票；调用方不得保存或重放 ticket。
+     */
+    internal val teachingEntryServices: Map<TeachingEntry, String> = mapOf(
+        TeachingEntry.CAMPUS to CAMPUS_TEACHING_SERVICE,
+        TeachingEntry.PUBLIC to TEACHING_SERVICE,
+    )
 
     /** CAS 登出入口，用于显式退出共享的学校网页登录会话。 */
     const val LOGOUT_URL = "https://cas.gdust.edu.cn/cas/logout"

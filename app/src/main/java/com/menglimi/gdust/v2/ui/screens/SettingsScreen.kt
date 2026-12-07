@@ -285,8 +285,8 @@ fun SettingsScreen(
                 },
             ),
             SettingsEntry(
-                id = "wallpaper", title = "自定义壁纸", summary = "设置首页与课表背景，调节模糊和压暗",
-                icon = NexioIcons.Background, keywords = "壁纸 背景 模糊 磨砂 透明度 压暗",
+                id = "wallpaper", title = "自定义壁纸", summary = "设置首页与课表背景，调节模糊和遮罩",
+                icon = NexioIcons.Background, keywords = "壁纸 背景 模糊 磨砂 透明度 压暗 柔雾 遮罩",
                 onClick = { toggle("wallpaper") },
                 editor = { WallpaperAppearanceEditor(state = wallpaperState) },
             ),
@@ -550,7 +550,10 @@ fun SettingsScreen(
                 keywords = "GitHub 源码 开源 反馈 许可证",
                 icon = NexioIcons.Info,
                 onClick = {
+                    query = ""
                     category.value = null
+                    openSection.value = null
+                    focusManager.clearFocus()
                     onAbout()
                 },
             ),
@@ -579,7 +582,6 @@ fun SettingsScreen(
     val showServiceStatus = SettingsNavigation.showServiceStatus(subPage, search)
     val showLogout = !preview && subPage == null && loggedIn &&
         (search.isBlank() || "退出登录 清除本机数据 账户".contains(search, ignoreCase = true))
-    val scrollState = key(subPage) { rememberScrollState() }
     val backAction = {
         when (SettingsNavigation.back(subPage, query)) {
             SettingsBack.CLEAR_SEARCH -> { query = ""; focusManager.clearFocus() }
@@ -590,81 +592,86 @@ fun SettingsScreen(
     BackHandler(enabled = active) { backAction() }
 
     Box(Modifier.fillMaxSize()) {
-        NexioPageScaffold(
-            title = subPage ?: "设置",
-            onBack = backAction,
-            modifier = Modifier.settingsEdgeBack { backAction() },
-        ) { scaffoldPadding, _, _ ->
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .imePadding()
-                    .overScrollVertical()
-                    .scrollEndHaptic()
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = nexioPagePadding())
-                    .padding(top = scaffoldPadding.calculateTopPadding(), bottom = scaffoldPadding.calculateBottomPadding()),
-            ) {
-                SettingsSearchField(query = query, onQueryChange = { query = it })
-                if (showServiceStatus) {
-                    ServiceStatusCard(
-                        repo,
-                        onReconnect = { service -> onReconnectService?.invoke(service) },
-                        actionsEnabled = !preview,
-                        offlinePreview = preview,
-                    )
-                }
-                if (isDirectory) {
-                    SettingGroup {
-                        groups.forEachIndexed { index, group ->
-                            if (index > 0) SettingDivider()
-                            val destination = group.title
-                            val direct = SettingsNavigation.opensCategoryDirectly(destination)
-                            val click = {
-                                focusManager.clearFocus()
-                                query = ""
-                                openSection.value = null
-                                if (direct) {
-                                    category.value = null
-                                    onAbout()
-                                } else {
-                                    subPage = destination
-                                }
-                            }
-                            key(destination) {
-                                SettingsPreference(SettingsEntry(
-                                    id = "category-$destination", title = destination,
-                                    summary = SettingsNavigation.categories.single { it.title == destination }.summary,
-                                    icon = group.entries.first().icon,
-                                    onClick = click,
-                                ))
-                            }
-                        }
+        // 分类变化时一起重建正文滚动、顶栏折叠及材质状态；普通重组保留状态。
+        key(subPage) {
+            val scrollState = rememberScrollState()
+            NexioPageScaffold(
+                title = subPage ?: "设置",
+                onBack = backAction,
+                modifier = Modifier.settingsEdgeBack { backAction() },
+                isolateTopBarContent = true,
+            ) { scaffoldPadding, _, _ ->
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .overScrollVertical()
+                        .scrollEndHaptic()
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = nexioPagePadding())
+                        .padding(top = scaffoldPadding.calculateTopPadding(), bottom = scaffoldPadding.calculateBottomPadding()),
+                ) {
+                    SettingsSearchField(query = query, onQueryChange = { query = it })
+                    if (showServiceStatus) {
+                        ServiceStatusCard(
+                            repo,
+                            onReconnect = { service -> onReconnectService?.invoke(service) },
+                            actionsEnabled = !preview,
+                            offlinePreview = preview,
+                        )
                     }
-                } else {
-                    visibleGroups.forEach { group ->
-                        key(group.title) {
-                            if (subPage == null) SectionHeader(group.title)
-                            SettingGroup {
-                                group.entries.forEachIndexed { index, entry ->
-                                    if (index > 0) SettingDivider()
-                                    key(entry.id) { SettingsGroupEntryWithEditor(entry, openSection, syncError) }
+                    if (isDirectory) {
+                        SettingGroup {
+                            groups.forEachIndexed { index, group ->
+                                if (index > 0) SettingDivider()
+                                val destination = group.title
+                                val direct = SettingsNavigation.opensCategoryDirectly(destination)
+                                val click = {
+                                    focusManager.clearFocus()
+                                    query = ""
+                                    openSection.value = null
+                                    if (direct) {
+                                        category.value = null
+                                        onAbout()
+                                    } else {
+                                        subPage = destination
+                                    }
+                                }
+                                key(destination) {
+                                    SettingsPreference(SettingsEntry(
+                                        id = "category-$destination", title = destination,
+                                        summary = SettingsNavigation.categories.single { it.title == destination }.summary,
+                                        icon = group.entries.first().icon,
+                                        onClick = click,
+                                    ))
                                 }
                             }
                         }
+                    } else {
+                        visibleGroups.forEach { group ->
+                            key(group.title) {
+                                if (subPage == null) SectionHeader(group.title)
+                                SettingGroup {
+                                    group.entries.forEachIndexed { index, entry ->
+                                        if (index > 0) SettingDivider()
+                                        key(entry.id) { SettingsGroupEntryWithEditor(entry, openSection, syncError) }
+                                    }
+                                }
+                            }
+                        }
                     }
-                }
-                if (showLogout) {
-                    SettingGroup {
-                        SettingsPreference(SettingsEntry(
-                            id = "logout", title = "退出登录", summary = "同时清除本机数据", icon = NexioIcons.Unlock,
-                            danger = true, onClick = onLogout,
-                        ))
+                    if (showLogout) {
+                        SettingGroup {
+                            SettingsPreference(SettingsEntry(
+                                id = "logout", title = "退出登录", summary = "同时清除本机数据", icon = NexioIcons.Unlock,
+                                danger = true, onClick = onLogout,
+                            ))
+                        }
                     }
-                }
-                if (!showServiceStatus && visibleGroups.isEmpty() && !showLogout && !isDirectory) {
-                    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                        Text("没有找到相关设置", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
+                    if (!showServiceStatus && visibleGroups.isEmpty() && !showLogout && !isDirectory) {
+                        AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+                            Text("没有找到相关设置", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
+                        }
                     }
                 }
             }
@@ -793,7 +800,7 @@ private fun WallpaperAppearanceEditor(state: WallpaperState?) {
                 showKeyPoints = true,
                 keyPoints = listOf(0f, 8f, 16f, 24f, 32f, 40f),
             )
-            Text("背景压暗 · ${(state.dim * 100).toInt()}%", fontSize = 14.sp, color = ds.text)
+            Text("${if (ds.isDark) "背景压暗" else "背景柔雾"} · ${(state.dim * 100).toInt()}%", fontSize = 14.sp, color = ds.text)
             Slider(
                 value = state.dim,
                 onValueChange = state.setDim,
@@ -803,7 +810,7 @@ private fun WallpaperAppearanceEditor(state: WallpaperState?) {
             )
             Text("壁纸保存在本机应用私有目录，不会上传，也不会写入备份文件。", fontSize = 13.sp, color = ds.sub)
         } else {
-            Text("选择一张图片后可设置模糊与压暗程度；无壁纸时应用继续使用深浅主题纯色背景。", fontSize = 13.sp, color = ds.sub)
+            Text("选择一张图片后可设置模糊与遮罩强度；深色主题压暗背景，浅色主题柔雾提亮，无壁纸时使用主题纯色背景。", fontSize = 13.sp, color = ds.sub)
         }
     }
 }

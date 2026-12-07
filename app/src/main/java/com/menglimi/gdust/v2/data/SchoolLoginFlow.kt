@@ -146,6 +146,10 @@ internal class SchoolLoginFlow(
         advance()
     }
 
+    /** 完整流程在当前服务不可用后自动继续；单服务模式保留当前服务供用户重试。 */
+    fun continueAfterAutomaticFailure(): Boolean = onlyService == null && continueAfterFailure()
+
+    /** 非单服务模式可在任一服务不可用后继续下一服务；单服务模式调用后直接结束。 */
     fun continueAfterFailure(): Boolean {
         if (closed || complete || connection(current!!) != SchoolConnection.UNAVAILABLE) return false
         advance()
@@ -197,9 +201,15 @@ internal object SchoolLoginWeb {
     val portalLoginUrl: String = "https://cas.gdust.edu.cn/cas/?service=" +
         URLEncoder.encode(PORTAL_CALLBACK, "UTF-8")
 
-    fun entry(service: SchoolService): String = when (service) {
+    fun entry(
+        service: SchoolService,
+        teachingEntry: TeachingEntry = TeachingEntry.CAMPUS,
+    ): String = when (service) {
         SchoolService.PORTAL -> portalLoginUrl
-        SchoolService.TEACHING -> ChxSso.teachingWebUrl
+        SchoolService.TEACHING -> when (teachingEntry) {
+            TeachingEntry.CAMPUS -> ChxSso.campusTeachingWebUrl
+            TeachingEntry.PUBLIC -> ChxSso.teachingWebUrl
+        }
         SchoolService.CHX -> ChxSso.fyssoUrl
     }
 
