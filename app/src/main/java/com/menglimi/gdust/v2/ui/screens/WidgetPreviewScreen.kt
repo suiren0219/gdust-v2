@@ -148,7 +148,7 @@ private fun PresetRow(preset: WidgetPreset, preferredSize: DpSize) {
         ) {
             M3Text(preset.label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ds.text,
                 modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp).wallpaperTextSurface().padding(horizontal = 4.dp))
-            M3Text("添加到桌面", fontSize = 13.sp, color = ds.accent,
+            M3Text("添加到桌面", fontSize = 13.sp, color = ds.accentText,
                 modifier = Modifier.wallpaperTextSurface().padding(horizontal = 4.dp))
         }
     }
@@ -160,7 +160,6 @@ private fun GlancePreview(preset: WidgetPreset, preferredSize: DpSize) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val dark = WidgetStyle.isDark(context)
-    val row = preferredSize.height < 92.dp && preferredSize.width > preferredSize.height
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // 按实际可用宽度重排，不缩放 bitmap，系统大字体也沿用桌面上的降密度规则。
         val size = DpSize(minOf(preferredSize.width, maxWidth), preferredSize.height)
@@ -177,7 +176,7 @@ private fun GlancePreview(preset: WidgetPreset, preferredSize: DpSize) {
             }
         }
         Box(Modifier.size(size.width, size.height).clip(RoundedCornerShape(WidgetStyle.radius))
-            .background(Color(if (row) WidgetStyle.ROW_CARD else WidgetStyle.card(dark))), contentAlignment = Alignment.Center,
+            .background(Color(WidgetStyle.card(dark))), contentAlignment = Alignment.Center,
         ) {
             val views = remoteViews
             if (views != null) {

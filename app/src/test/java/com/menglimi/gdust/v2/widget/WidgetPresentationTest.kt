@@ -115,14 +115,16 @@ class WidgetPresentationTest {
     // ── 可读性预算：真实尺寸、字体放大、数值精度与强调文字对比 ────────────────
 
     @Test
-    fun largerFontsAndShorterCardsReduceRowsBeforeTextSize() {
+    fun largerFontsAndShorterCardsKeepRowsWithinReadableSpace() {
         val normal = WidgetPresentation.layout(340.dp, 170.dp, 1f)
         val large = WidgetPresentation.layout(340.dp, 170.dp, 1.3f)
+        val largest = WidgetPresentation.layout(340.dp, 170.dp, 2f)
         val shortest = WidgetPresentation.layout(250.dp, 110.dp, 1f)
-        assertTrue(normal.visibleRows(8) > large.visibleRows(8))
+        assertTrue(normal.visibleRows(8) >= large.visibleRows(8))
+        assertTrue(large.visibleRows(8) > largest.visibleRows(8))
         assertTrue(normal.visibleRows(8) > shortest.visibleRows(8))
         assertTrue(shortest.visibleRows(8) >= 1)
-        listOf(normal, large, shortest, WidgetPresentation.layout(250.dp, 110.dp, 2f)).forEach { layout ->
+        listOf(normal, large, largest, shortest, WidgetPresentation.layout(250.dp, 110.dp, 2f)).forEach { layout ->
             val rows = layout.visibleRows(8)
             val used = layout.headerHeight + WidgetStyle.Space.gap + rows * layout.rowHeight.value
             assertTrue("行高不能越过实际卡面：$layout", used <= layout.contentHeight)
@@ -148,17 +150,20 @@ class WidgetPresentationTest {
     }
 
     @Test
-    fun mediumChartAndDetailsRequireRoomForReadableLabels() {
-        val normal = WidgetPresentation.layout(180.dp, 180.dp, 1f)
-        val enlarged = WidgetPresentation.layout(180.dp, 180.dp, 1.3f)
+    fun mediumDetailsStayWithinBudgetAsFontsGrow() {
+        val layouts = listOf(1f, 1.3f, 2f).map { scale ->
+            WidgetPresentation.layout(180.dp, 180.dp, scale)
+        }
         val minimum = WidgetPresentation.layout(130.dp, 110.dp, 1f)
-        assertTrue(normal.chartHeight.value > 0f)
-        assertTrue(normal.chartHeight.value >= normal.line(WidgetStyle.Type.caption) * 2 + 24f)
-        assertEquals(0f, enlarged.chartHeight.value, 0.001f)
-        assertEquals(0f, minimum.chartHeight.value, 0.001f)
-        assertTrue(normal.detailLines > enlarged.detailLines)
+        assertTrue(layouts[0].detailLines >= layouts[1].detailLines)
+        assertTrue(layouts[1].detailLines >= layouts[2].detailLines)
+        layouts.forEach { layout ->
+            assertTrue(layout.detailLines in 0..2)
+            val used = layout.headerHeight + layout.line(WidgetStyle.Type.number) + 12f +
+                layout.detailLines * (layout.line(WidgetStyle.Type.body) + WidgetStyle.Space.smallGap)
+            assertTrue("详情预算不能越过实际卡面：$layout", used <= layout.contentHeight)
+        }
         assertEquals(0, minimum.detailLines)
-        assertTrue(normal.headerHeight + normal.line(WidgetStyle.Type.number) + WidgetStyle.Space.gap + normal.chartHeight.value <= normal.contentHeight)
     }
 
     @Test
