@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -67,7 +68,7 @@ import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import com.menglimi.gdust.v2.ui.rememberSurfaceBackdrop
-import com.menglimi.gdust.v2.ui.wallpaperRegionSurface
+import com.menglimi.gdust.v2.ui.wallpaperTextSurface
 import com.menglimi.gdust.v2.ui.screens.NexioActionButton
 import com.menglimi.gdust.v2.ui.screens.SegmentedChoice
 import com.menglimi.gdust.v2.ui.screens.SettingActionText
@@ -94,7 +95,6 @@ internal fun ScheduleHeader(
     Column(
         Modifier
             .fillMaxWidth()
-            .wallpaperRegionSurface()
             .padding(horizontal = nexioPagePadding())
             .padding(top = 10.dp, bottom = 10.dp),
     ) {
@@ -119,6 +119,7 @@ internal fun ScheduleHeader(
                         lineHeight = 32.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = ds.text,
+                        modifier = Modifier.wrapContentSize().wallpaperTextSurface(),
                     )
                     Text(
                         when {
@@ -130,6 +131,7 @@ internal fun ScheduleHeader(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = if (week == currentWeek) ds.accentText else ds.sub,
+                        modifier = Modifier.wrapContentSize().wallpaperTextSurface(),
                     )
                 }
                 val weekEnd = weekStart?.plusDays(6)
@@ -140,7 +142,7 @@ internal fun ScheduleHeader(
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     color = ds.sub,
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = 2.dp).wrapContentSize().wallpaperTextSurface(),
                 )
             }
             if (currentWeek in 1..totalWeeks && week != currentWeek) {
