@@ -10,12 +10,18 @@ $gradle = Join-Path $env:GRADLE_HOME 'bin\gradle.bat'
 & $gradle :app:assembleProductionRelease
 ```
 
-- 构建配置与版本号见 [app/build.gradle.kts](../app/build.gradle.kts)。主包支持 Android 13（API 33）及以上；源码中的候选版本为 `20261207-234434`（`versionCode` `20261207`），不代表 APK 已构建、已签名或已发布。
+- 构建配置与版本号见 [app/build.gradle.kts](../app/build.gradle.kts)。主包支持 Android 13（API 33）及以上；源码中的候选版本为 `20261208-171642`（`versionCode` `20261211`），不代表 APK 已构建、已签名或已发布。
 - `productionDebug` 包名带 `.mcptest` 后缀。APK 位于 `app/build/outputs/apk/production/debug/app-production-debug.apk`，单元测试报告位于 `app/build/reports/tests/testProductionDebugUnitTest/index.html`。
 - `previewDebug` 用于隔离的离线预览，可用 `:app:assemblePreviewDebug` 单独构建；`previewRelease` 已禁用，不产出 Release APK。
 - `productionRelease` 启用 R8 和资源压缩。正式签名由 Git 忽略的 `signing/gdust-v2-release.jks` 与 `signing/keystore.properties` 提供，后者配置 `storePassword`、`keyAlias`、`keyPassword`。签名配置有效时产物为 `app/build/outputs/apk/production/release/app-production-release.apk`；未提供正式签名配置时为同目录下的 `app-production-release-unsigned.apk`，不能作为安装附件发布。
 
 主工程与[独立应用](../independent-apps/README.md)中的学习助手共用 `chaoxing-core/build/`，相关 Gradle 调用须顺序执行，不要并行构建。
+
+### GitHub tag 打包
+
+[Android build 工作流](../.github/workflows/android.yml) 在 main 的 PR、main 推送、日期版本 tag（`20*-*`）及手动触发时运行。使用 JDK 21、Gradle 9.7.1、SDK 37 和 Build Tools 36.0.0，执行 productionDebug／previewDebug 单测并生成启用 R8 的 productionRelease。tag 必须与源码 `versionName` 完全一致。
+
+云端不保存签名密钥，Actions artifact 提供 unsigned APK、SHA-256、版本元数据及绑定 commit／run 的 `build-info.json`。正式发布时下载精确 tag 对应的构建产物，在维护者本机使用原正式密钥进行 ZIP 对齐、签名与证书核对，确认包名、版本和升级兼容后再上传到该 tag 的 GitHub Release。不能把 unsigned APK 当作可安装的正式附件；本机固定候选 APK 也不能冒充 GitHub 编译的产物。
 
 ## 源码入口
 

@@ -1,0 +1,108 @@
+name: Android build
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['20*-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: Test and build production APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.7.1'
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-37' 'build-tools;36.0.0'
+      - name: Check version tag
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python3 -I - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+          source = Path('app/build.gradle.kts').read_text()
+          version = re.search(r'val vName = "([^"]+)"', source).group(1)
+          assert os.environ['RELEASE_TAG'] == version, 'Tag must match versionName'
+          PY
+      - name: Run both test variants and build release
+        run: gradle --no-daemon --max-workers=1 --no-parallel :app:testProductionDebugUnitTest :app:testPreviewDebugUnitTest :app:assembleProductionRelease
+      - name: Prepare unsigned build artifact
+        run: |
+          python3 -I - <<'PY'
+          import hashlib
+          import json
+          import os
+          import shutil
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          apk_dir = Path('app/build/outputs/apk/production/release')
+          metadata = json.loads((apk_dir / 'output-metadata.json').read_text())
+          element = metadata['elements'][0]
+          apk = apk_dir / element['outputFile']
+          assert apk.name == 'app-production-release-unsigned.apk', 'Cloud build must not contain signing material'
+          assert metadata['applicationId'] == 'cn.edu.gdust.suiren'
+          tests = {}
+          for variant in ('ProductionDebug', 'PreviewDebug'):
+              reports = list(Path(f'app/build/test-results/test{variant}UnitTest').glob('TEST-*.xml'))
+              assert reports, f'Missing test reports: {variant}'
+              counts = {key: sum(int(ET.parse(report).getroot().get(key, '0')) for report in reports)
+                        for key in ('tests', 'failures', 'errors', 'skipped')}
+              assert counts['tests'] > 0 and not any(counts[key] for key in ('failures', 'errors', 'skipped'))
+              tests[variant] = {'suites': len(reports), **counts}
+          out = Path('build/github-release')
+          out.mkdir(parents=True)
+          filename = f"gdust-v2-{element['versionName']}-unsigned.apk"
+          shutil.copy2(apk, out / filename)
+          digest = hashlib.sha256((out / filename).read_bytes()).hexdigest()
+          (out / 'SHA256SUMS').write_text(f'{digest}  {filename}\n')
+          build_info = {
+              'repository': os.environ['GITHUB_REPOSITORY'],
+              'commit': os.environ['GITHUB_SHA'],
+              'ref': os.environ['GITHUB_REF'],
+              'runId': os.environ['GITHUB_RUN_ID'],
+              'applicationId': metadata['applicationId'],
+              'versionName': element['versionName'],
+              'versionCode': element['versionCode'],
+              'apk': filename,
+              'sha256': digest,
+              'signed': False,
+              'tests': tests,
+          }
+          (out / 'build-info.json').write_text(json.dumps(build_info, indent=2) + '\n')
+          shutil.copy2(apk_dir / 'output-metadata.json', out / 'output-metadata.json')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gdust-production-release-${{ github.sha }}
+          path: build/github-release/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-tests-${{ github.sha }}
+          path: app/build/test-results/test*UnitTest/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 14
