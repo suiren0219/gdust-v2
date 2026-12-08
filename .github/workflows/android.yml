@@ -31,6 +31,10 @@ jobs:
           gradle-version: '9.7.1'
           cache-read-only: ${{ github.event_name == 'pull_request' }}
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          accept-android-sdk-licenses: false
+          log-accepted-android-sdk-licenses: false
       - name: Install Android SDK packages
         run: sdkmanager 'platforms;android-37' 'build-tools;36.0.0'
       - name: Check version tag
