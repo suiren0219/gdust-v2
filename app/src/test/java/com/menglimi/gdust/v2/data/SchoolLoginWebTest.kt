@@ -127,5 +127,32 @@ class SchoolLoginWebTest {
         }
     }
 
+    @Test
+    fun authenticationDocumentCanResumeOnlyItsOwnServiceProbe() {
+        val teachingLogin = "http://gkjx.gdust.edu.cn/xtgl/login_slogin.html"
+        assertEquals("http://gkjx.gdust.edu.cn/xtgl/index_initMenu.html",
+            SchoolLoginWeb.sessionProbePage(SchoolService.TEACHING, teachingLogin))
+        assertEquals(ChxSso.HOME,
+            SchoolLoginWeb.sessionProbePage(SchoolService.CHX, ChxSso.DIRECT_LOGIN))
+        val portalLogin = "https://portal.gdust.edu.cn/#/login"
+        assertEquals(portalLogin, SchoolLoginWeb.sessionProbePage(SchoolService.PORTAL, portalLogin))
+        assertEquals(ChxSso.HOME, SchoolLoginWeb.sessionProbePage(SchoolService.CHX, ChxSso.HOME))
+    }
+
+    @Test
+    fun authenticationResumeRejectsCasCrossServiceAndSpoofedDocuments() {
+        for (service in SchoolService.entries) {
+            for (url in listOf("https://cas.gdust.edu.cn/cas/", "https://cas.gdust.edu.cn/lyuapServer/login",
+                "https://passport2.chaoxing.com.evil.test/login", "http://gkjx.gdust.edu.cn:81/xtgl/login_slogin.html",
+                "https://webvpn.gdust.edu.cn/http/unrelated/xtgl/login_slogin.html", "about:blank")) {
+                assertNull(url, SchoolLoginWeb.sessionProbePage(service, url))
+            }
+        }
+        assertNull(SchoolLoginWeb.sessionProbePage(SchoolService.PORTAL, ChxSso.DIRECT_LOGIN))
+        assertNull(SchoolLoginWeb.sessionProbePage(SchoolService.TEACHING, ChxSso.DIRECT_LOGIN))
+        assertNull(SchoolLoginWeb.sessionProbePage(SchoolService.CHX,
+            "http://gkjx.gdust.edu.cn/xtgl/login_slogin.html"))
+    }
+
     private fun sessionResult(origin: String, token: String) = Gson().toJson(mapOf("origin" to origin, "token" to token))
 }

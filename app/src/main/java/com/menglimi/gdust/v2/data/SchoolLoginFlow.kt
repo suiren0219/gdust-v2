@@ -114,6 +114,15 @@ internal class SchoolLoginFlow(
         return true
     }
 
+    /** 同页 SPA 取得新会话后恢复业务验证，先前探活仍然失效。 */
+    fun resumeAuthentication(): Boolean {
+        if (closed || complete || !pageFinished || pageFailed || activeProbe != null ||
+            connection(current!!) != SchoolConnection.AUTH_REQUIRED) return false
+        revision++
+        connections[current!!] = SchoolConnection.CONNECTING
+        return true
+    }
+
     fun beginProbe(): Probe? {
         val service = current ?: return null
         if (closed || !pageFinished || pageFailed || activeProbe != null ||
@@ -153,15 +162,8 @@ internal class SchoolLoginFlow(
         advance()
     }
 
-    /** 完整流程在当前服务不可用后自动继续；单服务模式保留当前服务供用户重试。 */
-    fun continueAfterAutomaticFailure(): Boolean = onlyService == null && continueAfterFailure()
-
-    /** 非单服务模式可在任一服务不可用后继续下一服务；单服务模式调用后直接结束。 */
-    fun continueAfterFailure(): Boolean {
-        if (closed || complete || connection(current!!) != SchoolConnection.UNAVAILABLE) return false
-        advance()
-        return true
-    }
+    /** 失败不能代替用户跳过；完整流程与单服务均停留，直到验证成功或显式跳过。 */
+    fun continueAfterAutomaticFailure(): Boolean = false
 
     fun close() {
         closed = true
@@ -237,6 +239,18 @@ internal object SchoolLoginWeb {
             url.username.isEmpty() && url.password.isEmpty() &&
                 url.port == (if (url.scheme == "https") 443 else 80) && ChxSso.isChaoxingHost(url.host)
         } == true
+    }
+
+    /** 登录文档只允许恢复对应服务的只读探活，仍须业务返回验证成功。 */
+    fun sessionProbePage(service: SchoolService, value: String): String? {
+        if (isServicePage(service, value) && !isAuthenticationPage(value)) return value
+        if (!isAuthenticationPage(value)) return null
+        return when (service) {
+            SchoolService.PORTAL -> null
+            SchoolService.TEACHING -> TeachingEndpoints.baseForPage(value)
+                ?.let { "$it/xtgl/index_initMenu.html" }
+            SchoolService.CHX -> value.takeIf { isServicePage(service, it) }?.let { ChxSso.HOME }
+        }
     }
 
     // 只判断视口内是否已有可见内容，不读取输入值、Cookie 或认证存储。

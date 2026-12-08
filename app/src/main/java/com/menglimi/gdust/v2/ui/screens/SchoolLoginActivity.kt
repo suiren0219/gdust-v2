@@ -69,7 +69,6 @@ import com.menglimi.gdust.v2.data.SchoolLoginFlow
 import com.menglimi.gdust.v2.data.SchoolLoginWeb
 import com.menglimi.gdust.v2.data.SchoolService
 import com.menglimi.gdust.v2.data.TeachingEntry
-import com.menglimi.gdust.v2.data.TeachingEntryFailure
 import com.menglimi.gdust.v2.data.TeachingEntryPolicy
 import com.menglimi.gdust.v2.data.schoolLoginProbeRequiresAuthentication
 import com.menglimi.gdust.v2.ui.AppCard
@@ -142,7 +141,6 @@ class SchoolLoginActivity : ComponentActivity() {
     private var currentService by mutableStateOf<SchoolService?>(SchoolService.PORTAL)
     private var pageFailed = false
     private var identityMismatch by mutableStateOf(false)
-    private var openedChxHome = false
     private var teachingOnly = false
     private var singleService: SchoolService? = null
     private var teachingEntry by mutableStateOf(ChxSso.campusTeachingWebUrl)
@@ -367,7 +365,7 @@ class SchoolLoginActivity : ComponentActivity() {
 
     private fun validPage(probe: SchoolLoginFlow.Probe): Boolean =
         !closing && !isFinishing && !isDestroyed && initialized && currentSession() &&
-            flow.accepts(probe) && SchoolLoginWeb.isServicePage(probe.service, web.url.orEmpty())
+            flow.accepts(probe) && SchoolLoginWeb.sessionProbePage(probe.service, web.url.orEmpty()) != null
 
     private fun cancelProbe() {
         val previous = probeJob
@@ -447,7 +445,6 @@ class SchoolLoginActivity : ComponentActivity() {
             service == SchoolService.PORTAL -> "请在学校网页完成认证，随后自动连接教务和学习通。"
             else -> "正在复用学校网页会话连接${service.label}，请等待验证。"
         }
-        openedChxHome = false
         if (service == SchoolService.TEACHING) {
             teachingEntryPolicy.firstAutomaticAttempt()?.let { entry ->
                 teachingEntry = SchoolLoginWeb.entry(service, entry)
@@ -497,106 +494,99 @@ class SchoolLoginActivity : ComponentActivity() {
     private fun handleLoadFailure(error: String) {
         if (closing || !initialized || pageFailed || flow.complete) return
         if (!currentSession()) return finishFlow()
-        failed(error, failure = TeachingEntryFailure.LOAD)
+        failed(error)
     }
 
-    /** 业务明确拒绝时停留当前服务；无会话、加载失败和未知结果保留有界自动回退。 */
-    private fun failed(
-        message: String, probe: SchoolLoginFlow.Probe? = null,
-        authRequired: Boolean = false, recordConnection: Boolean = true,
-        failure: TeachingEntryFailure = TeachingEntryFailure.HEALTH_CHECK,
-        continueAutomatically: Boolean = true,
-    ) {
-        if (closing || !initialized) return
-        val authenticationRequired = authRequired || failure == TeachingEntryFailure.AUTHENTICATION_REQUIRED
-        val accepted = if (authenticationRequired) flow.authenticationRequired(probe) else flow.unavailable(probe)
-        if (!accepted) return
-        traceFlow(if (authenticationRequired) "authentication_required" else "unavailable")
+    /** 加载失败停留当前服务；重试、切入口与跳过都由用户发起。 */
+    private fun failed(message: String, probe: SchoolLoginFlow.Probe? = null) {
+        if (closing || !initialized || !flow.unavailable(probe)) return
+        traceFlow("unavailable")
         cancelProbe()
         cancelPageWatch()
         pageFailed = true
         pageProgress = 100
         summary = flow.summary()
         pageError = message
-        val service = probe?.service ?: flow.current
-        if (recordConnection && service != null && currentSession()) {
-            if (authenticationRequired) repo.recordServiceAuthRequired(service, sessionVersion)
-            else repo.recordServiceUnavailable(service, sessionVersion)
-        }
+        flow.current?.takeIf { currentSession() }?.let { repo.recordServiceUnavailable(it, sessionVersion) }
         web.stopLoading()
-        // 错误页可能带一次性票据，只显示原生错误说明，不保留错误文档。
         web.visibility = android.view.View.INVISIBLE
-        if (!continueAutomatically || authenticationRequired || !currentSession()) return
-        val fallback = if (service == SchoolService.TEACHING && teachingEntry != ChxSso.TEACHING_VPN_LOGIN) {
-            teachingEntryPolicy.automaticFallbackAfterFailure(teachingEntryPolicy.current, failure)
-        } else null
-        if (fallback == null && singleService != null) return
-        if (fallback != null) {
-            teachingEntry = SchoolLoginWeb.entry(SchoolService.TEACHING, fallback)
-            traceFlow("teaching_fallback")
-            pageError = "$message 正在尝试${if (fallback == TeachingEntry.CAMPUS) "校园网" else "公网"}教务入口…"
-        } else {
-            pageError = "$message 本项暂未连接，继续尝试其余服务。"
-        }
+    }
+
+    private suspend fun sessionFingerprint(service: SchoolService, url: String): String? {
+        val probePage = SchoolLoginWeb.sessionProbePage(service, url) ?: return null
+        val credentials = when (service) {
+            SchoolService.PORTAL -> SchoolLoginWeb.portalToken(url, evaluate(SchoolLoginWeb.portalSessionScript))
+            SchoolService.TEACHING -> CookieManager.getInstance().getCookie(probePage)?.takeIf { it.isNotBlank() }
+            SchoolService.CHX -> ChxWebSession.candidateCookie()
+        } ?: return null
+        // 只在当前页面内比较会话是否变化，不记录或持久化凭据。
+        return java.security.MessageDigest.getInstance("SHA-256").digest(credentials.toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    private fun awaitAuthentication(
+        prompt: String,
+        probe: SchoolLoginFlow.Probe? = null,
+        rejectedFingerprint: String? = null,
+    ) {
+        if (closing || !initialized || !flow.authenticationRequired(probe)) return
+        cancelProbe()
+        cancelPageWatch()
+        val service = flow.current ?: return
+        val url = currentPage ?: return
         val revision = pageRevision
+        pageProgress = 100
+        pageError = null
+        message = prompt
+        summary = flow.summary()
+        web.visibility = android.view.View.VISIBLE
+        traceFlow("authentication_required")
         pageJob = lifecycleScope.launch {
-            delay(800L)
-            if (closing || revision != pageRevision || !pageFailed || flow.current != service) return@launch
-            if (!currentSession()) return@launch finishFlow()
-            pageJob = null
-            if (fallback != null || flow.continueAfterAutomaticFailure()) {
-                traceFlow(if (fallback != null) "teaching_entry_retry" else "advance_after_failure")
-                startCurrentService()
+            while (!closing && !pageFailed && revision == pageRevision && currentSession() &&
+                flow.matchesPage(url, web.url)) {
+                delay(1_000L)
+                val actualUrl = web.url.orEmpty()
+                val fingerprint = sessionFingerprint(service, actualUrl)
+                if (closing || pageFailed || revision != pageRevision || !currentSession() ||
+                    !flow.matchesPage(url, web.url)) return@launch
+                if (fingerprint != null && fingerprint != rejectedFingerprint && flow.resumeAuthentication()) {
+                    pageJob = null
+                    pageError = null
+                    checkPage(actualUrl, resumedAuthentication = true)
+                    return@launch
+                }
             }
         }
     }
 
-    private fun failedProbe(message: String, probe: SchoolLoginFlow.Probe, error: Exception? = null) {
-        failed(message, probe,
-            authRequired = schoolLoginProbeRequiresAuthentication(repo.serviceConnections.value[probe.service].auth, error),
-            recordConnection = false,
-            continueAutomatically = !identityMismatch)
+    private fun failedProbe(
+        message: String, probe: SchoolLoginFlow.Probe, error: Exception? = null,
+        fingerprint: String? = null,
+    ) {
+        if (!validPage(probe)) return
+        if (identityMismatch) {
+            failed(message, probe)
+            return
+        }
+        if (schoolLoginProbeRequiresAuthentication(repo.serviceConnections.value[probe.service].auth, error)) {
+            repo.recordServiceAuthRequired(probe.service, sessionVersion)
+        }
+        awaitAuthentication(message, probe, fingerprint)
     }
 
-    private fun checkPage(url: String) {
+    private fun checkPage(url: String, resumedAuthentication: Boolean = false) {
         if (closing || !initialized || pageFailed || flow.complete) return
         if (!currentSession()) return finishFlow()
         val service = flow.current ?: return
-        if (SchoolLoginWeb.isAuthenticationPage(url)) {
+        if (SchoolLoginWeb.isAuthenticationPage(url) && !resumedAuthentication) {
             if (pageJob?.isActive == true) return
-            flow.authenticationRequired()
-            traceFlow("authentication_required")
-            summary = flow.summary()
-            val revision = pageRevision
-            message = "正在显示${service.label}认证页面…"
-            val job = lifecycleScope.launch(start = CoroutineStart.LAZY) {
-                fun activePage() = !closing && !pageFailed && revision == pageRevision &&
-                    currentSession() && flow.matchesPage(url, web.url)
-                val visible = withTimeoutOrNull(12_000L) {
-                    while (activePage()) {
-                        val result = evaluate(SchoolLoginWeb.pageContentScript)
-                        if (!activePage()) return@withTimeoutOrNull false
-                        if (web.height > 0 && result == "true") return@withTimeoutOrNull true
-                        delay(500L)
-                    }
-                    false
-                }
-                if (!activePage()) return@launch
-                pageJob = null
-                if (visible == true) {
-                    flow.authenticationRequired()
-                    summary = flow.summary()
-                    message = if (service == SchoolService.PORTAL) "请在下方学校页面认证，完成后会自动继续。"
-                        else "学校仍要求${service.label}认证，请在此完成；网页会话会保留，完成后自动继续。"
-                } else {
-                    pageError = "认证页面尚未显示可用内容，可重试或手动切换入口。请完成网页认证后继续。"
-                }
-            }
-            pageJob = job
-            job.start()
+            awaitAuthentication(if (service == SchoolService.PORTAL)
+                "请在下方学校页面完成扫码或账号认证，验证成功后继续。"
+                else "请在下方完成${service.label}认证，验证成功后继续。")
             return
         }
-        if (!SchoolLoginWeb.isServicePage(service, url)) {
+        val probePage = SchoolLoginWeb.sessionProbePage(service, url)
+        if (probePage == null) {
             // 中转页还可能继续跳转；若一直不落地，也必须提供超时恢复。
             watchPageLoad()
             return
@@ -605,7 +595,10 @@ class SchoolLoginActivity : ComponentActivity() {
         probing = true
         // 先保存 Job 再运行，避免 Main.immediate 同步完成后把旧 Job 重新写回。
         val job = lifecycleScope.launch(start = CoroutineStart.LAZY) {
+            var fingerprint: String? = null
             try {
+                fingerprint = sessionFingerprint(service, url)
+                if (!validPage(probe)) return@launch
                 when (service) {
                     SchoolService.PORTAL -> {
                         // 门户是 SPA：onPageFinished 可能早于 user/login 写入 sessionStorage。
@@ -615,22 +608,25 @@ class SchoolLoginActivity : ComponentActivity() {
                             if (!validPage(probe)) return@launch
                             val token = SchoolLoginWeb.portalToken(web.url.orEmpty(), result)
                             if (token != null) {
+                                fingerprint = sessionFingerprint(service, web.url.orEmpty())
+                                if (!validPage(probe)) return@launch
                                 val accepted = repo.acceptPortalWebSession(token, sessionVersion)
                                 if (!validPage(probe)) return@launch
                                 if (accepted) serviceVerified(probe)
-                                else failedProbe("门户尚未确认学校身份，请重试当前服务。", probe)
+                                else failedProbe("门户尚未确认学校身份，请完成网页认证或重试当前服务。", probe,
+                                    fingerprint = fingerprint)
                                 return@launch
                             }
                             delay(500)
                         }
-                        if (validPage(probe)) failed("门户尚未返回可验证的会话，可重试或暂时跳过。", probe)
+                        if (validPage(probe)) awaitAuthentication("请在下方完成学校认证，验证成功后继续。", probe)
                     }
                     SchoolService.TEACHING -> {
-                        val alive = repo.verifyTeachingWebSession(url, sessionVersion)
+                        val alive = repo.verifyTeachingWebSession(probePage, sessionVersion)
                         if (!validPage(probe)) return@launch
                         if (alive == true) serviceVerified(probe)
                         else failedProbe(if (alive == false) "教务尚未确认登录，请重试学校认证。"
-                            else "教务暂时未返回可验证数据，可重试或稍后连接。", probe)
+                            else "教务暂时未返回可验证数据，可重试当前服务。", probe, fingerprint = fingerprint)
                     }
                     SchoolService.CHX -> {
                         repeat(10) {
@@ -639,22 +635,14 @@ class SchoolLoginActivity : ComponentActivity() {
                                 val alive = repo.chxSessionAlive()
                                 if (!validPage(probe)) return@launch
                                 if (alive == true) serviceVerified(probe)
-                                else if (openedChxHome) {
-                                    failedProbe(if (alive == false) "学习通尚未确认登录，请重试学校认证。"
-                                        else "学习通暂时无法验证，已连接的学校服务会保留。", probe)
-                                } else {
-                                    openedChxHome = true
-                                    navigate(ChxSso.HOME)
-                                }
+                                else failedProbe(if (alive == false) "学习通尚未确认登录，请在下方完成认证。"
+                                    else "学习通暂时无法验证，请重试当前服务。", probe, fingerprint = fingerprint)
                                 return@launch
                             }
                             delay(500)
                         }
                         if (!validPage(probe)) return@launch
-                        if (!openedChxHome) {
-                            openedChxHome = true
-                            navigate(ChxSso.HOME)
-                        } else failed("尚未取得学习通会话，可重试或稍后连接。", probe)
+                        awaitAuthentication("请在下方完成学习通认证，验证成功后继续。", probe)
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -665,8 +653,8 @@ class SchoolLoginActivity : ComponentActivity() {
                     identityMismatch = error.message == "学校网页账号与当前账号不同，请先退出当前账号再登录。"
                     failedProbe(if (error is AuthFailed) "${service.label}未接受当前登录，请重试学校认证。"
                         else if (identityMismatch) error.message.orEmpty()
-                        else "${service.label}暂时无法验证，可重试或继续连接其他服务。",
-                        probe, error)
+                        else "${service.label}暂时无法验证，请重试当前服务。",
+                        probe, error, fingerprint)
                 }
             } finally {
                 if (flow.endProbe(probe)) {

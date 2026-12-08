@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -89,7 +90,7 @@ import com.menglimi.gdust.v2.ui.adjacentVisibleDay
 import com.menglimi.gdust.v2.ui.dateSwipe
 import com.menglimi.gdust.v2.ui.hasActiveWallpaper
 import com.menglimi.gdust.v2.ui.rememberAppBackdrop
-import com.menglimi.gdust.v2.ui.wallpaperRegionSurface
+import com.menglimi.gdust.v2.ui.wallpaperTextSurface
 import com.menglimi.gdust.v2.ui.screens.NexioActionButton
 
 internal object ScheduleLayout {
@@ -356,9 +357,10 @@ private fun WeekGrid(
             return@BoxWithConstraints
         }
     Column(Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
-        Row(Modifier.fillMaxWidth().height(dateHeight).padding(end = 2.dp).wallpaperRegionSurface(10.dp)) {
+        Row(Modifier.fillMaxWidth().height(dateHeight).padding(end = 2.dp)) {
             Box(Modifier.width(sectionWidth).height(dateHeight), contentAlignment = Alignment.Center) {
-                Text(dates.values.firstOrNull()?.let { "${it.monthValue}月" }.orEmpty(), fontSize = 11.sp, color = ds.sub)
+                Text(dates.values.firstOrNull()?.let { "${it.monthValue}月" }.orEmpty(), fontSize = 11.sp, color = ds.sub,
+                    modifier = Modifier.wrapContentSize().wallpaperTextSurface())
             }
             days.forEach { day ->
                 val date = dates[day]
@@ -376,12 +378,14 @@ private fun WeekGrid(
                             fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (isToday) ds.accentText else ds.text,
                             maxLines = 1,
+                            modifier = Modifier.wrapContentSize().wallpaperTextSurface(),
                         )
                         if (date != null) {
                             Text(
                                 "${date.monthValue}/${date.dayOfMonth}", fontSize = 11.sp, lineHeight = 15.sp,
                                 fontWeight = if (isToday) FontWeight.Medium else FontWeight.Normal,
                                 color = if (isToday) ds.accentText else ds.sub, maxLines = 1,
+                                modifier = Modifier.wrapContentSize().wallpaperTextSurface(),
                             )
                         }
                     }
@@ -495,7 +499,7 @@ private fun CompactWeekAgenda(
         dateScroll.animateScrollToItem(days.indexOf(selectedDay).coerceAtLeast(0))
     }
     Column(Modifier.fillMaxSize()) {
-        LazyRow(Modifier.fillMaxWidth().wallpaperRegionSurface(10.dp), state = dateScroll,
+        LazyRow(Modifier.fillMaxWidth(), state = dateScroll,
             contentPadding = PaddingValues(horizontal = pagePadding, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             items(days, key = { it }) { day ->
@@ -514,11 +518,13 @@ private fun CompactWeekAgenda(
                             isToday -> FontWeight.Medium
                             else -> FontWeight.Normal
                         },
-                        color = if (picked || isToday) ds.accentText else ds.text)
+                        color = if (picked || isToday) ds.accentText else ds.text,
+                        modifier = Modifier.wrapContentSize().wallpaperTextSurface())
                     dates[day]?.let {
                         Text("${it.monthValue}/${it.dayOfMonth}", fontSize = 13.sp,
                             fontWeight = if (picked) FontWeight.Medium else FontWeight.Normal,
-                            color = if (picked || isToday) ds.accentText else ds.sub)
+                            color = if (picked || isToday) ds.accentText else ds.sub,
+                            modifier = Modifier.wrapContentSize().wallpaperTextSurface())
                     }
                 }
             }
@@ -536,7 +542,8 @@ private fun CompactWeekAgenda(
                 .padding(horizontal = pagePadding)
                 .padding(top = 8.dp, bottom = ScheduleLayout.BottomClearance + bottomInset),
                 verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
-                Text("${ScheduleTimes.dayNames[day - 1]} · ${dayLessons.size} 堂课程", fontSize = 13.sp, color = ds.sub)
+                Text("${ScheduleTimes.dayNames[day - 1]} · ${dayLessons.size} 堂课程", fontSize = 13.sp, color = ds.sub,
+                    modifier = Modifier.wrapContentSize().wallpaperTextSurface())
                 if (blocks.isEmpty()) {
                     ScheduleEmptyState(emptyTitle, emptyMessage, onImport)
                 } else if (dayLessons.isEmpty()) {
@@ -555,7 +562,9 @@ private fun CompactWeekAgenda(
                         else -> ds.card
                     }
                     AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                        color = surface, onClick = { onLessonClick(lesson) }) {
+                        color = surface,
+                        glassOpacity = if (ds.isDark) AppUiTokens.CardGlassOpacityDark else AppUiTokens.CardGlassOpacityLight,
+                        onClick = { onLessonClick(lesson) }) {
                         val status = when (timeStatus) {
                             ScheduleTimes.LessonTimeStatus.ONGOING -> " · 上课中"
                             ScheduleTimes.LessonTimeStatus.PAST -> " · 已结束"
@@ -582,7 +591,7 @@ private fun CompactWeekAgenda(
 @Composable
 private fun ScheduleSectionColumn(totalSections: Int, currentSection: Int?, rowHeight: Dp, gridHeight: Dp, sectionWidth: Dp) {
     val ds = LocalDs.current
-    Box(Modifier.width(sectionWidth).height(gridHeight).wallpaperRegionSurface(10.dp)) {
+    Box(Modifier.width(sectionWidth).height(gridHeight)) {
         for (section in 1..totalSections) {
             val current = section == currentSection
             Column(
@@ -595,11 +604,14 @@ private fun ScheduleSectionColumn(totalSections: Int, currentSection: Int?, rowH
                     "$section", fontSize = 15.sp, lineHeight = 18.sp,
                     fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
                     color = if (current) ds.accentText else ds.text,
+                    modifier = Modifier.wrapContentSize().wallpaperTextSurface(),
                 )
                 if (ScheduleTimes.start(section).isNotEmpty()) {
                     val timeColor = if (current) ds.accentText else ds.sub
-                    Text(ScheduleTimes.start(section), fontSize = 10.sp, lineHeight = 13.sp, color = timeColor)
-                    Text(ScheduleTimes.end(section), fontSize = 10.sp, lineHeight = 13.sp, color = timeColor)
+                    Text(ScheduleTimes.start(section), fontSize = 10.sp, lineHeight = 13.sp, color = timeColor,
+                        modifier = Modifier.wrapContentSize().wallpaperTextSurface())
+                    Text(ScheduleTimes.end(section), fontSize = 10.sp, lineHeight = 13.sp, color = timeColor,
+                        modifier = Modifier.wrapContentSize().wallpaperTextSurface())
                 }
             }
         }
@@ -610,14 +622,17 @@ private fun ScheduleSectionColumn(totalSections: Int, currentSection: Int?, rowH
 private fun ScheduleBreakBand(text: String, sectionWidth: Dp, modifier: Modifier) {
     val ds = LocalDs.current
     val shape = remember { ContinuousRoundedRectangle(10.dp) }
-    val surface = if (hasActiveWallpaper()) Modifier.wallpaperRegionSurface(10.dp)
+    val surface = if (hasActiveWallpaper()) Modifier
         else Modifier.background(ds.breakBar, shape)
     Box(
         modifier.fillMaxWidth().height(ScheduleLayout.BreakHeight)
             .padding(start = sectionWidth + 2.dp, end = 2.dp, top = 2.dp, bottom = 2.dp)
             .then(surface),
         contentAlignment = Alignment.Center,
-    ) { Text(text, fontSize = 10.sp, color = ds.sub) }
+    ) {
+        Text(text, fontSize = 10.sp, color = ds.sub,
+            modifier = Modifier.wrapContentSize().wallpaperTextSurface())
+    }
 }
 
 @Composable
@@ -676,6 +691,7 @@ private fun LessonCard(
         modifier = modifier.fillMaxWidth().height(cardHeight).padding(ScheduleLayout.CardGap),
         cornerRadius = cornerRadius,
         color = cardColor,
+        glassOpacity = if (ds.isDark) AppUiTokens.CardGlassOpacityDark else AppUiTokens.CardGlassOpacityLight,
         onClick = onClick,
     ) {
         Box(Modifier.fillMaxSize().clipToBounds()) {
