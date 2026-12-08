@@ -8,26 +8,17 @@ import org.junit.Test
 
 class TeachingEntryPolicyTest {
     @Test
-    fun campusIsTheFirstAutomaticAttemptAndPublicIsTheOnlyFallback() {
-        val policy = TeachingEntryPolicy()
-
-        assertEquals(TeachingEntry.CAMPUS, policy.firstAutomaticAttempt())
-        assertTrue(policy.wasAutomaticallyAttempted(TeachingEntry.CAMPUS))
-        assertFalse(policy.wasAutomaticallyAttempted(TeachingEntry.PUBLIC))
-        assertEquals(
-            TeachingEntry.PUBLIC,
-            policy.automaticFallbackAfterFailure(
-                TeachingEntry.CAMPUS,
-                TeachingEntryFailure.LOAD,
-            ),
-        )
-        assertTrue(policy.wasAutomaticallyAttempted(TeachingEntry.PUBLIC))
-        assertNull(
-            policy.automaticFallbackAfterFailure(
-                TeachingEntry.PUBLIC,
-                TeachingEntryFailure.HEALTH_CHECK,
-            ),
-        )
+    fun everyFailureKeepsTheCurrentEntryUntilManualSwitch() {
+        for (failure in TeachingEntryFailure.entries) {
+            val policy = TeachingEntryPolicy()
+            assertEquals(TeachingEntry.CAMPUS, policy.firstAutomaticAttempt())
+            assertNull(policy.automaticFallbackAfterFailure(TeachingEntry.CAMPUS, failure))
+            assertEquals(TeachingEntry.CAMPUS, policy.current)
+            assertEquals(listOf("CAMPUS"), policy.snapshot())
+            assertEquals(TeachingEntry.PUBLIC, policy.manualSwitch())
+            assertNull(policy.automaticFallbackAfterFailure(TeachingEntry.PUBLIC, failure))
+            assertEquals(TeachingEntry.PUBLIC, policy.current)
+        }
     }
 
     @Test
@@ -61,7 +52,8 @@ class TeachingEntryPolicyTest {
         previous.automaticFallbackAfterFailure(TeachingEntry.CAMPUS, TeachingEntryFailure.LOAD)
 
         val restored = TeachingEntryPolicy(previous.snapshot(), current = TeachingEntry.PUBLIC)
-        assertEquals(listOf("CAMPUS", "PUBLIC"), restored.snapshot())
+        assertEquals(listOf("CAMPUS"), restored.snapshot())
+        assertEquals(TeachingEntry.PUBLIC, restored.current)
         assertNull(restored.firstAutomaticAttempt())
         assertNull(
             restored.automaticFallbackAfterFailure(

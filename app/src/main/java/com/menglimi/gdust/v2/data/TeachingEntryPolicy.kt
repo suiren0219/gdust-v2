@@ -50,19 +50,11 @@ internal class TeachingEntryPolicy(
         return current
     }
 
-    /** Claims only the other entrance after a non-authentication failure, at most once per round. */
+    /** 加载或验证失败都不自动换页，保留用户当前的认证入口。 */
     fun automaticFallbackAfterFailure(
         failed: TeachingEntry,
         failure: TeachingEntryFailure,
-    ): TeachingEntry? {
-        if (failure == TeachingEntryFailure.AUTHENTICATION_REQUIRED || failed != current) return null
-        attemptedAutomatic += failed
-        val next = failed.other()
-        if (next in attemptedAutomatic) return null
-        attemptedAutomatic += next
-        current = next
-        return next
-    }
+    ): TeachingEntry? = null
 
     /** Manual switching is bidirectional and deliberately independent of the automatic budget. */
     fun manualSwitch(from: TeachingEntry = current): TeachingEntry = from.other().also { current = it }

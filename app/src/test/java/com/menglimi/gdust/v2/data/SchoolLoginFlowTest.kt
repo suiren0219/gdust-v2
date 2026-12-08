@@ -267,15 +267,15 @@ class SchoolLoginFlowTest {
     }
 
     @Test
-    fun failedTeachingCanContinueWithoutClaimingSuccess() {
+    fun failedTeachingOnlyContinuesAfterManualSkip() {
         val flow = SchoolLoginFlow()
         flow.verified(land(flow, "https://portal.gdust.edu.cn/"))
-        assertFalse(flow.continueAfterFailure())
+        assertFalse(flow.continueAfterAutomaticFailure())
         flow.navigating(ChxSso.teachingWebUrl)
         flow.unavailable()
-        assertTrue(flow.continueAfterFailure())
+        flow.skip()
         assertEquals(SchoolService.CHX, flow.current)
-        assertEquals(SchoolConnection.UNAVAILABLE, flow.connection(SchoolService.TEACHING))
+        assertEquals(SchoolConnection.SKIPPED, flow.connection(SchoolService.TEACHING))
         assertTrue(flow.isVerified(SchoolService.PORTAL))
         assertFalse(flow.isVerified(SchoolService.TEACHING))
     }
@@ -296,12 +296,12 @@ class SchoolLoginFlowTest {
         val previous = SchoolLoginFlow()
         previous.verified(land(previous, "https://portal.gdust.edu.cn/"))
         previous.unavailable()
-        previous.continueAfterFailure()
+        previous.skip()
         previous.navigating(ChxSso.fyssoUrl)
         val restored = SchoolLoginFlow(previous.snapshot())
         assertEquals(SchoolService.CHX, restored.current)
         assertTrue(restored.isVerified(SchoolService.PORTAL))
-        assertEquals(SchoolConnection.UNAVAILABLE, restored.connection(SchoolService.TEACHING))
+        assertEquals(SchoolConnection.SKIPPED, restored.connection(SchoolService.TEACHING))
         assertFalse(restored.isVerified(SchoolService.TEACHING))
     }
 
@@ -360,12 +360,12 @@ class SchoolLoginFlowTest {
     }
 
     @Test
-    fun singleServiceContinueAfterFailureEndsWithoutOtherServices() {
+    fun singleServiceFailureWaitsUntilManualSkip() {
         val flow = SchoolLoginFlow(only = SchoolService.TEACHING)
         flow.navigating(ChxSso.teachingWebUrl)
         assertTrue(flow.unavailable())
         assertEquals(SchoolService.TEACHING, flow.current)
-        assertTrue(flow.continueAfterFailure())
+        flow.skip()
         assertTrue(flow.complete)
         assertNull(flow.current)
         assertFalse(flow.isVerified(SchoolService.PORTAL))
@@ -378,10 +378,10 @@ class SchoolLoginFlowTest {
         assertTrue(flow.verified(land(flow, "https://portal.gdust.edu.cn/")))
         flow.navigating(ChxSso.teachingWebUrl)
         assertTrue(flow.unavailable())
-        assertTrue(flow.continueAfterFailure())
+        flow.skip()
         assertEquals(SchoolService.CHX, flow.current)
         assertTrue(flow.isVerified(SchoolService.PORTAL))
-        assertEquals(SchoolConnection.UNAVAILABLE, flow.connection(SchoolService.TEACHING))
+        assertEquals(SchoolConnection.SKIPPED, flow.connection(SchoolService.TEACHING))
         assertTrue(flow.schoolReady)
     }
 
@@ -452,29 +452,27 @@ class SchoolLoginFlowTest {
     }
 
     @Test
-    fun automaticFailuresTryBothTeachingEntriesAndCompleteAllThreeServices() {
+    fun automaticFailureKeepsEveryFullFlowStageUntilManualSkip() {
         val flow = SchoolLoginFlow()
-        assertTrue(flow.unavailable(land(flow, "https://portal.gdust.edu.cn/")))
-        assertTrue(flow.continueAfterAutomaticFailure())
-        assertEquals(SchoolService.TEACHING, flow.current)
-
-        val entries = TeachingEntryPolicy()
-        val campus = requireNotNull(entries.firstAutomaticAttempt())
-        assertTrue(flow.unavailable(land(flow, SchoolLoginWeb.entry(SchoolService.TEACHING, campus))))
-        val public = requireNotNull(entries.automaticFallbackAfterFailure(campus, TeachingEntryFailure.LOAD))
-        assertEquals(TeachingEntry.PUBLIC, public)
-        assertEquals(SchoolService.TEACHING, flow.current)
-        assertTrue(flow.unavailable(land(flow, SchoolLoginWeb.entry(SchoolService.TEACHING, public))))
-        assertNull(entries.automaticFallbackAfterFailure(public, TeachingEntryFailure.HEALTH_CHECK))
-        assertTrue(flow.continueAfterAutomaticFailure())
-        assertEquals(SchoolService.CHX, flow.current)
-
-        assertTrue(flow.unavailable(land(flow, ChxSso.HOME)))
-        assertTrue(flow.continueAfterAutomaticFailure())
+        for (service in SchoolService.entries) {
+            val probe = land(flow, SchoolLoginWeb.entry(service))
+            assertTrue(flow.unavailable(probe))
+            repeat(3) {
+                assertFalse(flow.continueAfterAutomaticFailure())
+                assertEquals(service, flow.current)
+                assertFalse(flow.complete)
+                assertFalse(flow.anyReady)
+            }
+            assertFalse(flow.verified(probe))
+            assertNull(flow.beginProbe())
+            val restored = SchoolLoginFlow(flow.snapshot())
+            assertEquals(service, restored.current)
+            assertFalse(restored.complete)
+            flow.skip()
+            assertEquals(SchoolConnection.SKIPPED, flow.connection(service))
+        }
         assertTrue(flow.complete)
         assertFalse(flow.anyReady)
-        assertTrue(SchoolService.entries.all { flow.connection(it) == SchoolConnection.UNAVAILABLE })
-        assertFalse(flow.continueAfterAutomaticFailure())
     }
 
     @Test
@@ -540,13 +538,56 @@ class SchoolLoginFlowTest {
     }
 
     @Test
-    fun businessProbeClassificationKeepsMissingSessionsAndTransportFailuresAutomatic() {
+    fun businessProbeClassificationDistinguishesMissingSessionsFromExplicitRejection() {
         assertTrue(schoolLoginProbeRequiresAuthentication(ServiceAuthStatus.NOT_CONNECTED,
             AuthFailed(401, "请重新认证")))
         assertFalse(schoolLoginProbeRequiresAuthentication(ServiceAuthStatus.NOT_CONNECTED))
         assertFalse(schoolLoginProbeRequiresAuthentication(ServiceAuthStatus.SAVED,
             java.io.IOException("连接失败")))
         assertFalse(schoolLoginProbeRequiresAuthentication(ServiceAuthStatus.VERIFIED))
+    }
+
+    @Test
+    fun sameDocumentAuthenticationCanResumeAfterSessionAppearsWithoutAcceptingOldProbe() {
+        for (service in SchoolService.entries) {
+            val flow = SchoolLoginFlow(only = service)
+            val url = SchoolLoginWeb.entry(service)
+            val old = land(flow, url)
+            assertTrue(flow.authenticationRequired(old))
+            repeat(30) {
+                assertFalse(flow.continueAfterAutomaticFailure())
+                assertNull(flow.beginProbe())
+                assertEquals(service, flow.current)
+                assertFalse(flow.anyReady)
+            }
+            assertTrue(flow.matchesPage(url, "$url#authenticated"))
+            assertTrue(flow.resumeAuthentication())
+            assertFalse(flow.resumeAuthentication())
+            val fresh = requireNotNull(flow.beginProbe())
+            assertFalse(flow.verified(old))
+            assertFalse(flow.endProbe(old))
+            assertTrue(flow.accepts(fresh))
+            assertFalse(flow.complete)
+            assertTrue(flow.verified(fresh))
+            assertTrue(flow.complete)
+            assertTrue(flow.anyReady)
+        }
+    }
+
+    @Test
+    fun authenticationResumeCannotReviveFailedLoadingClosedOrStalePages() {
+        val flow = SchoolLoginFlow()
+        assertFalse(flow.resumeAuthentication())
+        val probe = land(flow, "https://portal.gdust.edu.cn/#/login")
+        assertTrue(flow.authenticationRequired(probe))
+        assertTrue(flow.navigating("https://cas.gdust.edu.cn/cas/"))
+        assertFalse(flow.resumeAuthentication())
+        assertTrue(flow.unavailable())
+        assertFalse(flow.resumeAuthentication())
+        flow.close()
+        assertFalse(flow.resumeAuthentication())
+        assertFalse(flow.verified(probe))
+        assertFalse(flow.complete)
     }
 
     private fun land(flow: SchoolLoginFlow, url: String): SchoolLoginFlow.Probe {
