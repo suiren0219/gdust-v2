@@ -19,7 +19,7 @@ $gradle = Join-Path $env:GRADLE_HOME 'bin\gradle.bat'
 
 ### GitHub tag 打包
 
-[Android build 工作流](../.github/workflows/android.yml) 在 main 的 PR、main 推送、日期版本 tag（`20*-*`）及手动触发时运行。使用 JDK 21、Gradle 9.7.1、SDK 37 和 Build Tools 36.0.0，执行 productionDebug／previewDebug 单测并生成启用 R8 的 productionRelease。tag 必须与源码 `versionName` 完全一致。
+[Android build 工作流](../.github/workflows/android.yml) 在 main 的 PR、main 推送、日期版本 tag（`20*-*`）及手动触发时运行。使用 JDK 21、Gradle 9.7.1、SDK API 37（安装包 `platforms;android-37.0`）和 Build Tools 36.0.0，执行 productionDebug／previewDebug 单测并生成启用 R8 的 productionRelease。tag 必须与源码 `versionName` 完全一致。
 
 云端不保存签名密钥，Actions artifact 提供 unsigned APK、SHA-256、版本元数据及绑定 commit／run 的 `build-info.json`。正式发布时下载精确 tag 对应的构建产物，在维护者本机使用原正式密钥进行 ZIP 对齐、签名与证书核对，确认包名、版本和升级兼容后再上传到该 tag 的 GitHub Release。不能把 unsigned APK 当作可安装的正式附件；本机固定候选 APK 也不能冒充 GitHub 编译的产物。
 
