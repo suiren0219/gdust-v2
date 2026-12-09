@@ -685,18 +685,22 @@ class Store(context: Context) {
     val hasPowerBinding: Boolean get() = powerAccount.isNotBlank() && powerCode > 0 && powerRoomVerify.isNotBlank()
     val hasLlm: Boolean get() = llmBase.isNotEmpty() && llmKey.isNotEmpty() && llmModel.isNotEmpty()
 
-    internal fun loadGradeSnapshot(year: String, semester: String): DataSnapshot<GradeReport>? {
-        val owner = gradeSnapshotOwner() ?: return null
-        if (webLogoutPending) return null
-        return DataSnapshots.grades(secure.getString(snapshotKey("grades", owner, year, semester), null), year, semester)
+    internal fun loadGradeSnapshot(year: String, semester: String, source: GradeSource = GradeSource.TEACHING): DataSnapshot<GradeReport>? {
+        val owner = if (source == GradeSource.PORTAL) jobNumber.takeIf { it.isNotBlank() } else gradeSnapshotOwner()
+        if (owner == null || webLogoutPending) return null
+        val kind = if (source == GradeSource.PORTAL) "portal_grades" else "grades"
+        return DataSnapshots.grades(secure.getString(snapshotKey(kind, owner, year, semester), null), year, semester)
     }
 
-    internal fun saveGradeSnapshot(year: String, semester: String, snapshot: DataSnapshot<GradeReport>): Boolean {
+    internal fun saveGradeSnapshot(year: String, semester: String, snapshot: DataSnapshot<GradeReport>,
+        source: GradeSource = GradeSource.TEACHING): Boolean {
         if (webLogoutPending) return false
-        val owner = gradeSnapshotOwner() ?: java.util.UUID.randomUUID().toString().also {
-            secure.edit().putString("teaching_snapshot_owner", it).commit()
-        }
-        return secure.edit().putString(snapshotKey("grades", owner, year, semester), DataSnapshots.encode(snapshot)).commit()
+        val owner = if (source == GradeSource.PORTAL) jobNumber.takeIf { it.isNotBlank() } ?: return false
+            else gradeSnapshotOwner() ?: java.util.UUID.randomUUID().toString().also {
+                secure.edit().putString("teaching_snapshot_owner", it).commit()
+            }
+        val kind = if (source == GradeSource.PORTAL) "portal_grades" else "grades"
+        return secure.edit().putString(snapshotKey(kind, owner, year, semester), DataSnapshots.encode(snapshot)).commit()
     }
 
     private fun gradeSnapshotOwner(): String? = jobNumber.takeIf { it.isNotBlank() }?.let { account ->
@@ -2414,8 +2418,49 @@ class Repository(context: Context) {
         return result
     }
 
-    internal fun loadGradeSnapshot(year: String, semester: String): DataSnapshot<GradeReport>? =
-        store.loadGradeSnapshot(year, semester)
+    internal fun loadGradeSnapshot(year: String, semester: String, source: GradeSource = GradeSource.TEACHING): DataSnapshot<GradeReport>? =
+        store.loadGradeSnapshot(year, semester, source)
+
+    suspend fun grades(year: String, semester: String, source: GradeSource): DataSnapshot<GradeReport> =
+        if (source == GradeSource.PORTAL) portalGrades(year, semester) else grades(year, semester)
+
+    /** 门户 TOKEN 与教务 Cookie 各自独立，查询失败不切源、不覆盖另一来源的快照。 */
+    private suspend fun portalGrades(year: String, semester: String): DataSnapshot<GradeReport> {
+        val session = portalSession() ?: run {
+            applyServicePatch(SchoolService.PORTAL, sessionVersion.value, null, ServiceAuthStatus.NOT_CONNECTED, null,
+                System.currentTimeMillis())
+            throw AuthFailed(401, "请先登录学校门户")
+        }
+        return withServiceProbe(SchoolService.PORTAL, session.version, null) { generation ->
+            fun checkSession() = sessionGuard.withCurrent(session.version) {
+                if (store.webLogoutPending || session != portalSession()) throw CancellationException("学校登录状态已变更")
+            }
+            try {
+                checkSession()
+                val http = SessionHttpClient(PortalGradeApi::allowsRequest, ::checkSession, cookieJar = okhttp3.CookieJar.NO_COOKIES)
+                val report = PortalGradeApi(http::execute).load(session.token, session.account, year, semester)
+                currentCoroutineContext().ensureActive()
+                checkSession()
+                val snapshot = DataSnapshot(report, System.currentTimeMillis())
+                withContext(Dispatchers.IO) {
+                    currentCoroutineContext().ensureActive()
+                    sessionGuard.withCurrent(session.version) {
+                        checkSession()
+                        check(store.saveGradeSnapshot(year, semester, snapshot, GradeSource.PORTAL)) { "成绩已读取，但未能保存到本机。" }
+                    }
+                }
+                applyServicePatch(SchoolService.PORTAL, session.version, null, ServiceAuthStatus.VERIFIED, null,
+                    System.currentTimeMillis(), generation)
+                snapshot
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                checkSession()
+                recordServiceFailure(SchoolService.PORTAL, session.version, null, failure, generation)
+                throw failure
+            }
+        }
+    }
 
     internal suspend fun loadChxCourseSnapshot(): ChxCourseOverview? = withContext(Dispatchers.Main.immediate) {
         if (store.webLogoutPending || clearingChxSession) return@withContext null

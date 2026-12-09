@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.sp
 import com.menglimi.gdust.v2.data.AuthFailed
 import com.menglimi.gdust.v2.data.GradeLoadException
 import com.menglimi.gdust.v2.data.GradeReport
+import com.menglimi.gdust.v2.data.GradeSource
+import com.menglimi.gdust.v2.data.SchoolService
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.TeachingGrade
 import com.menglimi.gdust.v2.ui.AppCard
@@ -55,30 +57,32 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 @Composable
-fun GradesScreen(repo: Repository, onBack: () -> Unit, onWebLogin: () -> Unit) {
+fun GradesScreen(repo: Repository, onBack: () -> Unit, onWebLogin: (SchoolService) -> Unit, refreshVersion: Int = 0) {
     val sessionVersion by repo.sessionVersion.collectAsState()
-    // 会话变化销毁整份页面状态，含详情、筛选和旧请求，个人成绩不进入 rememberSaveable。
-    key(repo, sessionVersion) {
-        GradeContent(repo, sessionVersion, onBack, onWebLogin)
+    var source by remember(repo) { mutableStateOf(if (repo.store.hasSession) GradeSource.PORTAL else GradeSource.TEACHING) }
+    // 会话变化销毁成绩与旧请求；数据源保留，避免登录返回后误切另一服务。
+    key(repo, sessionVersion, refreshVersion) {
+        GradeContent(repo, sessionVersion, source, { source = it }, onBack, onWebLogin)
     }
 }
 
-private data class GradeSelection(val year: String, val semester: String) {
+private data class GradeSelection(val year: String, val semester: String, val source: GradeSource) {
     val valid: Boolean get() = year.matches(Regex("[0-9]{4}")) && semester in setOf("3", "12")
 }
 
 @Composable
-private fun GradeContent(repo: Repository, sessionVersion: Long, onBack: () -> Unit, onWebLogin: () -> Unit) {
+private fun GradeContent(repo: Repository, sessionVersion: Long, source: GradeSource, onSourceChange: (GradeSource) -> Unit,
+    onBack: () -> Unit, onWebLogin: (SchoolService) -> Unit) {
     val ds = LocalDs.current
     val calendar = remember { repo.store.loadCalendar() }
     var year by remember {
         mutableStateOf(calendar?.year?.takeIf { it.matches(Regex("[0-9]{4}")) } ?: LocalDate.now().year.toString())
     }
     var semester by remember { mutableStateOf(calendar?.semester?.takeIf { it == "3" || it == "12" } ?: "3") }
-    val selection = GradeSelection(year, semester)
-    // 仅同一学期刷新保留旧结果；切换筛选同步更换状态，不能让旧学期结果冒充新学期。
+    val selection = GradeSelection(year, semester, source)
+    // 同来源、同学期刷新才保留旧结果，切换筛选不能让其他来源或学期冒充当前成绩。
     val cached = remember(selection) {
-        if (selection.valid) runCatching { repo.loadGradeSnapshot(year, semester) }.getOrNull() else null
+        if (selection.valid) runCatching { repo.loadGradeSnapshot(year, semester, source) }.getOrNull() else null
     }
     var report by remember(selection) { mutableStateOf(cached?.data) }
     var updatedAt by remember(selection) { mutableStateOf(cached?.updatedAt ?: 0L) }
@@ -97,7 +101,7 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, onBack: () -> U
         error = null
         needsLogin = false
         try {
-            val result = repo.grades(selection.year, selection.semester)
+            val result = repo.grades(selection.year, selection.semester, selection.source)
             currentCoroutineContext().ensureActive()
             if (repo.isCurrentSession(sessionVersion)) {
                 report = result.data
@@ -111,7 +115,7 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, onBack: () -> U
                 needsLogin = failure is AuthFailed
                 // 不把异常 message、URL、响应片段或个人字段放进状态提示。
                 error = when (failure) {
-                    is AuthFailed -> "教务登录已失效，请先完成教务网页登录，再返回刷新。"
+                    is AuthFailed -> "${source.label}未连接或登录已失效，请完成网页登录后返回刷新。"
                     is GradeLoadException -> failure.reason.message
                     is IOException -> "网络连接失败，请检查网络后重试。"
                     else -> "成绩暂时无法读取，请稍后重试。"
@@ -130,9 +134,11 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, onBack: () -> U
         return
     }
 
-    SettingSubPage("学期成绩", "按学年与学期查询教务成绩", onBack) {
+    SettingSubPage("学期成绩", "按学年与学期查询学校成绩", onBack) {
         SettingGroup {
             SettingEditor {
+                SegmentedChoice(GradeSource.entries.map { it.name to it.label }, source.name,
+                    { onSourceChange(GradeSource.valueOf(it)) })
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("起始学年", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
                     BasicTextField(
@@ -198,14 +204,17 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, onBack: () -> U
             Spacer(Modifier.height(8.dp))
             SettingGroup {
                 NexioSettingOption(
-                    title = "教务网页登录",
+                    title = "${source.label}网页登录",
                     subtitle = "登录完成后返回本页刷新",
-                    onClick = onWebLogin,
+                    onClick = { onWebLogin(source.service) },
                 )
             }
         }
 
         if (visibleReport != null) {
+            visibleReport.averageGradePoint?.takeIf { it.isNotBlank() }?.let { gpa ->
+                FootnoteText("学校返回的平均学分绩点：$gpa", modifier = Modifier.padding(bottom = 8.dp))
+            }
             SectionHeader(if (error != null || loading) "上次查询结果" else "成绩明细")
             if (visibleReport.entries.isEmpty()) {
                 AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
@@ -226,7 +235,7 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, onBack: () -> U
                     }
                 }
             }
-            FootnoteText("成绩、学分和绩点均按教务原文展示，点按课程查看详情。",
+            FootnoteText("数据来源：${source.label}。成绩、学分和绩点按学校原文展示，点按课程查看详情。",
                 modifier = Modifier.padding(top = AppUiTokens.CardGap))
         }
     }
@@ -250,7 +259,7 @@ private fun GradeCourseCard(grade: TeachingGrade, modifier: Modifier, onClick: (
 
 @Composable
 private fun GradeDetails(grade: TeachingGrade, onBack: () -> Unit) {
-    SettingSubPage("成绩详情", "教务原文", onBack) {
+    SettingSubPage("成绩详情", "学校原文", onBack) {
         SectionHeader("成绩")
         val metrics = listOf(
             "成绩" to grade.score, "学分" to grade.credits,

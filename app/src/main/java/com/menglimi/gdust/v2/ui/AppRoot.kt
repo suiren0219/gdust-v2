@@ -565,10 +565,8 @@ fun AppRoot(
                 androidx.activity.compose.BackHandler { showChxNotifications = false }
                 ChxNotificationScreen(repo = repo, onBack = { showChxNotifications = false })
             }
-            "grades" -> androidx.compose.runtime.key(webReturnVersion) {
-                GradesScreen(repo = repo, onBack = { showGrades = false },
-                    onWebLogin = { openServiceLogin(SchoolService.TEACHING) })
-            }
+            "grades" -> GradesScreen(repo = repo, onBack = { showGrades = false },
+                onWebLogin = { openServiceLogin(it) }, refreshVersion = webReturnVersion)
             "chx_courses" -> androidx.compose.runtime.key(webReturnVersion) {
                 ChxCoursesScreen(repo = repo, onBack = { showChxCourses = false },
                     onLogin = ::openLearningLogin, onOpenCourse = ::openServiceWeb)
