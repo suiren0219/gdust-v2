@@ -86,7 +86,6 @@ internal fun AccountIdentityContent(
     val valid = state == AccountLoginState.VALID
     AppCard(
         modifier = Modifier.fillMaxWidth(),
-        color = if (valid) ds.successTint else ds.card,
         insideMargin = PaddingValues(AppUiTokens.CardPadding),
     ) {
         Column(Modifier.fillMaxWidth().heightIn(min = 56.dp)

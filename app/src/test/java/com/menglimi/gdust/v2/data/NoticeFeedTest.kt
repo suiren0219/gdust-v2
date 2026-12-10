@@ -496,6 +496,76 @@ class NoticeFeedTest {
         }
     }
 
+    @Test
+    fun routineSafetyProjectionSurvivesRestoreWithoutDroppingRawSnapshotsOrReadIds() {
+        val raw = listOf(notice("反诈宣传教育通知", 3_000L), notice("宿舍安全提醒", 2_500L),
+            notice("消防安全检查停电通知", 2_000L), notice("普通办事通知", 1_000L))
+        NoticeSource.entries.forEach { source ->
+            val expected = if (source == NoticeSource.ACADEMIC) raw else raw.drop(2)
+            val snapshots = mutableMapOf<Pair<String, NoticeSource>, DataSnapshot<List<Notice>>>()
+            Fixture(snapshots).use { f ->
+                f.feed.refresh(f.scope, source)
+                f.requests.single().complete(raw)
+                assertEquals(expected, f.feed.state.value.notices)
+                assertEquals(expected.map { it.readId }, f.feed.state.value.notices.map { it.readId })
+                assertEquals(raw, f.snapshot(source)?.data)
+                assertNull(f.feed.state.value.error)
+                assertFalse(f.feed.state.value.loading)
+            }
+            Fixture(snapshots).use { f ->
+                f.feed.restoreInitial(source)
+                assertEquals(expected, f.feed.state.value.notices)
+                assertEquals(raw, f.snapshot(source)?.data)
+                assertTrue(f.requests.isEmpty())
+                assertTrue(f.savedSnapshots.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun fullyFilteredPortalResponseRemainsASuccessfulRestorableSnapshot() {
+        val raw = listOf(notice("反诈骗宣传通知"), notice("校园安全教育提醒"))
+        val snapshots = mutableMapOf<Pair<String, NoticeSource>, DataSnapshot<List<Notice>>>()
+        Fixture(snapshots).use { f ->
+            f.feed.refresh(f.scope)
+            f.requests.single().complete(raw)
+            assertTrue(f.feed.state.value.notices.isEmpty())
+            assertEquals(1_000L, f.feed.state.value.updatedAt)
+            assertNull(f.feed.state.value.error)
+            assertFalse(f.feed.state.value.loading)
+            assertEquals(raw, f.snapshot(NoticeSource.PORTAL)?.data)
+        }
+        Fixture(snapshots).use { f ->
+            f.feed.restoreInitial()
+            assertTrue(f.feed.state.value.notices.isEmpty())
+            assertEquals(1_000L, f.feed.state.value.updatedAt)
+            assertEquals(raw, f.snapshot(NoticeSource.PORTAL)?.data)
+            assertTrue(f.requests.isEmpty())
+            assertTrue(f.savedSnapshots.isEmpty())
+        }
+    }
+
+    @Test
+    fun urgentSafetyProjectionSurvivesRefreshAndRestoreForEverySource() {
+        val raw = listOf(notice("安全提醒：宿舍燃气泄漏，请立即撤离", 3_000L),
+            notice("紧急消防安全提醒", 2_000L), notice("常规消防安全知识宣传", 1_000L))
+        NoticeSource.entries.forEach { source ->
+            val expected = if (source == NoticeSource.ACADEMIC) raw else raw.take(2)
+            val snapshots = mutableMapOf<Pair<String, NoticeSource>, DataSnapshot<List<Notice>>>()
+            Fixture(snapshots).use { f ->
+                f.feed.refresh(f.scope, source)
+                f.requests.single().complete(raw)
+                assertEquals(expected, f.feed.state.value.notices)
+                assertEquals(raw, f.snapshot(source)?.data)
+            }
+            Fixture(snapshots).use { f ->
+                f.feed.restoreInitial(source)
+                assertEquals(expected, f.feed.state.value.notices)
+                assertTrue(f.requests.isEmpty())
+            }
+        }
+    }
+
     private fun notice(title: String, time: Long = 1_000L) = Notice(
         title, "https://app.dingtalk.com/blackboard/h5/listNotice", "门户通知", "示例部门", time,
     )

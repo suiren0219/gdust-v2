@@ -4,8 +4,21 @@ import java.net.URI
 import java.text.Normalizer
 import java.util.Locale
 
-/** 只做展示投影，原始公告与已读标识保持不变；办事、安全与教学事项优先保留。 */
+/** 只做展示投影，原始公告与已读标识保持不变；明确办事与教学事项优先保留。 */
 internal object NoticeNoiseFilter {
+    private val actionableTitle = Regex(
+        "考试|考务|补考|缓考|测验|四六级|成绩|教学安排|选课|调课|停课|学籍|注册|" +
+            "缴费|交费|收费|退费|学费|住宿费|奖学金|助学|资助|报到|报名|办理|申请|申报|" +
+            "认定|资格|招聘|实习|毕业|证书|证明|停水|停电|供水|供电|断水|断电|" +
+            "紧急|火灾|燃气泄漏|煤气泄漏|撤离|预警|险情|疏散|封闭|封校|防汛|台风|暴雨|放假|返校|离校|校园卡|医保|体检|接种|" +
+            "公示|申诉|截止|复核|评选|征集|招募|招领|认领",
+    )
+    private val routineSafetyTitle = listOf(
+        Regex("反诈(?:骗)?|防骗|(?:防范|预防|谨防).{0,12}诈骗|(?:电信|网络).{0,6}诈骗"),
+        Regex("(?:安全|防溺水|防火|防盗).{0,16}(?:宣传|教育|知识|科普|小贴士|提醒|提示|倡议|主题班会)"),
+        Regex("(?:宣传|教育|科普|提醒|提示|倡议).{0,16}(?:安全|防溺水|防火|防盗)"),
+        Regex("安全第一|安全无小事|警钟长鸣|防患未然"),
+    )
     private val protectedTitle = Regex(
         "考试|考务|补考|缓考|测验|四六级|成绩|教务|教学安排|选课|调课|停课|学籍|注册|" +
             "缴费|交费|收费|退费|学费|住宿费|奖学金|助学|资助|贷款|报到|报名|办理|申请|申报|" +
@@ -25,6 +38,8 @@ internal object NoticeNoiseFilter {
         val urls = mutableSetOf<String>()
         return notices.sortedByDescending { it.time }.filter { notice ->
             val title = normalizedTitle(notice.title)
+            if (source != NoticeSource.ACADEMIC && !actionableTitle.containsMatchIn(title) &&
+                routineSafetyTitle.any { it.containsMatchIn(title) }) return@filter false
             if (source == NoticeSource.CAMPUS && !protectedTitle.containsMatchIn(title) &&
                 noiseTitle.any { it.containsMatchIn(title) }) return@filter false
             // 同标题跨日期可能是重复提醒；只合并同日转载，日期未知单独一组。

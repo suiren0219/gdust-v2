@@ -432,12 +432,10 @@ private fun TodoItemCard(item: Todo, onToggle: (Boolean) -> Unit, onDelete: () -
     val togglePressed by toggleInteraction.collectIsPressedAsState()
     val deleteInteraction = remember { MutableInteractionSource() }
     val deletePressed by deleteInteraction.collectIsPressedAsState()
-    val cardColor = if (highlighted || togglePressed) ds.accentSoft else ds.card
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = AppUiTokens.CardCorner,
         insideMargin = PaddingValues(AppUiTokens.CardPadding),
-        color = cardColor,
     ) {
         val label = when (item.kind) {
             TodoKind.EXAM -> "考试"
@@ -462,7 +460,7 @@ private fun TodoItemCard(item: Todo, onToggle: (Boolean) -> Unit, onDelete: () -
                 }.joinToString(" · "),
                 fontSize = AppUiTokens.CaptionSize,
                 lineHeight = 20.sp,
-                color = ds.sub,
+                color = if (highlighted || togglePressed) ds.accentText else ds.sub,
             )
             Text(item.text, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
                 color = ds.text, textDecoration = if (item.done) TextDecoration.LineThrough else null,
@@ -505,7 +503,7 @@ private fun TodoItemCard(item: Todo, onToggle: (Boolean) -> Unit, onDelete: () -
                     colors = CheckboxDefaults.colors(
                         disabledCheckedBackgroundColor = ds.accent,
                         disabledCheckedForegroundColor = ds.card,
-                        disabledUncheckedBackgroundColor = ds.sub.copy(alpha = 0.18f).compositeOver(cardColor),
+                        disabledUncheckedBackgroundColor = ds.sub.copy(alpha = 0.18f).compositeOver(ds.card),
                         disabledUncheckedForegroundColor = ds.sub,
                     ),
                     modifier = Modifier.clearAndSetSemantics { },

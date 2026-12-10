@@ -25,7 +25,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,7 +50,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import com.haooz.softglass.platform.isRenderEffectSupported
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -62,8 +60,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Icon
 import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.nexioui.icon.NexioIcons
-import com.haooz.nexioui.material.LocalMaterialNoneEnabled
-import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.icon.extended.Back
 import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.icon.extended.Settings
@@ -81,7 +77,6 @@ import com.menglimi.gdust.v2.data.UniversityKnowledge
 import com.menglimi.gdust.v2.data.buildStudentContext
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
-import com.menglimi.gdust.v2.ui.LocalAiChatGlassCards
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
@@ -112,9 +107,6 @@ fun AiChatScreen(
 ) {
     val ds = LocalDs.current
     val active = LocalPageActive.current
-    val enableGlassCards = !LocalMaterialNoneEnabled.current &&
-        NexioMaterial.glassEffectsEnabled() && NexioMaterial.glassBlurDp() > 0f &&
-        isRenderEffectSupported()
     val preview = offlinePreview || com.menglimi.gdust.v2.BuildConfig.PREVIEW_TARGET
     val configured = !preview && repo.store.hasLlm
     val chatMessages = if (preview) emptyList() else messages
@@ -248,7 +240,6 @@ fun AiChatScreen(
     val term = calendar?.let { "${it.year} · 第${it.semester}学期" } ?: "未导入学期"
 
     // 导航条避让放在整列而非输入卡内，输入卡底部不再留出被底栏遮住的空白。
-    CompositionLocalProvider(LocalAiChatGlassCards provides enableGlassCards) {
     Column(
         Modifier.fillMaxSize().background(Color.Transparent).statusBarsPadding().imePadding()
             .padding(bottom = if (keyboardVisible) 0.dp else 72.dp)
@@ -403,10 +394,9 @@ fun AiChatScreen(
                         val mine = line.role == "user"
                         Column(Modifier.fillMaxWidth(), horizontalAlignment =
                             if (mine) Alignment.End else Alignment.Start) {
-                            if (!mine) FootnoteText("助手", Modifier.padding(bottom = 6.dp))
+                            FootnoteText(if (mine) "我" else "助手", Modifier.padding(bottom = 6.dp))
                             AppCard(
                                 Modifier.widthIn(max = 620.dp).fillMaxWidth(if (mine) 0.9f else 1f),
-                                color = if (mine) ds.accentSoft else ds.card,
                             ) {
                                 Text(line.content, Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                                     fontSize = 17.sp, lineHeight = 25.sp, color = ds.text)
@@ -506,10 +496,9 @@ fun AiChatScreen(
                     Modifier.fillMaxWidth(),
                     horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
                 ) {
-                    if (!mine) FootnoteText("助手", Modifier.padding(bottom = 6.dp))
+                    FootnoteText(if (mine) "我" else "助手", Modifier.padding(bottom = 6.dp))
                     AppCard(
                         Modifier.widthIn(max = 620.dp).fillMaxWidth(if (mine) 0.9f else 1f),
-                        color = if (mine) ds.accentSoft else ds.card,
                     ) {
                         Text(
                             line.content, Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -527,7 +516,7 @@ fun AiChatScreen(
                 }
             }
             if (error.isNotBlank()) item(key = "error") {
-                AppCard(Modifier.fillMaxWidth(), color = ds.danger.copy(alpha = 0.08f)) {
+                AppCard(Modifier.fillMaxWidth()) {
                     Text(
                         error, Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         fontSize = 14.sp, lineHeight = 20.sp, color = ds.danger,
@@ -539,7 +528,6 @@ fun AiChatScreen(
         if (!configured && !preview) {
             AppCard(
                 Modifier.fillMaxWidth().padding(horizontal = pagePadding).padding(bottom = 12.dp),
-                color = ds.accentSoft,
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -603,7 +591,6 @@ fun AiChatScreen(
         if (historyError.isNotBlank()) {
             AppCard(
                 Modifier.fillMaxWidth().padding(horizontal = pagePadding, vertical = 8.dp),
-                color = ds.danger.copy(alpha = 0.08f),
             ) {
                 Text(historyError, Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     fontSize = 14.sp, lineHeight = 20.sp, color = ds.danger)
@@ -617,7 +604,6 @@ fun AiChatScreen(
             onConfirm = { resetCurrentSession() },
             onDismiss = { showNewChatConfirmation = false },
         )
-    }
     }
 }
 

@@ -50,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -556,14 +555,7 @@ private fun CompactWeekAgenda(
                     val timeStatus = ScheduleTimes.timeStatus(lesson, termStart, now)
                     val isPast = timeStatus == ScheduleTimes.LessonTimeStatus.PAST
                     val foreground = if (isPast) ds.sub else ds.text
-                    val surface = when (timeStatus) {
-                        ScheduleTimes.LessonTimeStatus.PAST -> ds.sub.copy(alpha = 0.10f).compositeOver(ds.card)
-                        ScheduleTimes.LessonTimeStatus.ONGOING -> ds.text.copy(alpha = 0.07f).compositeOver(ds.card)
-                        else -> ds.card
-                    }
                     AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                        color = surface,
-                        glassOpacity = if (ds.isDark) AppUiTokens.CardGlassOpacityDark else AppUiTokens.CardGlassOpacityLight,
                         onClick = { onLessonClick(lesson) }) {
                         val status = when (timeStatus) {
                             ScheduleTimes.LessonTimeStatus.ONGOING -> " · 上课中"
@@ -669,14 +661,8 @@ private fun LessonCard(
     modifier: Modifier,
 ) {
     val ds = LocalDs.current
-    // 已结束用中性灰；进行中增强明度层次，文字始终保持可读。
-    val cardColor = when {
-        isPast -> ds.sub.copy(alpha = if (ds.isDark) 0.16f else 0.10f).compositeOver(ds.card)
-        isOngoing -> ds.text.copy(alpha = if (ds.isDark) 0.10f else 0.07f).compositeOver(ds.card)
-        else -> CourseColors.tint(block.name)
-            .copy(alpha = if (ds.isDark) 0.24f else 0.16f).compositeOver(ds.card)
-    }
-    val foreground = if (isPast) ds.sub else CourseColors.readableText(ds.text, cardColor)
+    val foreground = if (isPast) ds.sub else ds.text
+    val courseColor = if (isPast) ds.sub else CourseColors.tint(block.name)
     val scale = textScale.coerceIn(0.7f, 1.4f)
     val nameSize = (12.7f * scale).sp
     val nameLine = (14.2f * scale).sp
@@ -690,11 +676,11 @@ private fun LessonCard(
     AppCard(
         modifier = modifier.fillMaxWidth().height(cardHeight).padding(ScheduleLayout.CardGap),
         cornerRadius = cornerRadius,
-        color = cardColor,
-        glassOpacity = if (ds.isDark) AppUiTokens.CardGlassOpacityDark else AppUiTokens.CardGlassOpacityLight,
         onClick = onClick,
     ) {
         Box(Modifier.fillMaxSize().clipToBounds()) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp)
+                .size(4.dp).background(courseColor, CircleShape))
             Column(
                 Modifier.fillMaxWidth()
                     .align(if (alignCenter) Alignment.Center else Alignment.TopStart)

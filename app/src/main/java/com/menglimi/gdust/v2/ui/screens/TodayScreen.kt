@@ -12,7 +12,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -582,12 +581,9 @@ private fun TodayStatusLink(
 
 @Composable
 private fun TodayContentCard(onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val ds = LocalDs.current
-    val shape = remember { ContinuousRoundedRectangle(AppUiTokens.CardCorner) }
     AppCard(
-        modifier = Modifier.fillMaxWidth().border(0.5.dp, ds.text.copy(alpha = 0.12f), shape),
+        modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(AppUiTokens.CardPadding),
-        glassOpacity = if (ds.isDark) AppUiTokens.CardGlassOpacityDark else AppUiTokens.CardGlassOpacityLight,
         onClick = onClick,
         content = content,
     )
