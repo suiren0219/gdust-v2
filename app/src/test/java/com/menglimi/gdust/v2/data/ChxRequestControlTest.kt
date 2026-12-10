@@ -48,6 +48,32 @@ class ChxRequestControlTest {
         assertEquals(count, recorded.size)
     }
 
+    @Test fun webResponseOwnerRetains429AfterCancellationAndRejectsAChangedIdentity() {
+        var time = 10_000L
+        val control = ChxRequestControl(ChxRequestGate(now = { time }, intervalMillis = 0), { time })
+        val first = control.bindIdentity("synthetic-web-a")
+        val owner = control.webOwner { control.checkIdentity(first) }
+        control.recordResponse(owner, SessionResponse(429, "", null, "30"))
+        assertEquals(40_000L, control.pause.value!!.retryAt)
+        assertFalse(control.pause.value!!.verificationRequired)
+        assertTrue(runCatching { control.check() }.exceptionOrNull() is ChxCourseReadException)
+
+        control.bindIdentity("synthetic-web-b")
+        time = 11_000L
+        control.recordResponse(owner, SessionResponse(429, "", null, "300"))
+        assertEquals(40_000L, control.pause.value!!.retryAt)
+    }
+
+    @Test fun webOwnerRechecksPauseBeforeStartingAQueuedNavigation() {
+        val control = ChxRequestControl(ChxRequestGate(now = { 10_000L }, intervalMillis = 0), { 10_000L })
+        val owner = control.webOwner {}
+        var navigations = 0
+        val navigate = { control.check(); navigations++ }
+        control.recordResponse(owner, SessionResponse(429, "", null, "2"))
+        assertTrue(runCatching { navigate() }.exceptionOrNull() is ChxCourseReadException)
+        assertEquals(0, navigations)
+    }
+
     @Test fun pauseCallbackRunsOutsideIdentityLockToAvoidStoreLockInversion() = runBlocking {
         lateinit var control: ChxRequestControl
         var callbacks = 0

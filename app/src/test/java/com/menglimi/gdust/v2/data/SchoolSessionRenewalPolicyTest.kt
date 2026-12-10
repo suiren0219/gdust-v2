@@ -23,7 +23,7 @@ class SchoolSessionRenewalPolicyTest {
         assertFalse(SchoolSessionRenewalPolicy.allows("https://cas.gdust.edu.cn.example.com/cas/"))
         assertFalse(SchoolSessionRenewalPolicy.allows("https://portal.gdust.edu.cn:444/"))
         assertFalse(SchoolSessionRenewalPolicy.allows("http://portal.gdust.edu.cn/"))
-        assertFalse(SchoolSessionRenewalPolicy.allows("https://user@cas.gdust.edu.cn/cas/"))
+        assertFalse(SchoolSessionRenewalPolicy.allows("https://" + "synthetic@" + "cas.gdust.edu.cn/cas/"))
     }
 
     @Test fun sessionMaintenanceDoesNotPermitLogoutOrLocalFiles() {
@@ -32,6 +32,31 @@ class SchoolSessionRenewalPolicyTest {
         assertFalse(SchoolSessionRenewalPolicy.allows("javascript:alert(1)"))
         assertFalse(SchoolSessionRenewalPolicy.allows("file:///data/local/tmp/page.html"))
         assertFalse(SchoolSessionRenewalPolicy.allows("dingtalk://auth"))
+    }
+
+    @Test fun chaoxingRenewalAllowsOnlyTheSchoolCallbackAndExactHome() {
+        assertTrue(SchoolSessionRenewalPolicy.allows(ChxSso.fyssoUrl))
+        assertTrue(SchoolSessionRenewalPolicy.allows("http://gdkjxy.fysso.chaoxing.com/sso/gdkjxy"))
+        assertTrue(SchoolSessionRenewalPolicy.allows(ChxSso.HOME))
+        assertTrue(SchoolSessionRenewalPolicy.isChxHome(ChxSso.HOME + "?from=school"))
+        listOf(
+            "https://gdkjxy.fysso.chaoxing.com/sso/gdkjxy",
+            "http://gdkjxy.fysso.chaoxing.com:81/sso/gdkjxy",
+            "http://gdkjxy.fysso.chaoxing.com/sso/gdkjxy/extra",
+            "http://gdkjxy.fysso.chaoxing.com.example.com/sso/gdkjxy",
+            "http://" + "synthetic@" + "gdkjxy.fysso.chaoxing.com/sso/gdkjxy",
+            "https://mooc2-ans.chaoxing.com:444/mooc2-ans/visit/interaction",
+            "http://mooc2-ans.chaoxing.com/mooc2-ans/visit/interaction",
+            "https://mooc2-ans.chaoxing.com/mooc2-ans/visit/interaction/extra",
+            "https://mooc2-ans.chaoxing.com/mooc2-ans/visit/%69nteraction",
+            "https://mooc2-ans.chaoxing.com/mooc2-ans/visit/work",
+            "https://mooc2-ans.chaoxing.com.example.com/mooc2-ans/visit/interaction",
+            "https://" + "synthetic@" + "mooc2-ans.chaoxing.com/mooc2-ans/visit/interaction",
+            "https://passport2.chaoxing.com/login",
+        ).forEach { value ->
+            assertFalse(value, SchoolSessionRenewalPolicy.allows(value))
+            assertFalse(value, SchoolSessionRenewalPolicy.isChxHome(value))
+        }
     }
 
     @Test fun renewalUsesTheBoundTeachingEntryNotAnArbitraryStoredUrl() {

@@ -80,6 +80,7 @@ import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.scaffold.Scaffold as NexioScaffold
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.menglimi.gdust.v2.ui.screens.NexioConfirmDialog
+import com.menglimi.gdust.v2.data.AppActivityLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -91,7 +92,8 @@ internal fun shouldShowSyncFailureDialog(
     disclaimerShown: Boolean,
     showBackgroundGuide: Boolean,
     loginVisible: Boolean,
-): Boolean = syncError != null && !syncing && schoolLoginMessage == null &&
+    userInitiated: Boolean = true,
+): Boolean = userInitiated && syncError != null && !syncing && schoolLoginMessage == null &&
     !disclaimerShown && !showBackgroundGuide && !loginVisible
 
 internal fun shouldShowSyncLoadingDialog(
@@ -137,6 +139,7 @@ fun AppRoot(
     var syncError by remember { mutableStateOf<String?>(null) }
     var syncing by remember { mutableStateOf(false) }
     var syncInBackground by remember { mutableStateOf(false) }
+    var syncUserInitiated by remember { mutableStateOf(true) }
     var syncFailureService by remember { mutableStateOf<SchoolService?>(null) }
     var syncNeedsAuthentication by remember { mutableStateOf(false) }
     var syncNetworkFailure by remember { mutableStateOf(false) }
@@ -216,9 +219,17 @@ fun AppRoot(
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var resumeRevision by remember { mutableIntStateOf(0) }
+    var resumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) resumeRevision++
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumed = true
+                resumeRevision++
+            } else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                resumed = false
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -280,8 +291,17 @@ fun AppRoot(
     }
 
 
-    fun sync(preferred: SchoolService? = null, silentIfDue: Boolean = false, targetSemester: String? = null) {
-        if (syncing) return
+    fun sync(preferred: SchoolService? = null, silentIfDue: Boolean = false, targetSemester: String? = null,
+        userInitiated: Boolean = !silentIfDue) {
+        if (syncing) {
+            if (!userInitiated || syncUserInitiated) return
+            syncJob?.cancel()
+            syncJob = null
+            syncing = false
+            activeSyncService = null
+        }
+        if (!userInitiated && !repo.store.autoSyncEnabled) return
+        syncUserInitiated = userInitiated
         if (targetSemester != null && !repo.hasTeachingSession()) {
             syncError = "切换学期需要连接教务网页，原学期课表已保留。"
             return
@@ -300,8 +320,9 @@ fun AppRoot(
             return
         }
         syncing = true
-        syncInBackground = false
+        syncInBackground = !userInitiated
         activeSyncService = service
+        AppActivityLog.record("SYNC", if (userInitiated) "MANUAL" else "AUTOMATIC", "STARTED")
         syncError = null
         syncFailureService = null
         syncNeedsAuthentication = false
@@ -320,14 +341,18 @@ fun AppRoot(
                 if (!silentIfDue && result == null) {
                     throw java.net.SocketTimeoutException("读取课表超过 60 秒，已停止等待。")
                 }
-                if (repo.isCurrentSession(version) && result != null) {
+                AppActivityLog.record("SYNC", if (userInitiated) "MANUAL" else "AUTOMATIC",
+                    if (result != null) "SUCCESS" else "SKIPPED")
+                if (syncJob === coroutineContext[Job] && repo.isCurrentSession(version) && result != null) {
                     calendar = repo.store.loadCalendar()
                     blocks = repo.store.loadBlocks()
                 }
             } catch (cancelled: CancellationException) {
+                AppActivityLog.record("SYNC", if (userInitiated) "MANUAL" else "AUTOMATIC", "CANCELLED")
                 throw cancelled
             } catch (error: Exception) {
-                if (repo.isCurrentSession(version)) {
+                AppActivityLog.failure("SYNC", if (userInitiated) "MANUAL" else "AUTOMATIC", error)
+                if (syncJob === coroutineContext[Job] && repo.isCurrentSession(version)) {
                     syncFailureService = service
                     syncNeedsAuthentication = error is AuthFailed
                     syncNetworkFailure = error.isNetworkDown()
@@ -359,6 +384,7 @@ fun AppRoot(
         syncFailureService = null
         syncNeedsAuthentication = false
         syncNetworkFailure = false
+        AppActivityLog.record("AUTH", "LOGIN", "STARTED")
         schoolLogin.launch(null)
     }
 
@@ -367,15 +393,40 @@ fun AppRoot(
         syncFailureService = null
         syncNeedsAuthentication = false
         syncNetworkFailure = false
+        AppActivityLog.record("AUTH", service.name, "STARTED")
         schoolLogin.launch(service)
     }
 
     fun openLearningLogin() = openServiceLogin(SchoolService.CHX)
 
-    LaunchedEffect(resumeRevision) {
-        if (resumeRevision > 0 && repo.store.autoSyncEnabled &&
-            repo.nextAutomaticSyncAt()?.let { it <= System.currentTimeMillis() } == true
-        ) sync(silentIfDue = true)
+    var automaticSchoolMaintenance by remember(repo) { mutableStateOf(repo.store.autoSyncEnabled) }
+    DisposableEffect(repo) {
+        val stop = repo.store.observeAutomaticSync { automaticSchoolMaintenance = repo.store.autoSyncEnabled }
+        onDispose { stop() }
+    }
+    LaunchedEffect(automaticSchoolMaintenance) {
+        if (!automaticSchoolMaintenance && !syncUserInitiated) syncJob?.cancel()
+    }
+    LaunchedEffect(repo, resumed, resumeRevision, checked.value, schoolLogin.inProgress,
+        schoolLogin.result?.requestId, automaticSchoolMaintenance) {
+        if (!resumed || !checked.value || offlinePreview || schoolLogin.inProgress || schoolLogin.result != null) return@LaunchedEffect
+        try {
+            val ready = repo.maintainForegroundSessions()
+            if (SchoolService.PORTAL in ready) {
+                if (automaticSchoolMaintenance && blocks.isEmpty() && SchoolService.TEACHING !in ready) {
+                    sync(SchoolService.PORTAL, userInitiated = false)
+                }
+                loadNotices()
+            }
+            com.menglimi.gdust.v2.work.ScheduleSyncWorker.schedule(context)
+            if (automaticSchoolMaintenance && repo.nextAutomaticSyncAt()?.let { it <= System.currentTimeMillis() } == true) {
+                sync(silentIfDue = true, userInitiated = false)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            AppActivityLog.failure("SESSION", "FOREGROUND", error)
+        }
     }
 
     LaunchedEffect(schoolLogin.result?.requestId) {
@@ -390,8 +441,8 @@ fun AppRoot(
                 showSettings.value = false
                 showChxEntry = true
             }
-            result.scheduleService?.let { service ->
-                sync(service)
+            result.scheduleService?.takeIf { automaticSchoolMaintenance }?.let { service ->
+                sync(service, userInitiated = false)
             }
             if (result.teaching && repo.store.birthdayMonthDay.isBlank()) scope.launch { repo.refreshTeachingBirthday() }
         }
@@ -470,21 +521,8 @@ fun AppRoot(
             repo.store.hasSession || repo.hasTeachingSession() || repo.store.hasChxSession
         loggedIn.value = loggedIn.value || available || offlineSchedule
         checked.value = true
-        // 单项验证失败不收回本地页面，也不阻塞其他服务的恢复。
-        if (repo.store.hasSession) scope.launch {
-            repo.refreshAccountLogin()
-            if (repo.serviceConnections.value.portal.auth == ServiceAuthStatus.VERIFIED &&
-                blocks.isEmpty() && !repo.hasTeachingSession()) sync(SchoolService.PORTAL)
-            loadNotices()
-        }
-        val teachingReady = repo.hasTeachingSession() &&
-            repo.serviceConnections.value.teaching.auth != ServiceAuthStatus.AUTH_REQUIRED
-        val stale = System.currentTimeMillis() - repo.store.lastSyncAt > 6L * 60 * 60 * 1000
-        if (teachingReady && stale && repo.store.autoSyncEnabled) sync(SchoolService.TEACHING)
-        // 启动时补一次已到期的四小时静默课表维护；Worker 负责后续周期。
-        if (repo.store.autoSyncEnabled && repo.nextAutomaticSyncAt()?.let { it <= System.currentTimeMillis() } == true) {
-            sync(silentIfDue = true)
-        }
+        // 三服务探活及静默恢复由前台维护统一去重，避免旧门户探活遮蔽新凭据。
+
     }
 
     CompositionLocalProvider(
@@ -671,6 +709,12 @@ fun AppRoot(
                 onAbout = { showAbout = true },
                 onExportBackup = exportLauncher,
                 onImportBackup = { uri ->
+                    syncJob?.cancel()
+                    syncJob = null
+                    syncing = false
+                    activeSyncService = null
+                    syncInBackground = false
+                    syncUserInitiated = true
                     if (!offlinePreview) runCatching {
                         context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
                     }.map { repo.store.importBackup(it) }
@@ -699,7 +743,7 @@ fun AppRoot(
                     repo.hasTeachingSession() || repo.store.hasChxSession,
                 chxSessionSaved = chxSessionSaved,
                 openSection = openSection,
-                syncing = syncing,
+                syncing = syncing && syncUserInitiated,
                 onBack = {
                     showSettings.value = false
                     settingsCategory.value = null
@@ -818,6 +862,7 @@ fun AppRoot(
                     disclaimerShown = disclaimerShown,
                     showBackgroundGuide = showBackgroundGuide,
                     loginVisible = !loggedIn.value,
+                    userInitiated = syncUserInitiated,
                 ),
                 title = when {
                     syncNeedsAuthentication -> "${failedService?.label ?: "学校服务"}需要认证"

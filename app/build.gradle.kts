@@ -16,8 +16,8 @@ android {
     compileSdk = 37
 
     // 版本标识单一来源：versionName 直接带构建号，装的是不是最新一眼可见
-    val vCode = 20261212
-    val vName = "20261210-002354"
+    val vCode = 20261215
+    val vName = "20261210-140500"
 
     defaultConfig {
         // 固定安装标识包含学校和作者；桌面名称与图标由独立快捷方式设置。

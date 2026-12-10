@@ -10,7 +10,8 @@ $gradle = Join-Path $env:GRADLE_HOME 'bin\gradle.bat'
 & $gradle :app:assembleProductionRelease
 ```
 
-- 构建配置与版本号见 [app/build.gradle.kts](../app/build.gradle.kts)。主包支持 Android 13（API 33）及以上；源码中的候选版本为 `20261210-002354`（`versionCode` `20261212`），不代表 APK 已构建、已签名或已发布。
+- 构建配置与版本号见 [app/build.gradle.kts](../app/build.gradle.kts)。主包支持 Android 13（API 33）及以上；当前源码候选版本为 `20261210-140500`（`versionCode` `20261215`），这是本机候选，不代表已创建云端正式 tag 或已发布。本次维护的基线为 `ac4ba68d802b6a59319be1ce3f690300f6ace567`；上一正式发布为 `20261210-002354` / `versionCode` `20261212`，其 PR #28 合并、云端构建、原正式证书签名、覆盖升级及回下载已核实。
+- 当前日志候选三种 APK 重建成功，App 双变体各 87 套／859 项通过，核心库 12 套／120 项为 UP-TO-DATE 增量复核；原正式证书、v3、ZIP 对齐及 950 个文件内容一致性已核对。模拟器被并行项目占用，未安装本候选；日志操作、崩溃捕获与通知送达仍待设备验收，详情见[功能清单当前记录](FEATURES_AND_APIS.md#当前维护记录2026-12-10)。前一候选 `20261210-125000` 的 831 项及签名记录按历史保留。日志实现与纯 JVM 回归位于 `data/AppActivityLog.kt`、`data/ActivityLogSupport.kt` 及 `ActivityLogSupportTest.kt`；日志和开关放在 noBackup 私有目录，preview 不安装主日志核心。
 - `productionDebug` 包名带 `.mcptest` 后缀。APK 位于 `app/build/outputs/apk/production/debug/app-production-debug.apk`，单元测试报告位于 `app/build/reports/tests/testProductionDebugUnitTest/index.html`。
 - `previewDebug` 用于隔离的离线预览，可用 `:app:assemblePreviewDebug` 单独构建；`previewRelease` 已禁用，不产出 Release APK。
 - `productionRelease` 启用 R8 和资源压缩。正式签名由 Git 忽略的 `signing/gdust-v2-release.jks` 与 `signing/keystore.properties` 提供，后者配置 `storePassword`、`keyAlias`、`keyPassword`。签名配置有效时产物为 `app/build/outputs/apk/production/release/app-production-release.apk`；未提供正式签名配置时为同目录下的 `app-production-release-unsigned.apk`，不能作为安装附件发布。

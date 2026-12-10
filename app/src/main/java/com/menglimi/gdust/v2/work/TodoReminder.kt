@@ -7,9 +7,11 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.menglimi.gdust.v2.MainActivity
+import com.menglimi.gdust.v2.data.AppActivityLog
 import com.menglimi.gdust.v2.data.Store
 import com.menglimi.gdust.v2.data.Todo
 import com.menglimi.gdust.v2.data.TodoKind
+import kotlinx.coroutines.CancellationException
 
 /** 待办到期提醒：独立渠道、独立开关、独立去重键，复用精确闹钟链。 */
 object TodoReminder {
@@ -56,16 +58,34 @@ object TodoReminder {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val kindLabel = when (t.kind) { TodoKind.EXAM -> "考试"; TodoKind.HOMEWORK -> "作业"; TodoKind.GENERAL -> "待办" }
         val leadLabel = if (store.todoReminderLead >= 1440) "明天" else "${store.todoReminderLead} 分钟后"
-        nm.notify(NOTIFICATION_ID, NotificationCompat.Builder(ctx, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("${kindLabel}提醒 · ${t.course.ifBlank { "待办" }}")
-            .setContentText("${t.text} · ${leadLabel}到期")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("${t.text}\n${t.course} · ${leadLabel}到期"))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build())
+        val blocked = runCatching {
+            !nm.areNotificationsEnabled() ||
+                nm.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+        }.getOrDefault(false)
+        try {
+            nm.notify(NOTIFICATION_ID, NotificationCompat.Builder(ctx, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setContentTitle("${kindLabel}提醒 · ${t.course.ifBlank { "待办" }}")
+                .setContentText("${t.text} · ${leadLabel}到期")
+                .setStyle(NotificationCompat.BigTextStyle().bigText("${t.text}\n${t.course} · ${leadLabel}到期"))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build())
+            // SUCCESS 只表示通知提交调用正常返回。
+            logActivity(if (blocked) "DISABLED" else "SUCCESS")
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (error is SecurityException) logActivity("DISABLED")
+            runCatching { AppActivityLog.failure("NOTICE", "TODO_NOTICE", error) }
+            throw error
+        }
+    }
+
+    private fun logActivity(outcome: String) {
+        runCatching { AppActivityLog.record("NOTICE", "TODO_NOTICE", outcome) }
     }
 
     /** 「测试提醒」：始终发一条示例通知；通知权限未授权时返回 false 供界面提示。 */

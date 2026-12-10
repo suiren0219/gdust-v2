@@ -108,6 +108,11 @@ import com.menglimi.gdust.v2.ui.persistAppThemeMode
 import com.menglimi.gdust.v2.ui.rememberAppAppearance
 import com.menglimi.gdust.v2.ui.applyNexioMaterial
 
+internal const val SCHOOL_MAINTENANCE_CONSENT_MESSAGE =
+    "此功能默认关闭，开启学校门户/教务会话自动维护和课表同步后，由本机直连学校，使用已有会话尝试维护与同步，以 4 小时为目标；系统省电与后台限制可能延后执行，不保证永久保活或准点同步。\n\n" +
+        "可能增加耗电和流量，学校仍可能要求验证码、限制请求（429）或要求手动认证。失败时仅保留状态，不会自动弹出登录页；需要时请自行连接或重新认证。\n\n" +
+        "关闭会停止学校门户/教务会话自动维护和课表自动同步；本地缓存、手动同步与导入、通知提醒、学习通及宿舍电量的独立功能不受影响。只有点击“同意并开启”才启用，取消不修改设置。"
+
 /**
  * Adapted from NexioSchedule, revision 28a99a3:
  * ui-shared/.../ui/screens/SettingsScreen.kt (SettingsEntryRow / SettingsEntryIcon),
@@ -178,7 +183,17 @@ fun SettingsScreen(
     var sampleIntervalLocal by remember { mutableStateOf(store.sampleIntervalMinutes) }
     var powerPresetLocal by remember { mutableStateOf(store.powerQueryPreset) }
     var smartWeekendLocal by remember { mutableStateOf(store.smartHideWeekend) }
-    var autoSyncLocal by remember { mutableStateOf(store.autoSyncEnabled) }
+    var autoSyncLocal by remember(store) { mutableStateOf(store.autoSyncEnabled) }
+    var showAutoSyncConsent by remember { mutableStateOf(false) }
+    // 不保存到父页的 SaveableStateHolder；退出设置后不能恢复出日志覆盖层或待确认弹窗。
+    var showActivityLog by remember { mutableStateOf(false) }
+    LaunchedEffect(active, store) {
+        if (active) autoSyncLocal = store.autoSyncEnabled
+        else {
+            showActivityLog = false
+            showAutoSyncConsent = false
+        }
+    }
     var maintenanceStatus by remember(repo) { mutableStateOf<AutomaticMaintenanceStatus?>(null) }
     var maintenanceCheckRunning by remember { mutableStateOf(false) }
     var maintenanceCheckError by remember { mutableStateOf<String?>(null) }
@@ -374,14 +389,19 @@ fun SettingsScreen(
                 enabled = !preview, onClick = onWebImport,
             ),
             SettingsEntry(
-                id = "autoSync", title = "自动同步课表", summary = "以 4 小时为目标，尽量与电量采样合并唤醒", icon = NexioIcons.Refresh,
+                id = "autoSync", title = "学校会话维护与课表同步", summary = "默认关闭，可选开启；以 4 小时为目标尝试维护并同步", icon = NexioIcons.Refresh,
                 detail = maintenanceStatus?.let(::maintenanceStatusLabel),
+                keywords = "自动同步 保活 学校 教务 会话 4小时 可选 同意",
                 checked = autoSyncLocal, enabled = !preview,
-                onCheckedChange = {
-                    autoSyncLocal = it
-                    store.autoSyncEnabled = it
-                    if (it) com.menglimi.gdust.v2.work.ScheduleSyncWorker.schedule(context)
-                    else com.menglimi.gdust.v2.work.ScheduleSyncWorker.cancel(context)
+                onCheckedChange = { enabled ->
+                    if (active && !preview) {
+                        if (enabled) showAutoSyncConsent = true
+                        else {
+                            showAutoSyncConsent = false
+                            store.autoSyncEnabled = false
+                            autoSyncLocal = store.autoSyncEnabled
+                        }
+                    }
                 },
             ),
             SettingsEntry(
@@ -510,6 +530,16 @@ fun SettingsScreen(
                 id = "import", title = "导入备份", summary = "从 JSON 恢复，将覆盖现有数据与偏好", icon = NexioIcons.ConvertFile,
                 onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) },
             ),
+            SettingsEntry(
+                id = SettingsNavigation.ACTIVITY_LOG_ENTRY, title = "活动日志",
+                summary = "可选本机诊断：查看、导出与清空最近记录", icon = NexioIcons.Notes,
+                keywords = "日志 诊断 崩溃 堆栈 保活 同步 任务 通知 导出 txt 隐私",
+                enabled = !preview,
+                onClick = {
+                    focusManager.clearFocus()
+                    showActivityLog = true
+                },
+            ),
         )),
         SettingsSection("服务", listOf(
             SettingsEntry(
@@ -588,6 +618,10 @@ fun SettingsScreen(
             SettingsBack.DIRECTORY -> { subPage = null; openSection.value = null }
             SettingsBack.EXIT -> onBack()
         }
+    }
+    if (active && showActivityLog) {
+        ActivityLogScreen(onBack = { showActivityLog = false }, offlinePreview = preview)
+        return
     }
     BackHandler(enabled = active) { backAction() }
 
@@ -682,6 +716,22 @@ fun SettingsScreen(
         if (active && showDesktopAppearance) {
             DesktopAppearanceScreen(onBack = { showDesktopAppearance = false })
         }
+    }
+    if (active && !showActivityLog && !preview && showAutoSyncConsent) {
+        NexioConfirmDialog(
+            show = true,
+            title = "开启学校会话维护与课表同步？",
+            message = SCHOOL_MAINTENANCE_CONSENT_MESSAGE,
+            confirmText = "同意并开启",
+            onConfirm = {
+                showAutoSyncConsent = false
+                if (active && !preview) {
+                    store.autoSyncEnabled = true
+                    autoSyncLocal = store.autoSyncEnabled
+                }
+            },
+            onDismiss = { showAutoSyncConsent = false },
+        )
     }
 }
 
@@ -922,6 +972,7 @@ private fun settingsIconColor(entry: SettingsEntry): Color = if (entry.danger) S
 
         "export" -> SettingsAccents.Green
         "import" -> SettingsAccents.Orange
+        SettingsNavigation.ACTIVITY_LOG_ENTRY -> SettingsAccents.Purple
         // AI 与 MCP
         "summary" -> SettingsAccents.Orange
         "llm" -> SettingsAccents.Purple

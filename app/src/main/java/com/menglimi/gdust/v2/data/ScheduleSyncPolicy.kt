@@ -5,6 +5,9 @@ object ScheduleSyncPolicy {
     const val INTERVAL_MILLIS = 4 * 60 * 60_000L
     const val RETRY_MILLIS = 15 * 60_000L
 
+    /** 旧版本的默认开启或历史开关值不代替本次明确同意。 */
+    fun enabled(requested: Boolean, consented: Boolean): Boolean = requested && consented
+
     fun nextAt(now: Long, lastSuccess: Long, lastAttempt: Long): Long {
         // 调整系统时间后，未来锚点不应阻止当前重试。
         val success = lastSuccess.takeIf { it > 0 && it <= now }

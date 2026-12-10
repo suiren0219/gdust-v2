@@ -18,6 +18,7 @@ import androidx.work.workDataOf
 import com.google.gson.Gson
 import com.menglimi.gdust.v2.App
 import com.menglimi.gdust.v2.MainActivity
+import com.menglimi.gdust.v2.data.AppActivityLog
 import com.menglimi.gdust.v2.data.GdustApi
 import com.menglimi.gdust.v2.data.PowerDetail
 import com.menglimi.gdust.v2.data.PowerQueryPolicy
@@ -43,27 +44,48 @@ data class PowerReading(val detail: PowerDetail, val updatedAt: Long)
 /** 按预设与作息串行查询，并复用一次性 chain 维护学校会话、同步课表。 */
 class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
+        logActivity("WORK", "POWER_WORKER", "STARTED")
         try {
             try {
-                query(applicationContext, background = true)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // 电量失败也按当前节奏等待，不阻止学校同步。
+                try {
+                    query(applicationContext, background = true)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    logFailure("WORK", "POWER_QUERY", error)
+                    // 电量失败也按当前节奏等待，不阻止学校同步。
+                }
+                // 学校网络请求不在电量 queryMutex 内；夜间只跳过电量查询。
+                ScheduleSyncWorker.syncIfDue(applicationContext)
+            } finally {
+                // 续接当前 generation，避免配置重排后旧 Worker 再追加重复唤醒。
+                if (!isStopped) scheduleAfterRun(applicationContext, powerChain = true,
+                    generation = inputData.getString(GENERATION))
             }
-            // 学校网络请求不在电量 queryMutex 内；夜间只跳过电量查询。
-            ScheduleSyncWorker.syncIfDue(applicationContext)
-        } finally {
-            // 续接当前 generation，避免配置重排后旧 Worker 再追加重复唤醒。
-            if (!isStopped) scheduleAfterRun(applicationContext, powerChain = true,
-                generation = inputData.getString(GENERATION))
+        } catch (error: CancellationException) {
+            logActivity("WORK", "POWER_WORKER", "CANCELLED")
+            throw error
+        } catch (error: Exception) {
+            logFailure("WORK", "POWER_WORKER", error)
+            throw error
         }
+        logActivity("WORK", "POWER_WORKER", "SUCCESS")
         return Result.success()
     }
 
     class PowerHeartbeatWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
         override suspend fun doWork(): Result {
-            schedule(applicationContext)
+            logActivity("WORK", "POWER_HEARTBEAT", "STARTED")
+            try {
+                schedule(applicationContext)
+            } catch (error: CancellationException) {
+                logActivity("WORK", "POWER_HEARTBEAT", "CANCELLED")
+                throw error
+            } catch (error: Exception) {
+                logFailure("WORK", "POWER_HEARTBEAT", error)
+                throw error
+            }
+            logActivity("WORK", "POWER_HEARTBEAT", "SUCCESS")
             return Result.success()
         }
     }
@@ -121,17 +143,29 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             val requestedAt = System.currentTimeMillis()
             return queryMutex.withLock {
                 val prefs = preferences(ctx)
-                val requestedBinding = binding(prefs) ?: return@withLock null
+                val requestedBinding = binding(prefs) ?: run {
+                    if (background) logActivity("WORK", "NO_BINDING", "SKIPPED")
+                    return@withLock null
+                }
                 val cached = cachedReading(prefs)
                 val now = System.currentTimeMillis()
                 val queryPlan = plan(ctx, prefs, now)
                 if (!force) {
-                    if (queryPlan.intervalMinutes == null) return@withLock cached
+                    if (queryPlan.intervalMinutes == null) {
+                        if (background) logActivity("WORK", "MANUAL_MODE", "SKIPPED")
+                        return@withLock cached
+                    }
                     val (start, end) = awakeWindow()
-                    if (background && !PowerQueryPolicy.inWindow(now, start, end, ZoneId.systemDefault())) return@withLock cached
+                    if (background && !PowerQueryPolicy.inWindow(now, start, end, ZoneId.systemDefault())) {
+                        logActivity("WORK", "OUTSIDE_WINDOW", "SKIPPED")
+                        return@withLock cached
+                    }
                     if (!PowerQueryPolicy.queryDue(now, prefs.getLong("last_sample", 0L),
                             if (background) prefs.getLong("last_attempt", 0L) else 0L, queryPlan.intervalMinutes)) {
-                        if (cached != null || background) return@withLock cached
+                        if (cached != null || background) {
+                            if (background) logActivity("WORK", "NOT_DUE", "SKIPPED")
+                            return@withLock cached
+                        }
                     }
                 } else if (cached != null && cached.updatedAt >= requestedAt) {
                     return@withLock cached
@@ -140,7 +174,10 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 // powerOdd 内部也调用 powerDetail；只取一次详情，避免过去每轮的双请求。
                 val detail = api.powerDetail(requestedBinding.account, requestedBinding.code, requestedBinding.verify)
                 if (binding(prefs) != requestedBinding) throw CancellationException("宿舍绑定已变更")
-                if (background && preset(prefs) == PowerQueryPreset.MANUAL) return@withLock cachedReading(prefs)
+                if (background && preset(prefs) == PowerQueryPreset.MANUAL) {
+                    logActivity("WORK", "MANUAL_MODE", "SKIPPED")
+                    return@withLock cachedReading(prefs)
+                }
                 val odd = detail.odd?.takeIf { it.isFinite() } ?: error("接口未返回有效电量，请稍后再试")
                 val sampledAt = System.currentTimeMillis()
                 val history = samples(ctx)
@@ -154,6 +191,7 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 checkWarnings(ctx, prefs, previous, current, history + current)
                 // 只有实际取得新读数才调整已有到期时间；重开页面复用缓存不会重排。
                 if (!background) schedule(ctx, afterQuery = true)
+                if (background) logActivity("WORK", "POWER_QUERY", "SUCCESS")
                 PowerReading(detail, sampledAt)
             }
         }
@@ -169,7 +207,12 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             fun cooldown(key: String) = current.time - prefs.getLong("${key}_warn", 0L) >= 12 * 60 * 60_000L
             fun send(key: String, title: String, text: String, id: Int) {
                 // 没有通知权限时仍保留成功采样，不把预警发送失败变成网络失败。
-                if (runCatching { notify(ctx, title, text, id) }.getOrDefault(false)) {
+                if (runCatching { notify(ctx, title, text, id) }.onFailure { error ->
+                        if (error !is CancellationException) {
+                            if (error is SecurityException) logActivity("NOTICE", "POWER_WARNING", "DISABLED")
+                            logFailure("NOTICE", "POWER_WARNING", error)
+                        }
+                    }.getOrDefault(false)) {
                     prefs.edit().putLong("${key}_warn", current.time).apply()
                 }
             }
@@ -186,13 +229,28 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         private fun notify(ctx: Context, title: String, text: String, id: Int): Boolean {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "宿舍水电预警", NotificationManager.IMPORTANCE_DEFAULT))
-            if (!nm.areNotificationsEnabled()) return false
+            if (!nm.areNotificationsEnabled()) {
+                logActivity("NOTICE", "POWER_WARNING", "DISABLED")
+                return false
+            }
+            val channelBlocked = runCatching {
+                nm.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+            }.getOrDefault(false)
             val pi = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             nm.notify(id, NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(pi).setAutoCancel(true).build())
+            logActivity("NOTICE", "POWER_WARNING", if (channelBlocked) "DISABLED" else "SUCCESS")
             return true
+        }
+
+        private fun logActivity(category: String, event: String, outcome: String) {
+            runCatching { AppActivityLog.record(category, event, outcome) }
+        }
+
+        private fun logFailure(category: String, event: String, error: Throwable) {
+            runCatching { AppActivityLog.failure(category, event, error) }
         }
 
         /** 保留原有后台作息窗口；不据此假设夜间宿舍不耗电。手动查询不受限制。 */

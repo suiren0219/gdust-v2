@@ -124,6 +124,11 @@ internal class ChxRequestControl(
         }
     }
 
+    /** 网页回调没有 execute 请求，也要先登记身份；检查仅含身份，不含 Job 或请求代数。 */
+    fun webOwner(checkIdentity: () -> Unit): Any = synchronized(lock) {
+        Owner(identity, checkIdentity)
+    }
+
     /** HTTP 回调先锁存已收到的暂停；同身份取消不能丢弃服务端要求，旧身份响应不能污染新会话。 */
     fun recordResponse(owner: Any, response: SessionResponse) {
         response.toChxResponse().requestPause(now())?.let { recordFailure(owner, it.exception()) }

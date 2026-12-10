@@ -674,16 +674,26 @@ class Store(context: Context) {
         return { plain.unregisterOnSharedPreferenceChangeListener(observer) }
     }
 
-    /** 登录后是否自动定时维护会话并同步课表（4 小时一次，与电量任务合并唤醒）。 */
+    /** 学校自动维护默认关闭；旧版本开启值须在阅读说明后重新确认。 */
     var autoSyncEnabled: Boolean
-        get() = plain.getBoolean("auto_sync", true)
+        get() = ScheduleSyncPolicy.enabled(plain.getBoolean("auto_sync", false),
+            plain.getBoolean("auto_sync_consent_v1", false))
         set(v) {
-            val edit = plain.edit().putBoolean("auto_sync", v)
+            val edit = plain.edit().putBoolean("auto_sync", v).putBoolean("auto_sync_consent_v1", v)
             if (!v) edit.remove("last_auto_sync_attempt_at").remove("auto_sync_needs_login")
             edit.apply()
+            AppActivityLog.record("SETTINGS", "SCHOOL_MAINTENANCE", if (v) "ENABLED" else "DISABLED")
             if (v) com.menglimi.gdust.v2.work.ScheduleSyncWorker.schedule(app)
             else com.menglimi.gdust.v2.work.ScheduleSyncWorker.cancel(app)
         }
+
+    fun observeAutomaticSync(listener: () -> Unit): () -> Unit {
+        val observer = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key in setOf("auto_sync", "auto_sync_consent_v1")) listener()
+        }
+        plain.registerOnSharedPreferenceChangeListener(observer)
+        return { plain.unregisterOnSharedPreferenceChangeListener(observer) }
+    }
 
     var powerQueryPreset: PowerQueryPreset
         get() = plain.getString("power_query_preset", null)?.let(PowerQueryPreset::fromKey)
@@ -1008,11 +1018,15 @@ class Repository(context: Context) {
     @Volatile private var clearingChxSession = false
     private val authenticationMutex = Mutex()
     private val scheduleSyncMutex = Mutex()
+    private val foregroundSessions = ForegroundSessionMaintenance()
     private val webCleanupMutex = Mutex()
     private val chxSessionMutex = Mutex()
     private val chxRequests = ChxRequestControl(onPause = { identity, pause ->
-        identity.uid?.let { uid ->
+        val uid = identity.uid
+        if (uid != null) {
             store.blockChxNight(ChxNightBatch.owner(store.jobNumber, uid), pause.retryAt)
+        } else if (pause.retryAt > 0L) {
+            store.blockChxNight(store.chxNightOwner(), pause.retryAt)
         }
     }, onRecovered = { identity ->
         identity.uid?.let { uid -> store.clearChxNightBlock(ChxNightBatch.owner(store.jobNumber, uid)) }
@@ -1117,8 +1131,11 @@ class Repository(context: Context) {
     }
 
     /** 门户网页自己消费 ticket 后，只桥接最终 TOKEN，并用门户身份接口独立确认。 */
-    internal suspend fun acceptPortalWebSession(token: String, version: Long): Boolean =
-        withServiceProbe(SchoolService.PORTAL, version, null) { generation ->
+    internal suspend fun acceptPortalWebSession(token: String, version: Long, generation: Long? = null): Boolean =
+        withContext(Dispatchers.Main.immediate) {
+        if (generation == null) return@withContext withServiceProbe(SchoolService.PORTAL, version, null) {
+            acceptPortalWebSession(token, version, it)
+        }
         currentCoroutineContext().ensureActive()
         sessionGuard.withCurrent(version) { check(!store.webLogoutPending) }
         val identity = runCatching { api.userInfo(token) }
@@ -1132,21 +1149,18 @@ class Repository(context: Context) {
             // TOKEN 被换出 guest 身份：明确拒绝，不是网络问题。
             applyServicePatch(SchoolService.PORTAL, version, null, ServiceAuthStatus.AUTH_REQUIRED, null,
                 System.currentTimeMillis(), generation)
-            return@withServiceProbe false
+            return@withContext false
         }
         sessionGuard.withCurrent(version) {
             check(!store.webLogoutPending)
             if (!servicesTracker.accepts(SchoolService.PORTAL, version, null, generation)) {
                 throw CancellationException("门户验证状态已变更")
             }
-            check(store.jobNumber.isBlank() || store.jobNumber == account) {
-                "学校网页账号与当前账号不同，请先退出当前账号再登录。"
-            }
+            if (store.jobNumber.isNotBlank() && store.jobNumber != account) throw SchoolAccountMismatchException()
             store.promoteTeachingSnapshotOwner(account)
             store.portalToken = token
             store.jobNumber = account
             store.realName = name
-            store.automaticSyncNeedsLogin = false
             mutableAccountLogin.value = AccountLoginState.VALID
             accountCheckedAt = android.os.SystemClock.elapsedRealtime()
             applyServicePatch(SchoolService.PORTAL, version, null, ServiceAuthStatus.VERIFIED, null,
@@ -1442,7 +1456,9 @@ class Repository(context: Context) {
         checkAutomaticSync(version)
         sessionGuard.withCurrent(version) { store.lastAutoSyncAttemptAt = now }
         val renewal = runCatching { renewSchoolSession(version, background = true) }
-        renewal.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        renewal.exceptionOrNull()?.let {
+            if (it is CancellationException || it is SchoolAccountMismatchException) throw it
+        }
         checkAutomaticSync(version)
         val (cal, blocks) = try {
             readTermWithCookies(version)
@@ -1470,27 +1486,147 @@ class Repository(context: Context) {
         }
     }
 
-    private suspend fun renewSchoolSession(version: Long, background: Boolean = false) = authenticationMutex.withLock {
+    /** 门户与教务前台维护须先开启；学习通继续沿用其独立暂停规则。 */
+    suspend fun maintainForegroundSessions(): Set<SchoolService> = withContext(Dispatchers.Main.immediate) {
+        val version = sessionGuard.current()
+        val automaticMaintenance = store.autoSyncEnabled
+        val services = if (automaticMaintenance) SchoolService.entries.toSet() else setOf(SchoolService.CHX)
         val requestJob = currentCoroutineContext()[Job]
+        fun checkSession() {
+            requestJob?.ensureActive()
+            sessionGuard.withCurrent(version) {
+                if (store.webLogoutPending || store.autoSyncEnabled != automaticMaintenance) {
+                    throw CancellationException("学校自动维护设置已变更")
+                }
+            }
+        }
+        val ready = foregroundSessions.run(version,
+            hasContext = {
+                !store.webLogoutPending && (store.jobNumber.isNotBlank() || store.hasSession ||
+                    hasTeachingSession() || store.hasChxSession || ChxWebSession.hasCasWebSession())
+            },
+            checkCurrent = ::checkSession,
+            probe = { service ->
+                if (service == SchoolService.CHX && (clearingChxSession || chxRequestPause.value != null)) null
+                else {
+                    refreshServiceConnection(service)
+                    val status = serviceConnections.value[service]
+                    when {
+                        status.problem != null -> null
+                        status.auth == ServiceAuthStatus.VERIFIED -> true
+                        status.auth in setOf(ServiceAuthStatus.AUTH_REQUIRED, ServiceAuthStatus.NOT_CONNECTED) -> false
+                        else -> null
+                    }
+                }
+            },
+            canRenew = { service ->
+                ChxWebSession.hasCasWebSession() && (service != SchoolService.CHX ||
+                    (!clearingChxSession && chxRequestPause.value == null &&
+                        !store.chxNightBlocked(store.chxNightOwner())))
+            },
+            renew = { missing -> renewSchoolServices(version, services = missing, checkAdditional = ::checkSession) },
+            services = services,
+        )
+        checkSession()
+        sessionGuard.withCurrent(version) {
+            if (SchoolService.TEACHING in ready) store.automaticSyncNeedsLogin = false
+        }
+        ready
+    }
+
+    private suspend fun renewSchoolSession(version: Long, background: Boolean = false) {
+        val result = renewSchoolServices(version, background)
+        // 门户不可用不能遮蔽独立教务恢复的业务结果。
+        requireNotNull(result[SchoolService.TEACHING]).getOrThrow()
+    }
+
+    private suspend fun renewSchoolServices(
+        version: Long,
+        background: Boolean = false,
+        services: List<SchoolService> = listOf(SchoolService.PORTAL, SchoolService.TEACHING),
+        checkAdditional: () -> Unit = {},
+    ): Map<SchoolService, Result<Unit>> = authenticationMutex.withLock {
+        val requestJob = currentCoroutineContext()[Job]
+        val chxVersion = chxSessionVersion.value
         fun checkSession() {
             requestJob?.ensureActive()
             sessionGuard.withCurrent(version) {
                 if (store.webLogoutPending) throw CancellationException("学校登录状态已变更")
             }
             if (background) checkAutomaticSync(version)
+            checkAdditional()
         }
         checkSession()
         val page = sessionGuard.withCurrent(version) { store.loadWebImportPage() }
+        var generation: Long? = null
+        var chxWebOwner: Any? = null
+        fun checkService(service: SchoolService) {
+            checkSession()
+            if (!servicesTracker.accepts(service, version,
+                    if (service == SchoolService.CHX) chxVersion else null, requireNotNull(generation))) {
+                throw CancellationException("服务验证状态已变更")
+            }
+            if (service == SchoolService.CHX) {
+                if (clearingChxSession || chxSessionVersion.value != chxVersion) {
+                    throw CancellationException("学习通登录状态已变更")
+                }
+                chxRequests.check()
+                if (store.chxNightBlocked(store.chxNightOwner())) {
+                    throw ChxCourseReadException("学习通请求已暂停，请完成网页验证后重试。")
+                }
+            }
+        }
         SchoolSessionRenewal(app, ::checkSession,
             acceptPortal = { token ->
-                checkSession()
-                acceptPortalWebSession(token, version).also { checkSession() }
+                checkService(SchoolService.PORTAL)
+                acceptPortalWebSession(token, version, generation).also { checkSession() }
             },
             verifyTeaching = { url ->
-                checkSession()
-                verifyTeachingWebSession(url, version).also { checkSession() }
+                checkService(SchoolService.TEACHING)
+                verifyTeachingWebSession(url, version, generation).also { checkSession() }
             },
-        ).renew(page)
+            verifyChx = {
+                checkService(SchoolService.CHX)
+                chxSessionAlive(generation).also { checkSession() }
+            },
+            checkService = ::checkService,
+            onChxHttpError = { response ->
+                chxWebOwner?.let { chxRequests.recordResponse(it, response) }
+            },
+            runService = { service, action ->
+                withServiceProbe(service, version, if (service == SchoolService.CHX) chxVersion else null) { probe ->
+                    generation = probe
+                    AppActivityLog.record("AUTH", service.name, "STARTED")
+                    if (service == SchoolService.CHX) {
+                        DataSnapshots.cookieOwner(ChxWebSession.candidateCookie())?.let(::bindChxRequestIdentity)
+                        val identity = chxRequests.currentIdentity()
+                        chxWebOwner = chxRequests.webOwner {
+                            sessionGuard.withCurrent(version) {
+                                if (store.webLogoutPending || clearingChxSession) {
+                                    throw CancellationException("学习通身份已变更")
+                                }
+                            }
+                            if (identity.uid != null) checkChxIdentity(identity)
+                        }
+                    }
+                    try {
+                        action().also { outcome ->
+                            AppActivityLog.record("AUTH", service.name, if (outcome.isSuccess) "SUCCESS" else "FAILED")
+                            outcome.exceptionOrNull()?.let { failure ->
+                                recordServiceFailure(service, version,
+                                    if (service == SchoolService.CHX) chxVersion else null, failure, probe)
+                            }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        AppActivityLog.record("AUTH", service.name, "CANCELLED")
+                        throw cancelled
+                    } catch (mismatch: SchoolAccountMismatchException) {
+                        recordServiceFailure(service, version, null, mismatch, probe)
+                        throw mismatch
+                    }
+                }
+            },
+        ).renew(page, services).also { checkSession() }
     }
 
     /** 手动同步先复用 Cookie；只有明确认证失效才静默恢复一次，不重放旧 ticket。 */
@@ -1743,6 +1879,7 @@ class Repository(context: Context) {
         generation: Long? = null,
     ) {
         if (failure is CancellationException) return
+        AppActivityLog.failure("SESSION", service.name, failure)
         if (failure is AuthFailed) {
             applyServicePatch(service, version, chxVersion, ServiceAuthStatus.AUTH_REQUIRED, null,
                 System.currentTimeMillis(), generation)
@@ -1765,6 +1902,7 @@ class Repository(context: Context) {
         val guardedChx = if (service == SchoolService.CHX) chxVersion else null
         val probe = servicesTracker.beginProbe(service, version, guardedChx)
         if (probe == null) return
+        AppActivityLog.record("SESSION", service.name, "STARTED")
         try {
             val outcome = when (service) {
                 SchoolService.PORTAL -> probePortal(probe)
@@ -1778,7 +1916,14 @@ class Repository(context: Context) {
                 servicesTracker.finishProbe(service, version, guardedChx, probe, outcome.auth, outcome.problem,
                     System.currentTimeMillis())
             }
+            val status = servicesTracker.snapshot()[service]
+            AppActivityLog.record("SESSION", service.name, when {
+                status.problem != null -> "FAILED"
+                status.auth == ServiceAuthStatus.VERIFIED -> "SUCCESS"
+                else -> "SKIPPED"
+            })
         } catch (cancelled: CancellationException) {
+            AppActivityLog.record("SESSION", service.name, "CANCELLED")
             servicesTracker.cancelProbe(service, version, guardedChx, probe)
             throw cancelled
         } catch (failure: Exception) {

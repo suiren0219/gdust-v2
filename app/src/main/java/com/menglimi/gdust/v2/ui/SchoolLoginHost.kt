@@ -43,6 +43,7 @@ class SchoolLoginHost internal constructor(
     val result: SchoolLoginResult?,
     val launch: (SchoolService?) -> Unit,
     val consume: () -> Unit,
+    val inProgress: Boolean = false,
 )
 
 /** 注册在 MainActivity 的导航 key 外，小部件跳转不会销毁尚未接收的登录结果。 */
@@ -95,5 +96,6 @@ fun rememberSchoolLoginHost(repo: Repository): SchoolLoginHost {
                 throw error
             }
         }
-    }, consume = { completed = null })
+    }, consume = { completed = null }, inProgress = pendingId != null &&
+        pendingProcess == schoolLoginHostProcess && pendingVersion == repo.sessionVersion.value)
 }
