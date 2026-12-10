@@ -24,6 +24,92 @@ import org.junit.Test
 class ChxRequestControlTest {
     private val captcha = SessionResponse(200, """{"code":9010,"msg":"验证码"}""", null)
 
+    @Test fun pauseCallbackRetainsCancelledCurrentIdentityButRejectsOldIdentity() = runBlocking {
+        val recorded = mutableListOf<Pair<ChxRequestControl.Identity, com.menglimi.chaoxing.ChxRequestPause>>()
+        val control = ChxRequestControl(ChxRequestGate(intervalMillis = 0), onPause = { owner, pause -> recorded += owner to pause })
+        val firstIdentity = control.bindIdentity("synthetic-a")
+        var oldOwner: Any? = null
+        val started = CompletableDeferred<Unit>()
+        val request = launch {
+            control.read(1, {}, identity = firstIdentity) { owner, _ ->
+                oldOwner = owner
+                started.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        started.await()
+        request.cancelAndJoin()
+        control.recordResponse(requireNotNull(oldOwner), SessionResponse(429, """{"code":"0910"}""", null, "2"))
+        assertEquals(firstIdentity, recorded.single().first)
+        assertTrue(recorded.single().second.verificationRequired)
+        val count = recorded.size
+        control.bindIdentity("synthetic-b")
+        control.recordResponse(requireNotNull(oldOwner), captcha)
+        assertEquals(count, recorded.size)
+    }
+
+    @Test fun pauseCallbackRunsOutsideIdentityLockToAvoidStoreLockInversion() = runBlocking {
+        lateinit var control: ChxRequestControl
+        var callbacks = 0
+        control = ChxRequestControl(ChxRequestGate(intervalMillis = 0), onPause = { _, _ ->
+            assertCallbackDoesNotHoldIdentityLock(control)
+            callbacks++
+        })
+        control.bindIdentity("synthetic-deadlock")
+        val owner = "synthetic-owner"
+        control.execute(owner, {}) { SessionResponse(200, "ok", null) }
+        control.recordResponse(owner, captcha)
+        assertEquals(1, callbacks)
+        assertTrue(control.pause.value!!.verificationRequired)
+    }
+
+    private fun assertCallbackDoesNotHoldIdentityLock(control: ChxRequestControl) {
+        val completed = CountDownLatch(1)
+        val reader = Thread {
+            control.currentIdentity()
+            completed.countDown()
+        }.apply { isDaemon = true }
+        reader.start()
+        assertTrue("回调执行期间其他线程必须能够取得身份锁", completed.await(3, TimeUnit.SECONDS))
+        reader.join(1_000)
+        assertFalse(reader.isAlive)
+    }
+
+    @Test fun sharedTransportWaitsAfterCompletionAndRechecksBeforeSending() = runBlocking {
+        var time = 10_000L
+        val waits = mutableListOf<Long>()
+        val gate = ChxRequestGate({ time }, intervalMillis = 1_500L, wait = { waits += it; time += it })
+        val control = ChxRequestControl(gate, { time })
+        control.execute("manual", {}) { time += 250; SessionResponse(200, "one", null) }
+        control.execute("night", {}) { SessionResponse(200, "two", null) }
+        assertEquals(listOf(1_500L), waits)
+        assertEquals(11_750L, time)
+    }
+
+    @Test fun recoveredCallbackRunsOutsideIdentityLockToAvoidStoreLockInversion() = runBlocking {
+        lateinit var control: ChxRequestControl
+        var callbacks = 0
+        var reads = 0
+        control = ChxRequestControl(ChxRequestGate(intervalMillis = 0), onRecovered = {
+            assertCallbackDoesNotHoldIdentityLock(control)
+            callbacks++
+        })
+        val identity = control.bindIdentity("synthetic-recovery-deadlock")
+        val outcome = runCatching {
+            control.read(1, {}, identity = identity) { owner, check ->
+                control.execute(owner, check) {
+                    if (++reads == 1) captcha else SessionResponse(200, "ok", null)
+                }
+                true
+            }
+        }
+        assertTrue(outcome.exceptionOrNull() is ChxCourseReadException)
+        control.recover(1, {}, afterWebVerification = true, identity = identity)
+        assertEquals(1, callbacks)
+        assertEquals(2, reads)
+        assertNull(control.pause.value)
+    }
+
     @Test fun firstPauseStopsQueuedCoursesAndTheirTransportIsNeverCalled() = runBlocking {
         val control = ChxRequestControl(ChxRequestGate(intervalMillis = 0))
         val started = CompletableDeferred<Unit>()
@@ -497,6 +583,229 @@ class ChxRequestControlTest {
         }.exceptionOrNull()
         assertTrue(failure is CancellationException)
         assertFalse(committed)
+    }
+
+    @Test fun gateIntervalRechecksNightWindowDisabledAndGenerationBeforeSecondTransport() = runBlocking {
+        listOf("night-window", "sync-disabled", "generation").forEach { scenario ->
+            var now = 10_000L
+            var nightOpen = true
+            var syncEnabled = true
+            var generation = 1L
+            val requestGeneration = generation
+            var transports = 0
+            val gate = ChxRequestGate(
+                now = { now },
+                intervalMillis = 1_000L,
+                wait = { waited ->
+                    now += waited
+                    when (scenario) {
+                        "night-window" -> nightOpen = false
+                        "sync-disabled" -> syncEnabled = false
+                        "generation" -> generation++
+                    }
+                },
+            )
+            val control = ChxRequestControl(gate, now = { now })
+            fun checkAdditional() {
+                when (scenario) {
+                    "night-window" -> if (!nightOpen) throw CancellationException("已离开夜间窗口")
+                    "sync-disabled" -> if (!syncEnabled) throw CancellationException("夜间同步已关闭")
+                    "generation" -> if (generation != requestGeneration) throw CancellationException("夜间同步代次已变更")
+                }
+            }
+
+            control.read(1, {}, checkAdditional = ::checkAdditional) { owner, check ->
+                control.execute(owner, check) {
+                    transports++
+                    SessionResponse(200, "首次请求", null)
+                }
+            }
+            val failure = runCatching {
+                control.read(1, {}, checkAdditional = ::checkAdditional) { owner, check ->
+                    control.execute(owner, check) {
+                        transports++
+                        SessionResponse(200, "不应发送", null)
+                    }
+                }
+            }.exceptionOrNull()
+            assertTrue("$scenario 应在闸门等待后取消", failure is CancellationException)
+            assertEquals("$scenario 不得发送第二次 transport", 1, transports)
+        }
+    }
+
+    @Test fun sameIdentityCancellationAcrossWindowStillLocks0910ThroughOnPause() = runBlocking {
+        var nightOpen = true
+        val pauses = mutableListOf<Pair<ChxRequestControl.Identity, com.menglimi.chaoxing.ChxRequestPause>>()
+        val control = ChxRequestControl(
+            ChxRequestGate(intervalMillis = 0),
+            onPause = { identity, pause -> pauses += identity to pause },
+        )
+        val identity = control.bindIdentity("synthetic-same")
+        val started = CompletableDeferred<Any>()
+        val request = launch {
+            control.read(1, {}, identity = identity, checkAdditional = {
+                if (!nightOpen) throw CancellationException("已跨过夜间窗口")
+            }) { owner, check ->
+                control.execute(owner, check) {
+                    started.complete(owner)
+                    awaitCancellation()
+                    SessionResponse(200, "不会返回", null)
+                }
+            }
+        }
+        val owner = started.await()
+        nightOpen = false
+        request.cancelAndJoin()
+        control.recordResponse(owner, SessionResponse(200, """{"code":"0910"}""", null))
+
+        assertTrue(request.isCancelled)
+        assertEquals(1, pauses.size)
+        assertEquals(identity, pauses.single().first)
+        assertTrue(pauses.single().second.verificationRequired)
+        assertTrue(control.pause.value!!.verificationRequired)
+    }
+
+    @Test fun nightPauseManualDaytimeRecoveryIgnoresOldAdditionalAndNotifiesOnce() = runBlocking {
+        var nightOpen = true
+        val recovered = mutableListOf<ChxRequestControl.Identity>()
+        val control = ChxRequestControl(
+            ChxRequestGate(intervalMillis = 0),
+            onRecovered = { recovered += it },
+        )
+        val identity = control.bindIdentity("synthetic-night")
+        var reads = 0
+        val initialFailure = runCatching {
+            control.read(1, {}, identity = identity, checkAdditional = {
+                if (!nightOpen) throw CancellationException("已离开夜间窗口")
+            }) { owner, check ->
+                control.execute(owner, check) {
+                    if (++reads == 1) captcha else SessionResponse(200, "真实业务结果", null)
+                }
+                true
+            }
+        }.exceptionOrNull()
+        assertTrue(initialFailure is ChxCourseReadException)
+        assertNotNull(control.pause.value)
+
+        nightOpen = false
+        control.recover(1, {}, afterWebVerification = true, identity = identity)
+        control.recover(1, {}, afterWebVerification = true, identity = identity)
+
+        assertEquals(2, reads)
+        assertNull(control.pause.value)
+        assertEquals(listOf(identity), recovered)
+    }
+
+    @Test fun failedRecoveryDoesNotInvokeOnRecovered() = runBlocking {
+        val recovered = mutableListOf<ChxRequestControl.Identity>()
+        val control = ChxRequestControl(
+            ChxRequestGate(intervalMillis = 0),
+            onRecovered = { recovered += it },
+        )
+        val identity = control.bindIdentity("synthetic-failed-recovery")
+        val failure = IllegalStateException("详情解析失败")
+        var reads = 0
+        runCatching {
+            control.read(1, {}, identity = identity) { owner, check ->
+                control.execute(owner, check) {
+                    if (++reads == 1) captcha else SessionResponse(200, "详情响应", null)
+                }
+                if (reads == 2) throw failure
+                true
+            }
+        }
+        val recoveryFailure = runCatching {
+            control.recover(1, {}, afterWebVerification = true, identity = identity)
+        }.exceptionOrNull()
+
+        assertSame(failure, recoveryFailure)
+        assertEquals(2, reads)
+        assertNotNull(control.pause.value)
+        assertTrue(recovered.isEmpty())
+    }
+
+    @Test fun identityChangedDuringRecoveryDoesNotInvokeOnRecovered() = runBlocking {
+        val recovered = mutableListOf<ChxRequestControl.Identity>()
+        val control = ChxRequestControl(
+            ChxRequestGate(intervalMillis = 0),
+            onRecovered = { recovered += it },
+        )
+        val identity = control.bindIdentity("synthetic-old")
+        val recoveryStarted = CompletableDeferred<Unit>()
+        val releaseRecovery = CompletableDeferred<Unit>()
+        var reads = 0
+        runCatching {
+            control.read(1, {}, identity = identity) { owner, check ->
+                control.execute(owner, check) {
+                    if (++reads == 1) captcha else {
+                        recoveryStarted.complete(Unit)
+                        releaseRecovery.await()
+                        SessionResponse(200, "详情响应", null)
+                    }
+                }
+                true
+            }
+        }
+        val oldRecovery = async {
+            runCatching {
+                runBlocking { control.recover(1, {}, afterWebVerification = true, identity = identity) }
+            }.exceptionOrNull()
+        }
+        recoveryStarted.await()
+        val newIdentity = control.bindIdentity("synthetic-new")
+        val newRead = async {
+            runCatching {
+                control.read(2, {}, identity = newIdentity) { owner, check ->
+                    control.execute(owner, check) { captcha }
+                }
+            }.exceptionOrNull()
+        }
+        releaseRecovery.complete(Unit)
+        val failure = oldRecovery.await()
+        val newFailure = newRead.await()
+
+        assertTrue(failure is CancellationException)
+        assertTrue(newFailure is ChxCourseReadException)
+        assertEquals(2, reads)
+        assertTrue(control.pause.value!!.verificationRequired)
+        assertTrue(recovered.isEmpty())
+    }
+
+    @Test fun restoredCooldownBlocksManualTransportUntilExpiryWithoutRecoveryCallback() = runBlocking {
+        var now = 1_000L
+        val recovered = mutableListOf<ChxRequestControl.Identity>()
+        val control = ChxRequestControl(
+            ChxRequestGate(now = { now }, intervalMillis = 0),
+            now = { now },
+            onRecovered = { recovered += it },
+        )
+        val identity = control.bindIdentity("synthetic-restored")
+        control.restoreCooldown(3_000L)
+        assertEquals(3_000L, control.pause.value!!.retryAt)
+
+        var transports = 0
+        val earlyFailure = runCatching {
+            control.read(1, {}, identity = identity) { owner, check ->
+                control.execute(owner, check) {
+                    transports++
+                    SessionResponse(200, "过早请求", null)
+                }
+            }
+        }.exceptionOrNull()
+        assertTrue(earlyFailure is ChxCourseReadException)
+        assertEquals(0, transports)
+        assertNotNull(control.pause.value)
+
+        now = 3_001L
+        control.read(1, {}, identity = identity) { owner, check ->
+            control.execute(owner, check) {
+                transports++
+                SessionResponse(200, "到期后的真实读取", null)
+            }
+        }
+        assertEquals(1, transports)
+        assertNull(control.pause.value)
+        assertTrue(recovered.isEmpty())
     }
 
     @Test fun businessFailureAndCancellationAfterReadBothKeepPause() = runBlocking {

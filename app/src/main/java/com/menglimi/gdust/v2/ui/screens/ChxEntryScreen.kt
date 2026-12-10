@@ -39,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.basiccomponent.BasicComponent
+import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
+import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.haooz.nexioui.button.Button as NexioButton
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.overscroll.overScrollVertical
@@ -78,6 +80,9 @@ fun ChxEntryScreen(
     val accountVersion by repo.sessionVersion.collectAsState()
     val chxVersion by repo.chxSessionVersion.collectAsState()
     val requestPause = if (offlinePreview) null else repo.chxRequestPause.collectAsState().value
+    var nightSyncEnabled by remember(repo, offlinePreview) {
+        mutableStateOf(!offlinePreview && repo.store.chxNightSyncEnabled)
+    }
     var saved by remember(repo, offlinePreview, accountVersion, chxVersion) {
         mutableStateOf(if (offlinePreview) false else repo.store.hasChxSession)
     }
@@ -317,6 +322,24 @@ fun ChxEntryScreen(
         if (syncMessage.isNotBlank()) {
             Spacer(Modifier.height(AppUiTokens.CardGap))
             ChxSyncResult(syncMessage, syncError)
+        }
+        Spacer(Modifier.height(AppUiTokens.CardGap))
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            SwitchPreference(
+                title = "夜间分批同步作业",
+                summary = "22:00–06:00，每30分钟最多读取3门课；请求间隔至少1.5秒。需要已有登录态，验证或限流时暂停，系统可能延迟执行。",
+                titleColor = BasicComponentDefaults.titleColor(color = ds.text),
+                summaryColor = BasicComponentDefaults.summaryColor(color = ds.sub),
+                checked = nightSyncEnabled,
+                enabled = !offlinePreview && !logoutPending && !clearPending,
+                onCheckedChange = {
+                    if (!offlinePreview) {
+                        nightSyncEnabled = it
+                        repo.store.chxNightSyncEnabled = it
+                    }
+                },
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            )
         }
         Spacer(Modifier.height(AppUiTokens.CardGap))
         if (offlinePreview) {

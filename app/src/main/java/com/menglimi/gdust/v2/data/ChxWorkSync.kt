@@ -9,11 +9,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 
-/** 仅合并进行中的同步；详情缓存不持久化 URL、签名、Cookie 或原始页面。 */
+/** 同 scope 仅合并进行中的同步；仅 manual 跨次缓存详情，不持久化 URL、签名、Cookie 或原始页面。 */
 internal class ChxWorkSync(
     private val elapsedMillis: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
-    data class Key(val accountVersion: Long, val chxVersion: Long, val identity: ChxRequestControl.Identity)
+    data class Key(
+        val accountVersion: Long,
+        val chxVersion: Long,
+        val identity: ChxRequestControl.Identity,
+        val scope: String = "manual",
+    ) {
+        internal fun sessionKey(): Key = copy(scope = "manual")
+    }
     internal data class DetailKey(val courseId: Long, val classId: Long, val cpi: Long, val workId: Long, val answerId: Long)
     internal data class Detail(val title: String, val remainingText: String, val deadline: Long, val readAt: Long)
     private data class FlightKey(val key: Key, val generation: Long)
@@ -21,14 +28,14 @@ internal class ChxWorkSync(
     private val lock = Any()
     private val flights = mutableMapOf<FlightKey, CompletableDeferred<String>>()
     private var generation = 0L
-    private var activeKey: Key? = null
+    private var activeSessionKey: Key? = null
     private var cacheKey: Key? = null
     private var cache = emptyMap<DetailKey, Detail>()
 
     fun invalidate() = synchronized(commitLock) {
         synchronized(lock) {
             generation++
-            activeKey = null
+            activeSessionKey = null
             cacheKey = null
             cache = emptyMap()
         }
@@ -43,9 +50,11 @@ internal class ChxWorkSync(
             val details: Details?
             synchronized(commitLock) {
                 synchronized(lock) {
-                    if (activeKey != key) {
+                    // scope 仅隔离 flight；同一会话的 manual/night 共享代次。
+                    val sessionKey = key.sessionKey()
+                    if (activeSessionKey != sessionKey) {
                         generation++
-                        activeKey = key
+                        activeSessionKey = sessionKey
                         cacheKey = null
                         cache = emptyMap()
                     }
@@ -53,7 +62,7 @@ internal class ChxWorkSync(
                     val existing = flights[flightKey]
                     result = existing ?: CompletableDeferred<String>().also { flights[flightKey] = it }
                     details = if (existing == null) Details(key, generation,
-                        if (cacheKey == key) cache else emptyMap(), elapsedMillis) else null
+                        if (key.scope == "manual" && cacheKey == key) cache else emptyMap(), elapsedMillis) else null
                 }
             }
             if (details == null) {
@@ -99,12 +108,13 @@ internal class ChxWorkSync(
             job?.ensureActive()
             checkCurrent()
             job?.ensureActive()
-            if (details.generation != generation || activeKey != details.key) {
+            if (details.generation != generation || activeSessionKey != details.key.sessionKey()) {
                 throw CancellationException("学习通同步身份已变更")
             }
             val result = action()
             synchronized(lock) {
-                if (details.generation == generation && activeKey == details.key) {
+                if (details.key.scope == "manual" && details.generation == generation &&
+                    activeSessionKey == details.key.sessionKey()) {
                     cacheKey = details.key
                     cache = details.snapshot()
                 }

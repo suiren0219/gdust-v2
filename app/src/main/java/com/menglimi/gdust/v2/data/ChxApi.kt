@@ -11,8 +11,11 @@ import okhttp3.Request
 import java.net.URI
 
 /** 学习通作业只读请求。每个 URL 的实时 Cookie、响应 Cookie 与会话隔离由 Repository 提供。 */
-class ChxApi internal constructor(private val execute: suspend (Request) -> SessionResponse) {
-    internal constructor(http: SessionHttpClient) : this(http::execute)
+class ChxApi internal constructor(
+    private val listsOnly: Boolean = false,
+    private val execute: suspend (Request) -> SessionResponse,
+) {
+    internal constructor(http: SessionHttpClient, listsOnly: Boolean = false) : this(listsOnly, http::execute)
 
     /** 与课程展示使用相同的发现与 HTML 校验；任务点统计不能证明没有作业。 */
     suspend fun courses(): List<ChxWorkCourse> = withContext(Dispatchers.IO) {
@@ -25,7 +28,8 @@ class ChxApi internal constructor(private val execute: suspend (Request) -> Sess
         val trusted = ChxCourseApi.trustedCourseUrl(course.url, course.classId.toString(),
             course.courseId.toString(), course.cpi.toString())
             ?: throw ChxCourseReadException("课程入口无法识别，请在学习通网页查看。")
-        var page = readPage(trusted, ChxSso.HOME, "课程页", ::isCoursePage)
+        var page = readPage(trusted, ChxSso.HOME, "课程页",
+            if (listsOnly) ::isNightCoursePage else ::isCoursePage)
         val visited = mutableSetOf<String>()
         repeat(4) {
             currentCoroutineContext().ensureActive()
@@ -42,7 +46,9 @@ class ChxApi internal constructor(private val execute: suspend (Request) -> Sess
                 }
                 if (it == 3) throw ChxCourseReadException("课程正文跳转次数过多，请在网页查看。")
                 // 只跟随页面明确声明且通过主机、路径及课程身份检查的正文入口，不执行脚本。
-                page = readPage(next.toString(), ChxSso.HOME, "课程正文", { candidate -> candidate == next })
+                page = readPage(next.toString(), ChxSso.HOME, "课程正文", { candidate ->
+                    if (listsOnly) isNightCoursePage(candidate) else candidate == next
+                })
             }
         }
         throw ChxCourseReadException("课程正文跳转次数过多，请在网页查看。")
@@ -67,6 +73,7 @@ class ChxApi internal constructor(private val execute: suspend (Request) -> Sess
     }
 
     suspend fun workDetailHtml(detailUrl: String): String = withContext(Dispatchers.IO) {
+        if (listsOnly) throw ChxCourseReadException("夜间同步只读取作业列表")
         val url = trustedUrl(detailUrl)?.takeIf(::isWorkDetail)
             ?: throw ChxCourseReadException("作业详情地址无法识别，请在学习通网页查看。")
         readPage(url.toString(), null, "作业详情", ::isWorkDetail).body
@@ -100,6 +107,9 @@ class ChxApi internal constructor(private val execute: suspend (Request) -> Sess
                 if (ChxCourseApi.isTrustedLoginRedirect(next, next.toString())) {
                     throw AuthFailed(401, "$stage 要求重新登录学习通，请在网页完成认证。")
                 }
+                if (listsOnly && !initialPage(next)) {
+                    throw ChxCourseReadException("$stage 跳转超出夜间只读范围，已停止读取。")
+                }
                 url = next
             } else {
                 return Page(url, ChxCourseApi.requireBody(response, url, "$stage 读取失败"))
@@ -126,6 +136,12 @@ class ChxApi internal constructor(private val execute: suspend (Request) -> Sess
         internal fun isCoursePage(url: HttpUrl): Boolean =
             (url.host == "mooc1.chaoxing.com" && url.encodedPath == "/visit/stucoursemiddle") ||
                 (url.host == "mooc2-ans.chaoxing.com" && url.encodedPath == "/mooc2-ans/mycourse/stu")
+
+        private fun isNightCoursePage(url: HttpUrl): Boolean = url.encodedPath in setOf(
+            "/visit/stucoursemiddle", "/mycourse/stu", "/mycourse/studentcourse",
+            "/mooc-ans/mycourse/stu", "/mooc-ans/mycourse/stu.html", "/mooc-ans/mycourse/studentcourse",
+            "/mooc2-ans/mycourse/stu", "/mooc2-ans/mycourse/studentcourse",
+        )
 
         internal fun isWorkDetail(url: HttpUrl): Boolean = url.host == "mooc1.chaoxing.com" &&
             url.encodedPath in setOf("/mooc2/work/task", "/mooc-ans/mooc2/work/task")

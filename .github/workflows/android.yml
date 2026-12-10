@@ -51,7 +51,7 @@ jobs:
           assert os.environ['RELEASE_TAG'] == version, 'Tag must match versionName'
           PY
       - name: Run both test variants and build release
-        run: gradle --no-daemon --max-workers=1 --no-parallel :app:testProductionDebugUnitTest :app:testPreviewDebugUnitTest :app:assembleProductionRelease
+        run: gradle --no-daemon --max-workers=1 --no-parallel :chaoxing-core:test :app:testProductionDebugUnitTest :app:testPreviewDebugUnitTest :app:assembleProductionRelease
       - name: Prepare unsigned build artifact
         run: |
           python3 -I - <<'PY'
@@ -68,8 +68,12 @@ jobs:
           assert apk.name == 'app-production-release-unsigned.apk', 'Cloud build must not contain signing material'
           assert metadata['applicationId'] == 'cn.edu.gdust.suiren'
           tests = {}
-          for variant in ('ProductionDebug', 'PreviewDebug'):
-              reports = list(Path(f'app/build/test-results/test{variant}UnitTest').glob('TEST-*.xml'))
+          for variant, report_dir in (
+              ('ProductionDebug', 'app/build/test-results/testProductionDebugUnitTest'),
+              ('PreviewDebug', 'app/build/test-results/testPreviewDebugUnitTest'),
+              ('ChaoxingCore', 'chaoxing-core/build/test-results/test'),
+          ):
+              reports = list(Path(report_dir).glob('TEST-*.xml'))
               assert reports, f'Missing test reports: {variant}'
               counts = {key: sum(int(ET.parse(report).getroot().get(key, '0')) for report in reports)
                         for key in ('tests', 'failures', 'errors', 'skipped')}
@@ -108,6 +112,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: unit-tests-${{ github.sha }}
-          path: app/build/test-results/test*UnitTest/TEST-*.xml
+          path: |
+            app/build/test-results/test*UnitTest/TEST-*.xml
+            chaoxing-core/build/test-results/test/TEST-*.xml
           if-no-files-found: warn
           retention-days: 14

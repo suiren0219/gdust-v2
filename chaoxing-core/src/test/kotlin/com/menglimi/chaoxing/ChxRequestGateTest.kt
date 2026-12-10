@@ -27,6 +27,111 @@ class ChxRequestGateTest {
         assertFalse(ChxResponse(429, "private").requestPause(now)!!.exception().message!!.contains("private"))
     }
 
+    @Test fun topLevelCodeFieldsRecognizeExactVerificationCodes() {
+        for (field in listOf("code", "errorCode")) {
+            for (value in listOf("\"0910\"", "9010", "\"9010\"")) {
+                val body = """{"$field":$value}"""
+                assertTrue(body, ChxResponse(200, body).requestPause()?.verificationRequired == true)
+            }
+        }
+    }
+
+    @Test fun unrelatedOrInexactCodesDoNotPauseReads() {
+        for (field in listOf("code", "errorCode")) {
+            for (value in listOf("\"0401\"", "401", "910", "\"910\"", "\" 0910\"", "\"0910 \"",
+                "\"1090107\"", "\"109107\"", "null", "true", "[]", "{}")) {
+                val body = """{"$field":$value}"""
+                assertNull(body, ChxResponse(200, body).requestPause())
+            }
+        }
+        assertNull(ChxResponse(200, """{"data":{"code":"0910"},"message":"验证码"}""").requestPause())
+        assertNull(ChxResponse(403, "拒绝访问").requestPause())
+    }
+
+    @Test fun html0910WithOrWithoutVerificationInputPausesReads() {
+        for (input in listOf("", """<input name="ucode">""")) {
+            val body = "<html><body><p>【0910】操作异常，请输入图片中的验证码</p>$input</body></html>"
+            assertTrue(body, ChxResponse(200, body).requestPause()?.verificationRequired == true)
+        }
+    }
+
+    @Test fun htmlVerificationCodesMustBeIndependentNumericTokens() {
+        for (code in listOf("9010", "0910")) {
+            for (token in listOf(code, "【$code】", "错误码：$code，")) {
+                val body = "<p>${token}操作异常，请输入验证码</p>"
+                assertTrue(body, ChxResponse(200, body).requestPause()?.verificationRequired == true)
+            }
+            for (number in listOf("1$code", "${code}2", "1${code}2")) {
+                val body = "<p>课程编号【$number】操作异常，请输入验证码</p>"
+                assertNull(body, ChxResponse(200, body).requestPause())
+            }
+        }
+    }
+
+    @Test fun hiddenMarkupAndOrdinaryCourseDescriptionsDoNotPauseReads() {
+        for (code in listOf("0910", "9010")) {
+            for (tag in listOf("script", "style", "template")) {
+                val body = "<html><body><p>课程说明</p><$tag>【$code】操作异常，请输入验证码" +
+                    "<input name=\"ucode\"></$tag></body></html>"
+                assertNull(body, ChxResponse(200, body).requestPause())
+                val hiddenCode = "<html><body><p>操作异常，请输入验证码</p><$tag>$code</$tag></body></html>"
+                assertNull(hiddenCode, ChxResponse(200, hiddenCode).requestPause())
+            }
+            for (description in listOf("课程编号 $code，课程说明：如何找回验证码？", "课程 $code 操作异常处理说明",
+                "课程说明：操作异常时如何找回验证码？", "【0401】操作异常，请输入验证码")) {
+                assertNull(description, ChxResponse(200, "<p>$description</p>").requestPause())
+            }
+        }
+    }
+
+    @Test fun string0910PausesQueuedRequestsBeforeAnotherTransportCall() = runBlocking {
+        val gate = ChxRequestGate(intervalMillis = 0)
+        val started = CompletableDeferred<Unit>()
+        val response = CompletableDeferred<ChxResponse>()
+        var calls = 0
+        val first = async { runCatching { gate.execute("work", {}) { calls++; started.complete(Unit); response.await() } } }
+        started.await()
+        val queued = async { runCatching { gate.execute("progress", {}) { calls++; ChxResponse(200, "") } } }
+        yield()
+        response.complete(ChxResponse(200, """{"code":"0910"}"""))
+        val firstFailure = first.await().exceptionOrNull()
+        val queuedFailure = queued.await().exceptionOrNull()
+        assertTrue(firstFailure is ChxCourseReadException && firstFailure.verificationRequired)
+        assertTrue(queuedFailure is ChxCourseReadException && queuedFailure.verificationRequired)
+        assertEquals(1, calls)
+        assertEquals(ChxRequestPause(true), gate.pause.value)
+        assertTrue(gate.causedPause("work"))
+        assertFalse(gate.causedPause("progress"))
+    }
+
+    @Test fun rateLimitWithString0910KeepsCooldownAndManualVerificationRecovery() = runBlocking {
+        var now = 10_000L
+        val gate = ChxRequestGate({ now }, intervalMillis = 0)
+        var calls = 0
+        val failure = runCatching { gate.execute("first", {}) {
+            calls++
+            ChxResponse(429, """{"errorCode":"0910"}""", retryAfter = "2")
+        } }.exceptionOrNull() as ChxCourseReadException
+        assertTrue(failure.verificationRequired)
+        assertEquals(12_000L, failure.retryAt)
+        assertEquals(ChxRequestPause(true, 12_000L), gate.pause.value)
+        assertThrows(ChxCourseReadException::class.java) { gate.beginRecovery("early", true) }
+        now = 12_000L
+        assertThrows(ChxCourseReadException::class.java) { gate.beginRecovery("refresh", false) }
+        val blocked = runCatching { gate.execute("queued", {}) { calls++; ChxResponse(200, "") } }.exceptionOrNull()
+        assertTrue(blocked is ChxCourseReadException && blocked.verificationRequired)
+        assertEquals(1, calls)
+        gate.beginRecovery("verified", true)
+        gate.execute("verified", {}) { calls++; ChxResponse(200, "") }
+        gate.finishRecovery("verified", false)
+        assertEquals(ChxRequestPause(true, 12_000L), gate.pause.value)
+        gate.beginRecovery("verified-again", true)
+        gate.execute("verified-again", {}) { calls++; ChxResponse(200, "") }
+        gate.finishRecovery("verified-again", true)
+        assertNull(gate.pause.value)
+        assertEquals(3, calls)
+    }
+
     @Test fun verifyPromptPageVariantsPauseReads() {
         // processVerifyPng 提示页：输入框名为 ucode，正文只有"操作异常，请输入图片中的验证码"。
         val prompt = ChxResponse(200, """<html><body><h3>提示页面</h3>
