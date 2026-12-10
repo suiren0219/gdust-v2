@@ -12,7 +12,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,7 +109,7 @@ import com.menglimi.gdust.v2.ui.isConnectedServiceSummaryPart
 import com.menglimi.gdust.v2.ui.selectedScheduleWeek
 import com.menglimi.gdust.v2.ui.todayAssistantCourseIndex
 import com.menglimi.gdust.v2.ui.todayEndedCourseExpansionKey
-import com.menglimi.gdust.v2.ui.wallpaperTextSurface
+import com.menglimi.gdust.v2.ui.wallpaperStaticRegionSurface
 import com.menglimi.gdust.v2.ui.DateCourseStatus as TodayCourseStatus
 import com.menglimi.gdust.v2.ui.schedule.ScheduleTimes
 import kotlinx.coroutines.currentCoroutineContext
@@ -299,25 +298,26 @@ fun TodayScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "today-date-navigation") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = AppUiTokens.TextInset),
+                Row(Modifier.fillMaxWidth().padding(horizontal = AppUiTokens.TextInset)
+                    .wallpaperStaticRegionSurface(),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(weekText, fontSize = 12.sp, color = ds.sub,
-                        modifier = Modifier.weight(1f).wrapContentSize(Alignment.CenterStart).wallpaperTextSurface())
+                        modifier = Modifier.weight(1f).wrapContentSize(Alignment.CenterStart))
                     Row(
                         Modifier.heightIn(min = 40.dp).clickable(role = Role.Button) { expandedDayList = !expandedDayList }
                             .semantics { stateDescription = if (expandedDayList) "已展开" else "已收起" },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(if (isToday) "今天" else "切换日期", fontSize = 12.sp, color = ds.sub,
-                            modifier = Modifier.wallpaperTextSurface())
+                        Text(if (isToday) "今天" else "切换日期", fontSize = 12.sp, color = ds.sub)
                         Icon(if (expandedDayList) NexioIcons.ExpandLess else NexioIcons.ExpandMore,
                             contentDescription = if (expandedDayList) "收起日期切换" else "展开日期切换",
                             tint = ds.sub, modifier = Modifier.size(16.dp))
                     }
                 }
                 CardExpand(visible = expandedDayList) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().wallpaperStaticRegionSurface(),
+                        verticalAlignment = Alignment.CenterVertically) {
                         listOf(
                             "前一天" to { selectDate(selectedDate.minusDays(1)) },
                             (if (isToday) "今天" else "回到今天") to { selectDate(today) },
@@ -325,8 +325,7 @@ fun TodayScreen(
                         ).forEach { (label, action) ->
                             Box(Modifier.weight(1f).heightIn(min = 44.dp).clickable(role = Role.Button, onClick = action),
                                 contentAlignment = Alignment.Center) {
-                                Text(label, fontSize = 13.sp, color = ds.accentText,
-                                    modifier = Modifier.wallpaperTextSurface())
+                                Text(label, fontSize = 13.sp, color = ds.accentText)
                             }
                         }
                     }
@@ -450,15 +449,7 @@ fun TodayScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (dateIsToday && allCoursesEnded(dateCourses.map { it.statusAt(now, date) })) {
-                                Text(
-                                    "今日课程已全部结束",
-                                    fontSize = AppUiTokens.CaptionSize,
-                                    color = ds.sub,
-                                    modifier = Modifier.padding(horizontal = AppUiTokens.TextInset, vertical = 2.dp)
-                                        .wallpaperTextSurface(),
-                                )
-                            }
+                            val coursesEnded = dateIsToday && allCoursesEnded(dateCourses.map { it.statusAt(now, date) })
                             val courseHint = when {
                                 dateMissingDates || dateCourses.any { it.statusAt(now, date) == TodayCourseStatus.Unknown } ->
                                     "部分课程日期或时间待确认，请以完整课表为准"
@@ -466,9 +457,24 @@ fun TodayScreen(
                                     "课程时间重叠，请查看下方安排"
                                 else -> null
                             }
-                            if (courseHint != null) {
-                                Text(courseHint, fontSize = 12.sp, lineHeight = 18.sp, color = ds.sub,
-                                    modifier = Modifier.padding(horizontal = AppUiTokens.TextInset).wallpaperTextSurface())
+                            if (coursesEnded || courseHint != null) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = AppUiTokens.TextInset)
+                                        .wallpaperStaticRegionSurface(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (coursesEnded) {
+                                        Text(
+                                            "今日课程已全部结束",
+                                            fontSize = AppUiTokens.CaptionSize,
+                                            color = ds.sub,
+                                            modifier = Modifier.padding(vertical = 2.dp),
+                                        )
+                                    }
+                                    if (courseHint != null) {
+                                        Text(courseHint, fontSize = 12.sp, lineHeight = 18.sp, color = ds.sub)
+                                    }
+                                }
                             }
                             val courseGroups = remember(dateCourses, now, date) {
                                 groupDateCourses(dateCourses) { it.statusAt(now, date) }
@@ -491,7 +497,8 @@ fun TodayScreen(
                                             expansionPreferences.edit().putBoolean(expansionKey, endedExpanded).apply()
                                         }
                                         .semantics { stateDescription = if (endedExpanded) "已展开" else "已折叠" }
-                                        .padding(horizontal = AppUiTokens.TextInset),
+                                        .padding(horizontal = AppUiTokens.TextInset)
+                                        .wallpaperStaticRegionSurface(),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
@@ -511,11 +518,12 @@ fun TodayScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
                                     .clickable(role = Role.Button, onClick = onOpenSchedule)
-                                    .padding(horizontal = AppUiTokens.TextInset),
+                                    .padding(horizontal = AppUiTokens.TextInset)
+                                    .wallpaperStaticRegionSurface(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text("查看完整课表", fontSize = 13.sp, color = ds.accentText,
-                                    modifier = Modifier.weight(1f).wrapContentSize(Alignment.CenterStart).wallpaperTextSurface())
+                                    modifier = Modifier.weight(1f).wrapContentSize(Alignment.CenterStart))
                                 Icon(NexioIcons.ChevronForward, contentDescription = null, tint = ds.sub,
                                     modifier = Modifier.size(16.dp))
                             }
@@ -524,11 +532,12 @@ fun TodayScreen(
                 }
             }
             item(key = "today-secondary-status") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = AppUiTokens.TextInset, vertical = 8.dp),
+                Column(Modifier.fillMaxWidth().padding(horizontal = AppUiTokens.TextInset, vertical = 8.dp)
+                    .wallpaperStaticRegionSurface(),
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(listOf(agendaSummary.title, agendaSummary.trailing).filter { it.isNotBlank() }.joinToString(" · "),
                         fontSize = 11.sp, lineHeight = 16.sp, color = ds.sub,
-                        modifier = Modifier.wrapContentSize(Alignment.CenterStart).wallpaperTextSurface())
+                        modifier = Modifier.wrapContentSize(Alignment.CenterStart))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         TodayStatusLink(
                             text = "待办 ${pendingTodos.size}${if (overdueTodos > 0) " · $overdueTodos 项到期" else ""}",
@@ -566,19 +575,15 @@ private fun TodayStatusLink(
             role = Role.Button
             onClick { onClick(); true }
         }, contentAlignment = Alignment.CenterStart) {
-        Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = if (warning) ds.danger else ds.sub,
-            modifier = Modifier.wallpaperTextSurface())
+        Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = if (warning) ds.danger else ds.sub)
     }
 }
 
 @Composable
 private fun TodayContentCard(onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val ds = LocalDs.current
-    val shape = remember { ContinuousRoundedRectangle(AppUiTokens.CardCorner) }
     AppCard(
-        modifier = Modifier.fillMaxWidth().border(0.5.dp, ds.text.copy(alpha = 0.12f), shape),
+        modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(AppUiTokens.CardPadding),
-        glassOpacity = if (ds.isDark) AppUiTokens.CardGlassOpacityDark else AppUiTokens.CardGlassOpacityLight,
         onClick = onClick,
         content = content,
     )
@@ -622,8 +627,10 @@ private fun TodayCourseTimeline(
         listOf("上午课程" to 1..4, "下午课程" to 5..8, "晚上课程" to 9..Int.MAX_VALUE).forEach { (label, sections) ->
             val periodCourses = courses.filter { it.block.startSection in sections }
             if (periodCourses.isNotEmpty()) {
-                Text(label, fontSize = 12.sp, color = ds.sub,
-                    modifier = Modifier.padding(start = AppUiTokens.TextInset, top = 4.dp).wallpaperTextSurface())
+                Row(Modifier.padding(start = AppUiTokens.TextInset, top = 4.dp)
+                    .wallpaperStaticRegionSurface()) {
+                    Text(label, fontSize = 12.sp, color = ds.sub)
+                }
                 periodCourses.forEach { course ->
                     TodayTimelineCard(course, now, date, showTeacher, onOpenSchedule)
                 }
@@ -631,7 +638,9 @@ private fun TodayCourseTimeline(
         }
         val unspecified = courses.filter { it.block.startSection < 1 }
         if (unspecified.isNotEmpty()) {
-            SectionHeader("节次待确认")
+            Row(Modifier.wallpaperStaticRegionSurface(contentPadding = PaddingValues(0.dp))) {
+                SectionHeader("节次待确认", protectFromWallpaper = false)
+            }
             unspecified.forEach { course -> TodayTimelineCard(course, now, date, showTeacher, onOpenSchedule) }
         }
     }

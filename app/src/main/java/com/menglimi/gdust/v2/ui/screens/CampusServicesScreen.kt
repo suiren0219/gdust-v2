@@ -29,7 +29,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
@@ -222,14 +221,12 @@ internal fun NexioSettingOption(
 internal fun DashboardCard(
     modifier: Modifier = Modifier,
     insideMargin: PaddingValues = PaddingValues(0.dp),
-    color: Color = LocalDs.current.card,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AppCard(
         modifier = modifier.fillMaxWidth(),
         insideMargin = insideMargin,
-        color = color,
         onClick = onClick,
         content = content,
     )

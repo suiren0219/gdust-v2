@@ -14,6 +14,13 @@ class ScheduleSyncPolicyTest {
     private val hour = 3_600_000L
     private val minute = 60_000L
 
+    @Test fun automaticMaintenanceRequiresAnEnabledSwitchAndCurrentConsent() {
+        assertFalse(ScheduleSyncPolicy.enabled(requested = false, consented = false))
+        assertFalse(ScheduleSyncPolicy.enabled(requested = true, consented = false))
+        assertFalse(ScheduleSyncPolicy.enabled(requested = false, consented = true))
+        assertTrue(ScheduleSyncPolicy.enabled(requested = true, consented = true))
+    }
+
     @Test fun intervalIsFourHoursAndFailureBackoffIsFifteenMinutes() {
         assertEquals(4 * hour, ScheduleSyncPolicy.INTERVAL_MILLIS)
         assertEquals(15 * minute, ScheduleSyncPolicy.RETRY_MILLIS)

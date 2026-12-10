@@ -14,6 +14,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.menglimi.gdust.v2.App
 import com.menglimi.gdust.v2.R
+import com.menglimi.gdust.v2.data.AppActivityLog
 import com.menglimi.gdust.v2.data.AuthFailed
 import com.menglimi.gdust.v2.data.automaticMaintenanceGenerationTag
 import com.menglimi.gdust.v2.widget.WidgetRefresher
@@ -24,12 +25,22 @@ import kotlinx.coroutines.CancellationException
 /** 无自动电量任务时的 4 小时课表同步兜底；其余时候复用电量 chain。 */
 class ScheduleSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
+        logActivity("WORK", "SCHEDULE_WORKER", "STARTED")
         try {
-            syncIfDue(applicationContext)
-        } finally {
-            if (!isStopped) PowerWorker.scheduleAfterRun(applicationContext, powerChain = false,
-                generation = inputData.getString(GENERATION))
+            try {
+                syncIfDue(applicationContext)
+            } finally {
+                if (!isStopped) PowerWorker.scheduleAfterRun(applicationContext, powerChain = false,
+                    generation = inputData.getString(GENERATION))
+            }
+        } catch (error: CancellationException) {
+            logActivity("WORK", "SCHEDULE_WORKER", "CANCELLED")
+            throw error
+        } catch (error: Exception) {
+            logFailure("WORK", "SCHEDULE_WORKER", error)
+            throw error
         }
+        logActivity("WORK", "SCHEDULE_WORKER", "SUCCESS")
         return Result.success()
     }
 
@@ -43,17 +54,25 @@ class ScheduleSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
 
         /** 前台、独立 Worker 与电量 Worker 共用；网络失败静默，不影响电量采样。 */
         suspend fun syncIfDue(ctx: Context) {
+            logActivity("SYNC", "SCHEDULE_SYNC", "STARTED")
             try {
                 val repo = (ctx.applicationContext as App).repo
                 if (repo.syncTermSilentlyIfDue() != null) {
                     preferences(ctx).edit().remove("auth_notified").apply()
                     WidgetRefresher.refreshAll(ctx)
+                    logActivity("SYNC", "SCHEDULE_SYNC", "SUCCESS")
+                } else {
+                    // Repository 将未到期和当前不可同步均表示为 null，不推断更细原因。
+                    logActivity("SYNC", "SCHEDULE_SYNC", "SKIPPED")
                 }
             } catch (error: CancellationException) {
+                logActivity("SYNC", "SCHEDULE_SYNC", "CANCELLED")
                 throw error
-            } catch (_: AuthFailed) {
+            } catch (error: AuthFailed) {
+                logFailure("SYNC", "SCHEDULE_SYNC", error)
                 notifyAuthenticationRequired(ctx)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                logFailure("SYNC", "SCHEDULE_SYNC", error)
                 // Repository 保留已有课表，并记录失败退避；不叠加 WorkManager 短周期重试。
             }
         }
@@ -61,12 +80,21 @@ class ScheduleSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
         private fun notifyAuthenticationRequired(ctx: Context) {
             try {
                 val prefs = preferences(ctx)
-                if (prefs.getBoolean("auth_notified", false)) return
+                if (prefs.getBoolean("auth_notified", false)) {
+                    logActivity("NOTICE", "ALREADY_NOTIFIED", "SKIPPED")
+                    return
+                }
                 val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.createNotificationChannel(
                     NotificationChannel(CHANNEL, "课表自动同步", NotificationManager.IMPORTANCE_LOW),
                 )
-                if (!nm.areNotificationsEnabled()) return
+                if (!nm.areNotificationsEnabled()) {
+                    logActivity("NOTICE", "SCHEDULE_AUTH_NOTICE", "DISABLED")
+                    return
+                }
+                val channelBlocked = runCatching {
+                    nm.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+                }.getOrDefault(false)
                 val pi = android.app.PendingIntent.getActivity(
                     ctx, 1, android.content.Intent(ctx, com.menglimi.gdust.v2.MainActivity::class.java),
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
@@ -77,12 +105,23 @@ class ScheduleSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
                     .setContentTitle("课表自动同步暂停").setContentText(text)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                     .setContentIntent(pi).setAutoCancel(true).setOnlyAlertOnce(true).build())
+                logActivity("NOTICE", "SCHEDULE_AUTH_NOTICE", if (channelBlocked) "DISABLED" else "SUCCESS")
                 prefs.edit().putBoolean("auth_notified", true).apply()
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (error is SecurityException) logActivity("NOTICE", "SCHEDULE_AUTH_NOTICE", "DISABLED")
+                logFailure("NOTICE", "SCHEDULE_AUTH_NOTICE", error)
                 // 无通知权限或发送失败不能让学校同步、电量采样失败。
             }
+        }
+
+        private fun logActivity(category: String, event: String, outcome: String) {
+            runCatching { AppActivityLog.record(category, event, outcome) }
+        }
+
+        private fun logFailure(category: String, event: String, error: Throwable) {
+            runCatching { AppActivityLog.failure(category, event, error) }
         }
 
         // 公共入口只向电量调度器委托；内部独立任务接口不再反调，避免 schedule/cancel 递归。

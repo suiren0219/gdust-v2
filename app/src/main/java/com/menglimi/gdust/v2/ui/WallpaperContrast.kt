@@ -2,6 +2,11 @@ package com.menglimi.gdust.v2.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import com.haooz.nexioui.material.NexioMaterial
+
+/** 全部页面外卡与设置分组共用同一材质底衬。 */
+internal fun appCardMaterialAlpha(isDark: Boolean): Float =
+    NexioMaterial.glassSurfaceAlpha(if (isDark) 0.50f else 0.68f, isLight = !isDark)
 
 /** 普通卡保留材质请求；文字保护只作用于显式选择的表面，无采样能力时沿用实色回退。 */
 internal fun appCardSurfaceAlpha(

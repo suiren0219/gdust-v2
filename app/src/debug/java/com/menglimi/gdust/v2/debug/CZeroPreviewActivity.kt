@@ -141,7 +141,11 @@ class CZeroPreviewActivity : ComponentActivity() {
                     NexioAppTheme {
                         val wallpaper = remember(request.wallpaper) {
                             WallpaperState(
-                                bitmap = if (request.wallpaper == "demo") contrastPreviewWallpaper() else null,
+                                bitmap = when (request.wallpaper) {
+                                    "demo" -> contrastPreviewWallpaper()
+                                    "calm" -> calmPreviewWallpaper()
+                                    else -> null
+                                },
                                 blur = 0f,
                                 dim = 0f,
                                 error = null,
@@ -314,6 +318,7 @@ private data class PreviewRequest(
             } else AppThemeMode.SYSTEM,
             wallpaper = when (intent.getStringExtra("wallpaper")?.lowercase(Locale.ROOT)) {
                 "demo", "contrast" -> "demo"
+                "calm" -> "calm"
                 else -> "none"
             },
         )
@@ -334,6 +339,30 @@ private fun contrastPreviewWallpaper() = Bitmap.createBitmap(512, 1024, Bitmap.C
     canvas.drawRect(96f, 0f, 120f, 1024f, paint)
     paint.color = android.graphics.Color.MAGENTA
     canvas.drawRect(384f, 0f, 408f, 1024f, paint)
+}.asImageBitmap()
+
+/** 柔和山景只用于交付预览；与诊断棋盘一样在内存绘制，不读取外部资源。 */
+private fun calmPreviewWallpaper() = Bitmap.createBitmap(512, 1024, Bitmap.Config.ARGB_8888).apply {
+    val canvas = Canvas(this)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    canvas.drawColor(android.graphics.Color.rgb(168, 185, 190))
+    paint.color = android.graphics.Color.rgb(222, 213, 189)
+    canvas.drawCircle(376f, 192f, 72f, paint)
+    listOf(
+        android.graphics.Color.rgb(137, 160, 163) to 420f,
+        android.graphics.Color.rgb(107, 136, 143) to 610f,
+        android.graphics.Color.rgb(75, 111, 121) to 810f,
+    ).forEachIndexed { index, (color, top) ->
+        val path = android.graphics.Path().apply {
+            moveTo(-32f, top)
+            cubicTo(112f, top - 150f + index * 30f, 262f, top + 100f, 544f, top - 56f)
+            lineTo(544f, 1024f)
+            lineTo(-32f, 1024f)
+            close()
+        }
+        paint.color = color
+        canvas.drawPath(path, paint)
+    }
 }.asImageBitmap()
 
 @Composable

@@ -78,21 +78,19 @@ class WallpaperContrastTest {
     }
 
     @Test
-    fun aiAndSemanticCardsNeverReduceTheirOriginalRequests() {
+    fun tintedContentCannotChangeTheSettingsCardMaterialStrength() {
         forEachMaterial { level ->
             listOf(false, true).forEach { dark ->
                 val ds = dsFor(dark)
-                val materialAlpha = NexioMaterial.glassSurfaceAlpha(if (dark) 0.50f else 0.68f, isLight = !dark)
-                val aiAlpha = aiChatGlassSurfaceAlpha(dark)
-                val semanticAlpha = materialAlpha.coerceAtLeast(0.84f)
-                val tint = ds.danger.copy(alpha = 0.08f).compositeOver(ds.card)
-                assertTrue(aiAlpha >= 0.84f)
-                listOf(ds.card to aiAlpha, tint to semanticAlpha).forEach { (base, requested) ->
+                val requested = appCardMaterialAlpha(dark)
+                val expected = NexioMaterial.glassSurfaceAlpha(if (dark) 0.50f else 0.68f, isLight = !dark)
+                assertEquals(expected, requested, 0f)
+                listOf(ds.card, ds.accentSoft, ds.successTint,
+                    ds.danger.copy(alpha = 0.08f).compositeOver(ds.card)).forEach { base ->
                     listOf<Float?>(null, 0f, 0.35f, 0.85f).forEach { dim ->
-                        val alpha = appCardSurfaceAlpha(base, ds, requested, dim,
-                            protectWallpaperText = true, canSampleGlass = level != NexioMaterialLevel.None)
-                        assertTrue("level=$level dark=$dark dim=$dim", alpha >= requested)
-                        if (dim == null) assertEquals(requested, alpha, 0f)
+                        assertEquals("level=$level dark=$dark dim=$dim", expected,
+                            appCardSurfaceAlpha(base, ds, requested, dim,
+                                protectWallpaperText = false, canSampleGlass = level != NexioMaterialLevel.None), 0f)
                     }
                 }
             }

@@ -218,7 +218,6 @@ fun ChxEntryScreen(
         AppCard(
             modifier = Modifier.fillMaxWidth(),
             insideMargin = PaddingValues(AppUiTokens.CardPadding),
-            color = if (connection.verified) ds.successTint else ds.card,
         ) {
             val account = if (offlinePreview) "" else repo.store.jobNumber
             Text(

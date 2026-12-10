@@ -12,6 +12,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.menglimi.gdust.v2.App
 import com.menglimi.gdust.v2.BuildConfig
+import com.menglimi.gdust.v2.data.AppActivityLog
 import com.menglimi.gdust.v2.data.ChxNightSyncPolicy
 import com.menglimi.gdust.v2.data.Repository
 import java.time.ZoneId
@@ -26,8 +27,15 @@ import kotlinx.coroutines.sync.withLock
 /** 只在当地 22:00–06:00 尽力读取一批作业，调度状态与业务缓存分开保存。 */
 class ChxNightSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        if (BuildConfig.PREVIEW_TARGET) return Result.success()
-        val generation = inputData.getString(GENERATION) ?: return Result.success()
+        logActivity("CHX_NIGHT_SYNC", "STARTED")
+        if (BuildConfig.PREVIEW_TARGET) {
+            logActivity("PREVIEW_TARGET", "SKIPPED")
+            return Result.success()
+        }
+        val generation = inputData.getString(GENERATION) ?: run {
+            logActivity("MISSING_GENERATION", "SKIPPED")
+            return Result.success()
+        }
         val runId = id.toString()
         runMutex.withLock {
             var ownsRun = false
@@ -36,8 +44,10 @@ class ChxNightSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
                 val mayRead = synchronized(scheduleLock) {
                     val prefs = preferences(applicationContext)
                     if (isStopped || prefs.getString(GENERATION, null) != generation) {
+                        logActivity("STOPPED_OR_STALE", "SKIPPED")
                         false
                     } else if (!eligible(repo)) {
+                        logActivity("NOT_ELIGIBLE", "SKIPPED")
                         cancelLocked(applicationContext, prefs)
                         false
                     } else {
@@ -48,11 +58,15 @@ class ChxNightSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
                         val zone = ZoneId.systemDefault()
                         if (!ChxNightSyncPolicy.isNight(now, zone) ||
                             ChxNightSyncPolicy.nextAt(now, prefs.getLong(LAST_ATTEMPT, 0L), zone) > now) {
+                            logActivity("WINDOW_OR_INTERVAL", "SKIPPED")
                             false
                         } else {
                             // 先落盘再进入 Repository；崩溃、失败与成功均遵守同一最小间隔。
                             val saved = prefs.edit().putLong(LAST_ATTEMPT, now).commit()
-                            if (!saved) cancelLocked(applicationContext, prefs)
+                            if (!saved) {
+                                logActivity("ATTEMPT_NOT_SAVED", "FAILED")
+                                cancelLocked(applicationContext, prefs)
+                            }
                             saved
                         }
                     }
@@ -64,18 +78,25 @@ class ChxNightSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
                             eligible(repo) && ChxNightSyncPolicy.isNight(System.currentTimeMillis(), ZoneId.systemDefault())
                     }
                     // Repository 再检查会话/账号及每个请求的窗口；仅处理一批最多三课。
-                    if (stillCurrent) repo.chxSyncNightWorkTodos {
-                        // 不反向获取 scheduleLock；请求排队及提交前均检查当前代次。
-                        if (isStopped || preferences(applicationContext).getString(GENERATION, null) != generation) {
-                            throw CancellationException("夜间同步调度已变更")
+                    if (stillCurrent) {
+                        repo.chxSyncNightWorkTodos {
+                            // 不反向获取 scheduleLock；请求排队及提交前均检查当前代次。
+                            if (isStopped || preferences(applicationContext).getString(GENERATION, null) != generation) {
+                                throw CancellationException("夜间同步调度已变更")
+                            }
                         }
+                        logActivity("CHX_NIGHT_SYNC", "SUCCESS")
+                    } else {
+                        logActivity("STATE_CHANGED", "SKIPPED")
                     }
                 }
             } catch (error: CancellationException) {
+                logActivity("CHX_NIGHT_SYNC", "CANCELLED")
                 if (isStopped) throw error
                 currentCoroutineContext().ensureActive()
                 // Repository 因窗口/会话变化主动退出时，仍让本次成功结束以保留有效的下一夜链。
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                logFailure(error)
                 // Repository 分类并保留已有数据；不叠加 WorkManager 的短期 retry。
             } finally {
                 if (ownsRun) synchronized(scheduleLock) {
@@ -107,6 +128,14 @@ class ChxNightSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
             .setRequiredNetworkType(NetworkType.CONNECTED).build()
 
         private fun preferences(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+        private fun logActivity(event: String, outcome: String) {
+            runCatching { AppActivityLog.record("WORK", event, outcome) }
+        }
+
+        private fun logFailure(error: Throwable) {
+            runCatching { AppActivityLog.failure("WORK", "CHX_NIGHT_SYNC", error) }
+        }
 
         // 短路顺序保证默认关闭时不读取加密凭据。
         private fun eligible(repo: Repository): Boolean =

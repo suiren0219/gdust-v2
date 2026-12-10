@@ -9,7 +9,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -252,6 +254,14 @@ fun wallpaperSurfaceColor(base: Color = LocalDs.current.card): Color {
 @Composable
 fun Modifier.wallpaperTextSurface(): Modifier =
     if (hasActiveWallpaper()) background(wallpaperSurfaceColor(), RoundedCornerShape(10.dp)) else this
+
+/** 首页相关短字共用静态主题底衬和内边距；无壁纸时不改变布局。 */
+@Composable
+internal fun Modifier.wallpaperStaticRegionSurface(
+    contentPadding: PaddingValues = PaddingValues(horizontal = AppUiTokens.TextInset, vertical = 6.dp),
+): Modifier = if (hasActiveWallpaper()) {
+    background(wallpaperSurfaceColor(), RoundedCornerShape(AppUiTokens.ItemCorner)).padding(contentPadding)
+} else this
 
 /** 相关文字共用受保护的区域材质；无壁纸时保留原有主题布局。 */
 @Composable

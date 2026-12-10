@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -266,11 +267,9 @@ internal fun WeekPickerDialog(
                 items((1..totalWeeks).toList(), key = { it }) { week ->
                     val picked = week == selectedWeek
                     val count = weekCounts[week] ?: 0
-                    // 弹窗面板内的次级底面用 ds.inset：深色下 ds.bg 是纯黑，会在面板里挖出黑洞。
                     AppCard(
                         modifier = Modifier.heightIn(min = 72.dp).semantics { selected = picked },
                         cornerRadius = AppUiTokens.ItemCorner,
-                        color = if (picked) ds.accent.copy(alpha = 0.18f).compositeOver(ds.card) else ds.inset,
                         onClick = { onPick(week) },
                     ) {
                         Column(
@@ -282,7 +281,7 @@ internal fun WeekPickerDialog(
                                 "第 $week 周",
                                 fontSize = 13.sp,
                                 fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium,
-                                color = ds.text,
+                                color = if (picked) ds.accentText else ds.text,
                             )
                             Text(
                                 when {
@@ -346,14 +345,17 @@ internal fun ScheduleLessonSheet(
         ) {
             Text("第 $week 周 · 此时段及其他周次的实际排课", color = ds.sub, fontSize = 13.sp)
             lessons.forEach { lesson ->
-                val surface = CourseColors.tint(lesson.name)
-                    .copy(alpha = if (ds.isDark) 0.24f else 0.16f).compositeOver(ds.card)
                 AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                    color = surface,
                 ) {
-                    Text(lesson.name, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(Modifier.size(8.dp).background(CourseColors.tint(lesson.name), CircleShape))
+                        Text(lesson.name, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
+                    }
                     Text(
                         formatScheduleWeeks(lesson.weeks, allWeeks),
                         fontSize = 13.sp,
@@ -512,7 +514,6 @@ internal fun ScheduleTermDialog(
                     modifier = Modifier.fillMaxWidth().semantics { selected = picked },
                     cornerRadius = AppUiTokens.ItemCorner,
                     insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                    color = if (picked) ds.accent.copy(alpha = 0.18f).compositeOver(ds.card) else ds.inset,
                     onClick = { if (picked) onDismiss() else onPick(code) },
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

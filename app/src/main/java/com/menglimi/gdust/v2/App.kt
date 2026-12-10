@@ -1,7 +1,10 @@
 package com.menglimi.gdust.v2
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import android.content.SharedPreferences
+import com.menglimi.gdust.v2.data.AppActivityLog
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.widget.WidgetRefreshScheduler
 import com.menglimi.gdust.v2.widget.WidgetRefresher
@@ -39,6 +42,24 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppActivityLog.install(this)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, state: Bundle?) {
+                AppActivityLog.record("ACTIVITY", "CREATED")
+            }
+            override fun onActivityResumed(activity: Activity) {
+                AppActivityLog.record("ACTIVITY", "RESUMED")
+            }
+            override fun onActivityPaused(activity: Activity) {
+                AppActivityLog.record("ACTIVITY", "PAUSED")
+            }
+            override fun onActivityDestroyed(activity: Activity) {
+                AppActivityLog.record("ACTIVITY", "DESTROYED")
+            }
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+        })
         // 研究线诊断：debug 包开放 WebView 远程调试（chrome://inspect / CDP），
         // 用于查看 CAS/学习通页面白屏时的 DOM、控制台与网络失败；release 不开。
         val debuggable = applicationInfo.flags and

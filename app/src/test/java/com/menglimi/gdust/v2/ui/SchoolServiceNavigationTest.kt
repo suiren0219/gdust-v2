@@ -125,6 +125,16 @@ class SchoolServiceNavigationTest {
     }
 
     @Test
+    fun automaticSyncFailureNeverOpensAnAuthenticationDialog() {
+        assertFalse(shouldShowSyncFailureDialog("教务需要认证", false, null,
+            false, false, loginVisible = false, userInitiated = false))
+        assertFalse(shouldShowSyncLoadingDialog(true, true, false,
+            false, null, loginVisible = false))
+        assertTrue(shouldShowSyncFailureDialog("教务需要认证", false, null,
+            false, false, loginVisible = false, userInitiated = true))
+    }
+
+    @Test
     fun onlyMatchingCurrentAccountLoginResultCanBeConsumed() {
         assertTrue(acceptsSchoolLoginResult("a", "a", 3L, 3L, 3L))
         assertFalse(acceptsSchoolLoginResult("a", "old", 3L, 3L, 3L))
