@@ -10,13 +10,18 @@ import kotlinx.coroutines.ensureActive
 
 /** Repository 共用一个闸门；恢复目标只保留在内存，不落盘 URL、签名或 Cookie。 */
 internal class ChxRequestControl(
-    private val gate: ChxRequestGate = ChxRequestGate(),
+    private val gate: ChxRequestGate = ChxRequestGate(intervalMillis = 1_500L),
     private val now: () -> Long = System::currentTimeMillis,
+    private val onPause: (Identity, ChxRequestPause) -> Unit = { _, _ -> },
+    private val onRecovered: (Identity) -> Unit = {},
 ) {
     internal data class Identity(val epoch: Long, val uid: String?)
     val pause = gate.pause
     private val lock = Any()
+    private val pauseCallbackLock = Any()
     private var identity = Identity(0, null)
+    private var pauseRevision = 0L
+    private var recoveryRevision = 0L
     private var recovery: Recovery? = null
     private val otherOwners = java.util.WeakHashMap<Any, Identity>()
     private class Recovery(
@@ -39,6 +44,13 @@ internal class ChxRequestControl(
     }
 
     fun invalidateIdentity() = synchronized(lock) { changeIdentity(null) }
+
+    /** 进程重建只恢复仍有效的服务端冷却；没有原业务上下文时不伪造验证恢复目标。 */
+    fun restoreCooldown(retryAt: Long) = synchronized(lock) {
+        if (retryAt > now() && retryAt > (pause.value?.retryAt ?: 0L)) {
+            gate.record(ChxCourseReadException("学习通请求仍在冷却中", retryAt = retryAt))
+        }
+    }
 
     private fun changeIdentity(uid: String?) {
         identity = Identity(identity.epoch + 1, uid)
@@ -89,12 +101,25 @@ internal class ChxRequestControl(
 
     private fun recordFailure(owner: Any, failure: ChxCourseReadException) {
         if (!failure.pausesRequests || !identityStillCurrent(owner)) return
-        synchronized(lock) {
+        val recorded = synchronized(lock) {
             if (ownerIdentity(owner) != identity) return
             gate.record(failure, owner)
             if (owner is Owner && owner.target != null && gate.causedPause(owner)) {
                 owner.causedPause = true
                 recovery = owner.target
+            }
+            pause.value?.let {
+                pauseRevision++
+                Triple(identity, it, pauseRevision)
+            }
+        }
+        // Callbacks may persist state under another lock; serialize them without holding the identity lock.
+        recorded?.let { (current, stopped, revision) ->
+            synchronized(pauseCallbackLock) {
+                val stillCurrent = synchronized(lock) {
+                    identity == current && pauseRevision == revision && pause.value == stopped
+                }
+                if (stillCurrent) onPause(current, stopped)
             }
         }
     }
@@ -140,6 +165,7 @@ internal class ChxRequestControl(
         validateRecovery: (T) -> Boolean = { true },
         identity: Identity = currentIdentity(),
         checkIdentity: () -> Unit = {},
+        checkAdditional: () -> Unit = {},
         load: suspend (Any, () -> Unit) -> T,
     ): T {
         val target = Recovery(accountVersion, identity) { recoveryOwner, checkCurrent ->
@@ -153,6 +179,7 @@ internal class ChxRequestControl(
             this.checkIdentity(expected = identity)
             checkIdentity()
             checkSession()
+            checkAdditional()
         }
         try {
             checkCurrent()
@@ -201,10 +228,26 @@ internal class ChxRequestControl(
             checkCurrent()
             successful = true
         } finally {
+            var recovered: Identity? = null
+            var revision = 0L
             synchronized(lock) {
                 if (this.identity == identity) {
                     gate.finishRecovery(owner, successful)
-                    if (successful && pause.value == null && recovery === target) recovery = null
+                    if (successful && pause.value == null && recovery === target) {
+                        recovery = null
+                        if (target != null) {
+                            recovered = identity
+                            revision = ++recoveryRevision
+                        }
+                    }
+                }
+            }
+            recovered?.let { current ->
+                synchronized(pauseCallbackLock) {
+                    val stillCurrent = synchronized(lock) {
+                        identity == current && recoveryRevision == revision && pause.value == null
+                    }
+                    if (stillCurrent) onRecovered(current)
                 }
             }
         }

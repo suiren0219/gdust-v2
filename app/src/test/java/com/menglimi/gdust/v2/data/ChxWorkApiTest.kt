@@ -48,6 +48,51 @@ class ChxWorkApiTest {
         </li></ul></div></div>
     """.trimIndent()
 
+    @Test fun nightListRedirectsCannotSendRequestsToDetailExamOrRecordRoutes() = runBlocking {
+        for (path in listOf("/mooc2/work/task", "/mooc-ans/mooc2/work/view", "/exam/test", "/knowledge/cards")) {
+            val sent = mutableListOf<Request>()
+            val api = ChxApi(listsOnly = true) { request ->
+                sent += request
+                SessionResponse(302, "", path)
+            }
+            assertThrows(ChxCourseReadException::class.java) { runBlocking { api.workList(course, tabs) } }
+            assertEquals(1, sent.size)
+            assertTrue(ChxApi.isWorkList(sent.single().url))
+        }
+    }
+
+    @Test fun nightCourseRedirectsStopBeforeDetailAndAllowKnownCourseLanding() = runBlocking {
+        var calls = 0
+        val blocked = ChxApi(listsOnly = true) {
+            calls++
+            SessionResponse(302, "", "/mooc2/work/task?workId=401")
+        }
+        assertThrows(ChxCourseReadException::class.java) { runBlocking { blocked.courseTabs(course) } }
+        assertEquals(1, calls)
+        val sent = mutableListOf<Request>()
+        val allowed = ChxApi(listsOnly = true) { request ->
+            sent += request
+            if (sent.size == 1) SessionResponse(302, "", landing) else SessionResponse(200, tabsHtml, null)
+        }
+        assertEquals(tabs.copy(coursePageUrl = landing), allowed.courseTabs(course))
+        assertEquals(2, sent.size)
+    }
+
+    @Test fun nightRejectsExplicitDetailBeforeTransportButAllowsListPrefixRedirect() = runBlocking {
+        var calls = 0
+        val api = ChxApi(listsOnly = true) { request ->
+            calls++
+            if (calls == 1) SessionResponse(302, "", "/mooc-ans" + request.url.encodedPath + "?" + request.url.encodedQuery)
+            else SessionResponse(200, workHtml, null)
+        }
+        assertThrows(ChxCourseReadException::class.java) { runBlocking {
+            api.workDetailHtml("https://mooc1.chaoxing.com/mooc2/work/task?workId=401")
+        } }
+        assertEquals(0, calls)
+        assertEquals("示例作业", api.workList(course, tabs).single().title)
+        assertEquals(2, calls)
+    }
+
     @Test fun followsTheVerifiedCourseRedirectWithSeparateCookieFreeRequests() = runBlocking {
         val requests = mutableListOf<Request>()
         val api = ChxApi { request ->

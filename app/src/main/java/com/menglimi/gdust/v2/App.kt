@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.widget.WidgetRefreshScheduler
 import com.menglimi.gdust.v2.widget.WidgetRefresher
+import com.menglimi.gdust.v2.work.ChxNightSyncWorker
 import com.menglimi.gdust.v2.work.LessonReminderAlarms
 
 class App : Application() {
@@ -25,6 +26,10 @@ class App : Application() {
         }
         if (key == null || key == "todos") LessonReminderAlarms.rescheduleTodo(this, repo.store)
         if (key == null || key in widgetKeys) WidgetRefresher.refreshAll(this)
+        if (key == null || key in setOf("chx_night_sync_enabled", "chx_cookie_at", "web_logout_pending",
+                "chx_night_owner", "chx_night_blocked", "chx_night_retry_at")) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post { ChxNightSyncWorker.schedule(this) }
+        }
     }
     private val powerChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key in setOf("prev_odd", "last_sample", "name", "threshold", "account", "code", "verify", "cached_detail", "cached_binding")) {
@@ -49,6 +54,7 @@ class App : Application() {
         Thread { repo.store.warmSecure() }.start()
         // 发布配置会统一补排电量与学校同步；无需再分别 schedule/cancel 同一调度器。
         repo.store.publishPowerWorkerConfig()
+        ChxNightSyncWorker.schedule(this)
         com.menglimi.gdust.v2.work.ClassDndAlarms.initialize(this)
         // 课程提醒（课前 + 次日）；开关在设置里控制
         if (repo.store.reminderEnabled) {

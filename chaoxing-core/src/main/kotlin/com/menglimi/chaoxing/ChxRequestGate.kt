@@ -21,7 +21,7 @@ data class ChxRequestPause(val verificationRequired: Boolean, val retryAt: Long 
     )
 }
 
-/** 只识别明确响应；不将普通 403、课程编号里的数字当成风控，验证码判定必须有输入框或 9010+验证码的组合。 */
+/** 只识别明确响应；不将普通 403、长编号里的数字当成风控，HTML 须有验证码输入框或独立错误码与验证文案的组合。 */
 fun ChxResponse.requestPause(now: Long = System.currentTimeMillis()): ChxRequestPause? {
     val retryAt = if (status == 429) {
         val raw = retryAfter?.trim().orEmpty()
@@ -37,17 +37,20 @@ fun ChxResponse.requestPause(now: Long = System.currentTimeMillis()): ChxRequest
     } else 0L
     val json = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()
     val code = json?.let { value -> listOf("code", "errorCode").any { name ->
-        value.get(name)?.takeIf { it.isJsonPrimitive }?.asString == "9010"
+        value.get(name)?.takeIf { it.isJsonPrimitive }?.asJsonPrimitive?.let { primitive ->
+            primitive.asString == "9010" || (primitive.isString && primitive.asString == "0910")
+        } == true
     } } == true
     val document = Jsoup.parse(body).apply { select("script, style, template").remove() }
     val text = document.text()
-    // 提示页变体：输入框可能叫 ucode（processVerifyPng 页），或正文同时出现 9010 与验证码文案。
+    // 提示页变体：输入框可能叫 ucode（processVerifyPng 页），或正文同时出现独立 0910/9010 与验证文案。
     val form = document.select("input").any { input ->
         listOf(input.id(), input.attr("name")).any {
             it.lowercase(java.util.Locale.ROOT) in setOf("captcha", "verifycode", "validatecode", "ucode")
         }
     } && listOf("验证码", "安全验证").any { it in text }
-    val flagged = text.contains("9010") && text.contains("操作异常") && text.contains("验证码")
+    val flagged = Regex("(?<![0-9])(?:0910|9010)(?![0-9])").containsMatchIn(text) &&
+        text.contains("操作异常") && text.contains("验证码")
     val verificationRequired = code || form || flagged
     return if (verificationRequired || status == 429) ChxRequestPause(verificationRequired, retryAt) else null
 }

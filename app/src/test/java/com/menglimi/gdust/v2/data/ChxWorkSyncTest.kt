@@ -44,6 +44,62 @@ class ChxWorkSyncTest {
         assertEquals(1, loads)
     }
 
+    @Test fun interleavedScopesKeepSeparateFlightsAndShareOnlyWithinEachScope() = runBlocking {
+        val sync = ChxWorkSync()
+        val manualKey = key()
+        val nightKey = manualKey.copy(scope = "night")
+        val release = CompletableDeferred<Unit>()
+        val loads = mutableListOf<String>()
+        val load: suspend (ChxWorkSync.Details) -> String = { details ->
+            loads += details.key.scope
+            release.await()
+            details.key.scope
+        }
+
+        val manual = async(start = CoroutineStart.UNDISPATCHED) { sync.run(manualKey, {}, load) }
+        val night = async(start = CoroutineStart.UNDISPATCHED) { sync.run(nightKey, {}, load) }
+        val manualFollower = async(start = CoroutineStart.UNDISPATCHED) { sync.run(manualKey, {}, load) }
+        val nightFollower = async(start = CoroutineStart.UNDISPATCHED) { sync.run(nightKey, {}, load) }
+        val startedLoads = loads.toList()
+        release.complete(Unit)
+
+        assertEquals("manual", manual.await())
+        assertEquals("night", night.await())
+        assertEquals("manual", manualFollower.await())
+        assertEquals("night", nightFollower.await())
+        assertEquals(listOf("manual", "night"), startedLoads)
+        assertEquals(listOf("manual", "night"), loads)
+    }
+
+    @Test fun startingAnotherScopeDoesNotExpireEitherCommit() = runBlocking {
+        for (firstScope in listOf("manual", "night")) {
+            val sync = ChxWorkSync()
+            val firstKey = key().copy(scope = firstScope)
+            val secondKey = firstKey.copy(scope = if (firstScope == "manual") "night" else "manual")
+            val releaseFirst = CompletableDeferred<Unit>()
+            val releaseSecond = CompletableDeferred<Unit>()
+            val commits = mutableListOf<String>()
+            val first = async(start = CoroutineStart.UNDISPATCHED) {
+                sync.run(firstKey, {}, { details ->
+                    releaseFirst.await()
+                    sync.commit(details, null, {}) { commits += firstKey.scope; firstKey.scope }
+                })
+            }
+            val second = async(start = CoroutineStart.UNDISPATCHED) {
+                sync.run(secondKey, {}, { details ->
+                    releaseSecond.await()
+                    sync.commit(details, null, {}) { commits += secondKey.scope; secondKey.scope }
+                })
+            }
+
+            releaseSecond.complete(Unit)
+            assertEquals(secondKey.scope, second.await())
+            releaseFirst.complete(Unit)
+            assertEquals(firstKey.scope, first.await())
+            assertEquals(listOf(secondKey.scope, firstKey.scope), commits)
+        }
+    }
+
     @Test fun detailCacheIsReusedUntilTtlExpires() = runBlocking {
         var elapsed = 0L
         val sync = ChxWorkSync { elapsed }
@@ -69,6 +125,41 @@ class ChxWorkSyncTest {
             ChxWorkDetailParseResult(dueAt)
         })
         assertEquals(2, loads)
+    }
+
+    @Test fun nightDoesNotReusePublishOrClearManualDetailCache() = runBlocking {
+        val sync = ChxWorkSync { 0L }
+        val manualKey = key()
+        val nightKey = manualKey.copy(scope = "night")
+        val listedAt = 1_000_000L
+        val manualDeadline = listedAt + 3_600_000L
+        val nightDeadline = listedAt + 7_200_000L
+        var manualLoads = 0
+        var nightLoads = 0
+
+        repeat(2) {
+            assertEquals(nightDeadline, readAndCommit(sync, nightKey, item, listedAt) {
+                nightLoads++
+                ChxWorkDetailParseResult(nightDeadline)
+            })
+        }
+        assertEquals(2, nightLoads)
+        assertEquals(manualDeadline, readAndCommit(sync, manualKey, item, listedAt) {
+            manualLoads++
+            ChxWorkDetailParseResult(manualDeadline)
+        })
+        assertEquals(1, manualLoads)
+
+        assertEquals(nightDeadline, readAndCommit(sync, nightKey, item, listedAt) {
+            nightLoads++
+            ChxWorkDetailParseResult(nightDeadline)
+        })
+        assertEquals(3, nightLoads)
+        assertEquals(manualDeadline, readAndCommit(sync, manualKey, item, listedAt) {
+            manualLoads++
+            ChxWorkDetailParseResult(manualDeadline)
+        })
+        assertEquals(1, manualLoads)
     }
 
     @Test fun changedTitleInvalidatesCachedDetail() = runBlocking {

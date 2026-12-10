@@ -315,6 +315,53 @@ class Store(context: Context) {
         get() = plain.getBoolean("chx_notifications_enabled", false)
         set(value) = plain.edit().putBoolean("chx_notifications_enabled", value).apply()
 
+    /** 独立于通知与学校自动同步，默认关闭。 */
+    var chxNightSyncEnabled: Boolean
+        get() = plain.getBoolean("chx_night_sync_enabled", false)
+        set(value) = plain.edit().putBoolean("chx_night_sync_enabled", value).apply()
+
+    internal fun chxNightOwner(): String = plain.getString("chx_night_owner", "").orEmpty()
+    internal fun chxNightRetryAt(): Long = plain.getLong("chx_night_retry_at", 0L)
+    internal fun chxNightCursor(owner: String): String =
+        if (chxNightOwner() == owner) plain.getString("chx_night_cursor", "").orEmpty() else ""
+    internal fun chxNightBlocked(owner: String): Boolean =
+        (chxNightOwner() == owner && plain.getBoolean("chx_night_blocked", false)) ||
+            plain.getLong("chx_night_retry_at", 0L) > System.currentTimeMillis()
+
+    internal fun bindChxNightOwner(owner: String) = synchronized(todoLock) {
+        if (chxNightOwner() != owner) check(plain.edit().putString("chx_night_owner", owner)
+            .remove("chx_night_cursor").remove("chx_night_blocked").commit()) { "夜间同步身份保存失败" }
+    }
+
+    internal fun blockChxNight(owner: String, retryAt: Long = 0L) = synchronized(todoLock) {
+        val edit = plain.edit().putLong("chx_night_retry_at", maxOf(plain.getLong("chx_night_retry_at", 0L), retryAt))
+        if (chxNightOwner() == owner) edit.putBoolean("chx_night_blocked", true)
+        check(edit.commit()) { "夜间同步暂停状态保存失败" }
+    }
+
+    internal fun clearChxNightBlock(owner: String) = synchronized(todoLock) {
+        if (chxNightOwner() == owner) check(plain.edit().remove("chx_night_blocked").commit()) {
+            "夜间同步恢复状态保存失败"
+        }
+    }
+
+    private fun chxTodoOwner(): String? = plain.getString("chx_todo_owner", null)?.takeIf { it.isNotBlank() }
+        ?: chxCourseSnapshotOwner?.let { ChxNightBatch.owner(jobNumber, it) }
+
+    /** 待办归属、更新与游标同一次提交，失败或取消的批次不会留下半批结果。 */
+    internal fun commitChxNightBatch(owner: String, cursor: String, updates: Collection<Todo>, checkCurrent: () -> Unit) =
+        synchronized(todoLock) {
+            checkCurrent()
+            check(chxNightOwner() == owner) { "夜间同步身份已变更" }
+            val previous = chxTodoOwner()
+            val merged = ChxNightBatch.mergeOwned(loadTodos(), updates, previous, owner)
+            val edit = plain.edit().putString("todos", gson.toJson(merged))
+                .putString("chx_todo_owner", owner).putString("chx_night_cursor", cursor)
+            if (previous != owner) edit.remove("chx_tabs").remove("chx_seen_notifications")
+            checkCurrent()
+            check(edit.commit()) { "夜间同步保存失败，游标未推进" }
+        }
+
     // ── 学习通联动：只存 CAS 单点后拿到的超星 Cookie，不存密码 ──
     var chxCookie: String
         get() = "chx_cookie".s
@@ -685,18 +732,22 @@ class Store(context: Context) {
     val hasPowerBinding: Boolean get() = powerAccount.isNotBlank() && powerCode > 0 && powerRoomVerify.isNotBlank()
     val hasLlm: Boolean get() = llmBase.isNotEmpty() && llmKey.isNotEmpty() && llmModel.isNotEmpty()
 
-    internal fun loadGradeSnapshot(year: String, semester: String): DataSnapshot<GradeReport>? {
-        val owner = gradeSnapshotOwner() ?: return null
-        if (webLogoutPending) return null
-        return DataSnapshots.grades(secure.getString(snapshotKey("grades", owner, year, semester), null), year, semester)
+    internal fun loadGradeSnapshot(year: String, semester: String, source: GradeSource = GradeSource.TEACHING): DataSnapshot<GradeReport>? {
+        val owner = if (source == GradeSource.PORTAL) jobNumber.takeIf { it.isNotBlank() } else gradeSnapshotOwner()
+        if (owner == null || webLogoutPending) return null
+        val kind = if (source == GradeSource.PORTAL) "portal_grades" else "grades"
+        return DataSnapshots.grades(secure.getString(snapshotKey(kind, owner, year, semester), null), year, semester)
     }
 
-    internal fun saveGradeSnapshot(year: String, semester: String, snapshot: DataSnapshot<GradeReport>): Boolean {
+    internal fun saveGradeSnapshot(year: String, semester: String, snapshot: DataSnapshot<GradeReport>,
+        source: GradeSource = GradeSource.TEACHING): Boolean {
         if (webLogoutPending) return false
-        val owner = gradeSnapshotOwner() ?: java.util.UUID.randomUUID().toString().also {
-            secure.edit().putString("teaching_snapshot_owner", it).commit()
-        }
-        return secure.edit().putString(snapshotKey("grades", owner, year, semester), DataSnapshots.encode(snapshot)).commit()
+        val owner = if (source == GradeSource.PORTAL) jobNumber.takeIf { it.isNotBlank() } ?: return false
+            else gradeSnapshotOwner() ?: java.util.UUID.randomUUID().toString().also {
+                secure.edit().putString("teaching_snapshot_owner", it).commit()
+            }
+        val kind = if (source == GradeSource.PORTAL) "portal_grades" else "grades"
+        return secure.edit().putString(snapshotKey(kind, owner, year, semester), DataSnapshots.encode(snapshot)).commit()
     }
 
     private fun gradeSnapshotOwner(): String? = jobNumber.takeIf { it.isNotBlank() }?.let { account ->
@@ -714,14 +765,16 @@ class Store(context: Context) {
         get() = secure.getString("chx_snapshot_owner", null)?.takeIf { it.isNotBlank() }
 
     /** 只在业务读取成功后切换快照归属，Cookie 候选本身不算认证证据。 */
-    internal fun acceptChxSnapshotOwner(uid: String) {
+    internal fun acceptChxSnapshotOwner(uid: String) = synchronized(todoLock) {
         require(uid.isNotBlank())
-        val previous = chxCourseSnapshotOwner ?: DataSnapshots.cookieOwner(chxCookie)
-        if (previous != null && previous != uid) {
-            plain.edit().remove("chx_tabs").remove("chx_seen_notifications").commit()
-            updateTodos { items -> items.filterNot { it.source == "chaoxing" } }
+        val owner = ChxNightBatch.owner(jobNumber, uid)
+        val edit = plain.edit().putString("chx_todo_owner", owner)
+        if (chxTodoOwner() != owner) {
+            edit.remove("chx_tabs").remove("chx_seen_notifications")
+                .putString("todos", gson.toJson(loadTodos().filterNot { it.source == "chaoxing" }))
         }
         check(secure.edit().putString("chx_snapshot_owner", uid).commit()) { "未能保存学习通资料归属。" }
+        check(edit.commit()) { "未能保存学习通待办归属。" }
     }
 
     internal fun loadChxCourseSnapshot(uid: String): DataSnapshot<ChxCourseOverview>? {
@@ -850,7 +903,7 @@ class Store(context: Context) {
         secureEdit.apply()
         plain.edit().remove("blocks").remove("calendar").remove("schedule_source")
             .remove("web_import_page").remove("chx_cookie_at").remove("last_sync_at")
-            .remove("chx_tabs").remove("chx_seen_notifications")
+            .remove("chx_tabs").remove("chx_seen_notifications").remove("chx_todo_owner")
             .remove("notice_read_at").putBoolean("web_logout_pending", true).apply()
         updateTodos { items -> items.filterNot { it.source == "chaoxing" } }
         plain.edit().remove("last_auto_sync_attempt_at").remove("auto_sync_needs_login").apply()
@@ -957,8 +1010,15 @@ class Repository(context: Context) {
     private val scheduleSyncMutex = Mutex()
     private val webCleanupMutex = Mutex()
     private val chxSessionMutex = Mutex()
-    private val chxRequests = ChxRequestControl()
+    private val chxRequests = ChxRequestControl(onPause = { identity, pause ->
+        identity.uid?.let { uid ->
+            store.blockChxNight(ChxNightBatch.owner(store.jobNumber, uid), pause.retryAt)
+        }
+    }, onRecovered = { identity ->
+        identity.uid?.let { uid -> store.clearChxNightBlock(ChxNightBatch.owner(store.jobNumber, uid)) }
+    })
     private val chxWorkSync = ChxWorkSync()
+    private val chxWorkMutex = Mutex()
     val chxRequestPause = chxRequests.pause
     private val api = GdustApi()
     private val teachingSso = TeachingSsoClient()
@@ -1009,10 +1069,17 @@ class Repository(context: Context) {
                     }
                     val uid = DataSnapshots.cookieOwner(ChxWebSession.candidateCookie())
                         ?: throw AuthFailed(401, "请先登录学习通")
-                    chxRequests.bindIdentity(uid)
+                    bindChxRequestIdentity(uid)
                 }
             }
         }
+
+    private fun bindChxRequestIdentity(uid: String): ChxRequestControl.Identity {
+        val identity = chxRequests.bindIdentity(uid)
+        store.bindChxNightOwner(ChxNightBatch.owner(store.jobNumber, uid))
+        chxRequests.restoreCooldown(store.chxNightRetryAt())
+        return identity
+    }
 
     /** HTTP 早锁存只核对身份，不检查 Job 或普通请求版本，以保留同身份取消后收到的暂停。 */
     private fun checkChxIdentity(expected: ChxRequestControl.Identity) {
@@ -1594,6 +1661,9 @@ class Repository(context: Context) {
         ) return@synchronized false
         ensureServicesBound()
         chxRequests.withIdentity(identity, { checkChxIdentity(identity) }, checkRequests = false) {
+            if (auth == ServiceAuthStatus.AUTH_REQUIRED) {
+                identity.uid?.let { store.blockChxNight(ChxNightBatch.owner(store.jobNumber, it)) }
+            }
             servicesTracker.patch(SchoolService.CHX, version, chxVersion, auth, problem, checkedAt, generation) != null
         }
     }
@@ -1985,7 +2055,43 @@ class Repository(context: Context) {
     /** 作业同步失败计数：按异常类型统计，不解析文案。 */
     private class ChxSyncFailureCounts(val authFailures: Int, val readFailures: Int)
 
-    suspend fun chxSyncWorkTodos(): String {
+    /** 本地资格检查；不发请求、不初始化 WebView，也不写偏好。时间窗口由调度器另行判断。 */
+    fun chxNightSyncEligible(): Boolean {
+        if (com.menglimi.gdust.v2.BuildConfig.PREVIEW_TARGET || !store.chxNightSyncEnabled ||
+            store.webLogoutPending || clearingChxSession || !store.hasChxSession ||
+            mutableServiceConnections.value.chx.auth == ServiceAuthStatus.AUTH_REQUIRED ||
+            chxRequestPause.value != null
+        ) return false
+        val uid = DataSnapshots.cookieOwner(store.chxCookie) ?: return false
+        return !store.chxNightBlocked(ChxNightBatch.owner(store.jobNumber, uid))
+    }
+
+    private enum class ChxWorkMode(val scope: String) { MANUAL("manual"), NIGHT("night") }
+
+    private fun checkChxNightWindow() {
+        if (com.menglimi.gdust.v2.BuildConfig.PREVIEW_TARGET || !store.chxNightSyncEnabled ||
+            !ChxNightSyncPolicy.isNight(System.currentTimeMillis(), java.time.ZoneId.systemDefault())) {
+            throw CancellationException("夜间同步已停止或已离开夜间窗口")
+        }
+    }
+
+    suspend fun chxSyncWorkTodos(): String = chxSyncWorkTodos(ChxWorkMode.MANUAL)
+
+    suspend fun chxSyncNightWorkTodos(checkAdditional: () -> Unit = {}): String =
+        chxSyncWorkTodos(ChxWorkMode.NIGHT, checkAdditional)
+
+    private suspend fun chxSyncWorkTodos(
+        mode: ChxWorkMode,
+        checkAdditional: () -> Unit = {},
+    ): String {
+        fun checkMode() {
+            if (mode == ChxWorkMode.NIGHT) {
+                checkAdditional()
+                checkChxNightWindow()
+                if (!chxNightSyncEligible()) throw CancellationException("夜间同步当前不可用")
+            }
+        }
+        checkMode()
         val version = sessionGuard.current()
         val chxVersion = chxSessionVersion.value
         fun checkSession() = sessionGuard.withCurrent(version) {
@@ -2007,27 +2113,110 @@ class Repository(context: Context) {
             checkSession()
             checkChxIdentity(identity)
             chxRequests.check()
+            checkMode()
         }
-        val key = ChxWorkSync.Key(version, chxVersion, identity)
+        val key = ChxWorkSync.Key(version, chxVersion, identity, mode.scope)
         return chxWorkSync.run(key, ::checkCurrent) { details ->
-            withServiceProbe(SchoolService.CHX, version, chxVersion) { generation ->
-                try {
-                    val (summary, counts) = chxSyncWorkTodosUnchecked(version, chxVersion, identity, details)
-                    val auth = if (counts.authFailures > 0) ServiceAuthStatus.AUTH_REQUIRED
-                        else ServiceAuthStatus.VERIFIED
-                    val problem = if (counts.authFailures > 0) null
-                        else if (counts.readFailures > 0) ServiceProblem.READ else null
-                    applyChxServicePatchForIdentity(version, chxVersion, identity, auth, problem,
-                        System.currentTimeMillis(), generation)
-                    summary
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    recordChxServiceFailure(version, chxVersion, identity, e, generation)
-                    throw e
+            chxWorkMutex.withLock {
+                checkCurrent()
+                withServiceProbe(SchoolService.CHX, version, chxVersion) { generation ->
+                    try {
+                        val (summary, counts) = if (mode == ChxWorkMode.NIGHT) {
+                            chxSyncNightWorkTodosUnchecked(version, chxVersion, identity, details, ::checkMode)
+                        } else {
+                            chxSyncWorkTodosUnchecked(version, chxVersion, identity, details)
+                        }
+                        val auth = if (counts.authFailures > 0) ServiceAuthStatus.AUTH_REQUIRED
+                            else ServiceAuthStatus.VERIFIED
+                        val problem = if (counts.authFailures > 0) null
+                            else if (counts.readFailures > 0) ServiceProblem.READ else null
+                        applyChxServicePatchForIdentity(version, chxVersion, identity, auth, problem,
+                            System.currentTimeMillis(), generation)
+                        if (mode == ChxWorkMode.MANUAL && counts.authFailures == 0 && counts.readFailures == 0) {
+                            sessionGuard.withCurrent(version) {
+                                chxRequests.withIdentity(identity, { checkChxIdentity(identity) }) {
+                                    store.clearChxNightBlock(ChxNightBatch.owner(store.jobNumber, requireNotNull(identity.uid)))
+                                }
+                            }
+                        }
+                        summary
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        recordChxServiceFailure(version, chxVersion, identity, e, generation)
+                        throw e
+                    }
                 }
             }
         }
+    }
+
+    private suspend fun chxSyncNightWorkTodosUnchecked(
+        version: Long,
+        chxVersion: Long,
+        identity: ChxRequestControl.Identity,
+        details: ChxWorkSync.Details,
+        checkAdditional: () -> Unit,
+    ): Pair<String, ChxSyncFailureCounts> {
+        val syncJob = currentCoroutineContext()[Job]
+        val owner = ChxNightBatch.owner(store.jobNumber, requireNotNull(identity.uid))
+        fun checkSession() {
+            syncJob?.ensureActive()
+            sessionGuard.withCurrent(version) {
+                if (store.webLogoutPending || clearingChxSession || chxSessionVersion.value != chxVersion) {
+                    throw CancellationException("学习通登录状态已变更")
+                }
+            }
+        }
+        fun checkIdentity() = checkChxIdentity(identity)
+        fun checkCurrent() {
+            checkSession()
+            checkIdentity()
+            chxRequests.check()
+            checkAdditional()
+            if (store.chxNightOwner() != owner) throw CancellationException("夜间同步身份已变更")
+        }
+        fun workApi(requestOwner: Any, checkRequest: () -> Unit) = ChxApi(SessionHttpClient(
+            ChxApi::isAllowedUrl, checkRequest, webCookieMutex = webCleanupMutex,
+            chxRequests = chxRequests, requestOwner = requestOwner,
+            chxBeforeRecovery = { kotlinx.coroutines.delay(1_500L) }), listsOnly = true)
+        checkCurrent()
+        val courses = chxRequests.read(version, ::checkSession,
+            identity = identity, checkIdentity = ::checkIdentity, checkAdditional = checkAdditional) { requestOwner, checkRequest ->
+            workApi(requestOwner, checkRequest).courses()
+        }
+        checkCurrent()
+        val selection = ChxNightBatch.select(courses, store.chxNightCursor(owner))
+        val updates = ChxNightBatch.read(selection, ::checkCurrent) { course ->
+            // 每课现取签名；只读取列表，不请求详情、题目、考试或学习记录。
+            val tabs = chxRequests.read(version, ::checkSession,
+                identity = identity, checkIdentity = ::checkIdentity, checkAdditional = checkAdditional) { requestOwner, checkRequest ->
+                workApi(requestOwner, checkRequest).courseTabs(course)
+            }
+            checkCurrent()
+            val items = chxRequests.read(version, ::checkSession,
+                identity = identity, checkIdentity = ::checkIdentity, checkAdditional = checkAdditional) { requestOwner, checkRequest ->
+                workApi(requestOwner, checkRequest).workList(course, tabs)
+            }
+            checkCurrent()
+            val listedAt = System.currentTimeMillis()
+            items.filter { it.workId > 0 }.map { item ->
+                val pending = item.status == "未交"
+                val remaining = if (pending) ChxWorkParser.remainingMillis(item.remainingText) else 0L
+                Todo(item.workId, item.title, !pending, TodoKind.HOMEWORK, course.name,
+                    if (remaining > 0 && remaining <= Long.MAX_VALUE - listedAt) listedAt + remaining else 0L,
+                    "chaoxing")
+            }
+        }
+        sessionGuard.withCurrent(version) {
+            chxRequests.withIdentity(identity, ::checkIdentity) {
+                chxWorkSync.commit(details, syncJob, ::checkCurrent) {
+                    store.commitChxNightBatch(owner, selection.cursor, updates, ::checkCurrent)
+                }
+            }
+        }
+        return "夜间同步完成：检查了 ${selection.courses.size} 门课，读取 ${updates.size} 条作业；其他本地待办已保留" to
+            ChxSyncFailureCounts(0, 0)
     }
 
     private suspend fun chxSyncWorkTodosUnchecked(
@@ -2058,7 +2247,7 @@ class Repository(context: Context) {
         fun workApi(owner: Any, checkCurrent: () -> Unit) = ChxApi(SessionHttpClient(
             ChxApi::isAllowedUrl, checkCurrent, webCookieMutex = webCleanupMutex,
             chxRequests = chxRequests, requestOwner = owner,
-            chxBeforeRecovery = { kotlinx.coroutines.delay(1_000L) }))
+            chxBeforeRecovery = { kotlinx.coroutines.delay(1_500L) }))
         val courses = chxRequests.read(version, ::checkSession,
             identity = identity, checkIdentity = ::checkIdentity) { owner, checkCurrent ->
             workApi(owner, checkCurrent).courses()
@@ -2326,7 +2515,7 @@ class Repository(context: Context) {
                             identity = identity, checkIdentity = { checkChxIdentity(identity) }) { owner, checkCurrent ->
                             val http = SessionHttpClient(allowedUrl = { it == home }, checkSession = checkCurrent,
                                 webCookieMutex = webCleanupMutex, chxRequests = chxRequests, requestOwner = owner,
-                                chxBeforeRecovery = { kotlinx.coroutines.delay(1_000L) })
+                                chxBeforeRecovery = { kotlinx.coroutines.delay(1_500L) })
                             val response = http.execute(okhttp3.Request.Builder().url(home)
                                 .header("User-Agent", ChxCourseApi.USER_AGENT).get().build())
                             ChxApi.sessionEvidence(response.status, ChxSso.HOME, response.body, response.location)
@@ -2414,8 +2603,49 @@ class Repository(context: Context) {
         return result
     }
 
-    internal fun loadGradeSnapshot(year: String, semester: String): DataSnapshot<GradeReport>? =
-        store.loadGradeSnapshot(year, semester)
+    internal fun loadGradeSnapshot(year: String, semester: String, source: GradeSource = GradeSource.TEACHING): DataSnapshot<GradeReport>? =
+        store.loadGradeSnapshot(year, semester, source)
+
+    suspend fun grades(year: String, semester: String, source: GradeSource): DataSnapshot<GradeReport> =
+        if (source == GradeSource.PORTAL) portalGrades(year, semester) else grades(year, semester)
+
+    /** 门户 TOKEN 与教务 Cookie 各自独立，查询失败不切源、不覆盖另一来源的快照。 */
+    private suspend fun portalGrades(year: String, semester: String): DataSnapshot<GradeReport> {
+        val session = portalSession() ?: run {
+            applyServicePatch(SchoolService.PORTAL, sessionVersion.value, null, ServiceAuthStatus.NOT_CONNECTED, null,
+                System.currentTimeMillis())
+            throw AuthFailed(401, "请先登录学校门户")
+        }
+        return withServiceProbe(SchoolService.PORTAL, session.version, null) { generation ->
+            fun checkSession() = sessionGuard.withCurrent(session.version) {
+                if (store.webLogoutPending || session != portalSession()) throw CancellationException("学校登录状态已变更")
+            }
+            try {
+                checkSession()
+                val http = SessionHttpClient(PortalGradeApi::allowsRequest, ::checkSession, cookieJar = okhttp3.CookieJar.NO_COOKIES)
+                val report = PortalGradeApi(http::execute).load(session.token, session.account, year, semester)
+                currentCoroutineContext().ensureActive()
+                checkSession()
+                val snapshot = DataSnapshot(report, System.currentTimeMillis())
+                withContext(Dispatchers.IO) {
+                    currentCoroutineContext().ensureActive()
+                    sessionGuard.withCurrent(session.version) {
+                        checkSession()
+                        check(store.saveGradeSnapshot(year, semester, snapshot, GradeSource.PORTAL)) { "成绩已读取，但未能保存到本机。" }
+                    }
+                }
+                applyServicePatch(SchoolService.PORTAL, session.version, null, ServiceAuthStatus.VERIFIED, null,
+                    System.currentTimeMillis(), generation)
+                snapshot
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                checkSession()
+                recordServiceFailure(SchoolService.PORTAL, session.version, null, failure, generation)
+                throw failure
+            }
+        }
+    }
 
     internal suspend fun loadChxCourseSnapshot(): ChxCourseOverview? = withContext(Dispatchers.Main.immediate) {
         if (store.webLogoutPending || clearingChxSession) return@withContext null
@@ -2524,7 +2754,7 @@ class Repository(context: Context) {
                     throw AuthFailed(401, "请先登录学习通")
                 }
         }
-        val identity = chxRequests.bindIdentity(uid)
+        val identity = bindChxRequestIdentity(uid)
         chxRequests.check()
         val current = try {
             chxRequests.read(version, ::checkSession,
@@ -2532,7 +2762,7 @@ class Repository(context: Context) {
                 identity = identity, checkIdentity = { checkChxIdentity(identity) }) { owner, checkCurrent ->
                 val http = SessionHttpClient(ChxCourseApi::isAllowedUrl, checkCurrent,
                     webCookieMutex = webCleanupMutex, chxRequests = chxRequests, requestOwner = owner,
-                    chxBeforeRecovery = { kotlinx.coroutines.delay(1_000L) })
+                    chxBeforeRecovery = { kotlinx.coroutines.delay(1_500L) })
                 ChxCourseApi(http).load()
             }
         } catch (cancelled: CancellationException) {
