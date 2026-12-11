@@ -5,6 +5,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,6 +24,18 @@ import com.menglimi.gdust.v2.ui.AppTheme
 import com.menglimi.gdust.v2.ui.rememberSchoolLoginHost
 
 class MainActivity : ComponentActivity() {
+    private val fileOpen: FileOpenViewModel by viewModels()
+
+    private fun receiveFileIntent(intent: Intent?) {
+        if (intent?.action !in setOf(Intent.ACTION_VIEW, Intent.ACTION_SEND)) return
+        fileOpen.receive(intent)
+        intent?.apply {
+            action = Intent.ACTION_MAIN
+            data = null
+            clipData = null
+            removeExtra(Intent.EXTRA_STREAM)
+        }
+    }
     private val widgetRequest = mutableStateOf<WidgetOpenRequest?>(null)
     private val widgetRequestVersion = mutableIntStateOf(0)
 
@@ -41,6 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        receiveFileIntent(intent)
         receiveWidgetIntent(intent)
     }
 
@@ -50,6 +65,7 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
+        receiveFileIntent(intent)
         receiveWidgetIntent(intent)
         enableEdgeToEdge()
         val app = application as App
@@ -65,6 +81,7 @@ class MainActivity : ComponentActivity() {
             val loggedIn = rememberSaveable { mutableStateOf(widgetRequest.value != null) }
             val checked = rememberSaveable { mutableStateOf(false) }
             val aiMessages = androidx.compose.runtime.remember { mutableStateOf(emptyList<com.menglimi.gdust.v2.ui.screens.AiChatLine>()) }
+            val incomingFileState by fileOpen.state.collectAsState()
             val inspectionMode = LocalInspectionMode.current
             // 仅真实主入口恢复本机服务；离线预览 Activity 不经过此启动路径。
             LaunchedEffect(inspectionMode) {
@@ -91,7 +108,9 @@ class MainActivity : ComponentActivity() {
                     // 热启动从设置的子页面进入时，也清除 AppRoot 内部的临时页面状态。
                     key(navigationVersion.intValue) {
                         AppRoot(app.repo, tab = tab, showSettings = showSettings, loggedIn = loggedIn,
-                            checked = checked, schoolLogin = schoolLogin, aiMessages = aiMessages)
+                            checked = checked, schoolLogin = schoolLogin, aiMessages = aiMessages,
+                            fileOpenState = incomingFileState, onFileConsumed = fileOpen::consume,
+                            onOpenFile = fileOpen::open)
                     }
                 }
             }

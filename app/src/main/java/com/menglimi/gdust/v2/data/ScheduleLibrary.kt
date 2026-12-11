@@ -5,7 +5,7 @@ import com.google.gson.JsonObject
 import java.util.UUID
 
 internal enum class IndependentScheduleOrigin(val label: String) {
-    LOCAL("本地新建"), CLOUD_IMPORT("个人云导入"),
+    LOCAL("本地新建"), CLOUD_IMPORT("个人云导入"), FILE_IMPORT("文件导入"),
 }
 
 internal data class IndependentSchedule(
@@ -57,7 +57,12 @@ internal class ScheduleLibrary(private val read: () -> String?, private val writ
         ScheduleCatalog(selected, schedules).also { cachedText = text; cachedCatalog = it }
     }
 
-    fun import(document: String, revision: Long, now: Long = System.currentTimeMillis()): IndependentSchedule = synchronized(lock) {
+    fun import(
+        document: String,
+        revision: Long,
+        now: Long = System.currentTimeMillis(),
+        origin: IndependentScheduleOrigin = IndependentScheduleOrigin.CLOUD_IMPORT,
+    ): IndependentSchedule = synchronized(lock) {
         val source = McpJson.objectFrom(document, MAX_DOCUMENT_BYTES)
         require(!source.has("schedule_empty")) { "空白本地课表不可作为个人云课表导入" }
         val parsed = ScheduleShareCodec.parse(document)
@@ -68,8 +73,7 @@ internal class ScheduleLibrary(private val read: () -> String?, private val writ
         val renamed = if (name == parsed.name) parsed else ScheduleShareCodec.parse(
             ScheduleShareCodec.withMetadata(parsed.document, name, parsed.remarks),
         )
-        val item = IndependentSchedule(UUID.randomUUID().toString(), name, revision, now, renamed,
-            IndependentScheduleOrigin.CLOUD_IMPORT)
+        val item = IndependentSchedule(UUID.randomUUID().toString(), name, revision, now, renamed, origin)
         persist(ScheduleCatalog(item.id, before.schedules + item))
         item
     }

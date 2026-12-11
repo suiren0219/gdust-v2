@@ -153,6 +153,8 @@ fun SettingsScreen(
     onShareSchedule: () -> Unit = onOpenMcp,
     onBackgroundGuide: () -> Unit = {},
     onPermissions: () -> Unit = {},
+    onImportFile: () -> Unit = {},
+    onSyncCalendar: () -> Unit = {},
 ) {
     val ds = LocalDs.current
     val active = LocalPageActive.current
@@ -374,6 +376,12 @@ fun SettingsScreen(
         )),
         SettingsSection("同步", listOf(
             SettingsEntry(
+                id = "calendarSync", title = "一键同步到系统日历",
+                summary = "替换专用本地日历中的当前课表与未完成有日期待办；空内容会清空旧条目",
+                keywords = "系统日历 课程 待办 手动同步 专用 本地 覆盖", icon = NexioIcons.Months,
+                enabled = !preview, onClick = onSyncCalendar,
+            ),
+            SettingsEntry(
                 id = "sync", title = "账号直连同步", summary = "使用当前登录账号读取教务课表", icon = NexioIcons.Refresh,
                 detail = when {
                     syncing -> "同步中"
@@ -520,6 +528,12 @@ fun SettingsScreen(
             SettingsEntry(
                 id = "calendar", title = "校历", icon = NexioIcons.Weeks,
                 detail = store.loadCalendar()?.let { "第 ${it.week}/${it.allWeek} 周" } ?: "未同步",
+            ),
+            SettingsEntry(
+                id = "importFile", title = "导入文件",
+                summary = "支持课表与备份 JSON、ICS 日历；ICS 转为待办，起止时间写入正文",
+                keywords = "文件打开 导入 JSON ICS 日历 课表 待办 备份", icon = NexioIcons.Import,
+                enabled = !preview, onClick = onImportFile,
             ),
             SettingsEntry(
                 id = "export", title = "导出备份", summary = "课表、待办、偏好与水电绑定", icon = NexioIcons.Backup,

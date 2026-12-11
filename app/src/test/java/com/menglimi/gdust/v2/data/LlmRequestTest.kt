@@ -250,6 +250,61 @@ class LlmRequestTest {
     }
 
     @Test
+    fun localImageUsesMultimodalArrayOnlyOnLastUserMessage() = runBlocking {
+        val image = IncomingFile("作业.png", "image/png", imageDataUrl = "data:image/png;base64,AQID", sizeBytes = 3)
+        val client = api { request ->
+            val json = JsonParser.parseString(Buffer().also { request.body!!.writeTo(it) }.readUtf8()).asJsonObject
+            val messages = json.getAsJsonArray("messages")
+            assertEquals("system instructions", messages[0].asJsonObject.get("content").asString)
+            assertEquals("earlier user", messages[1].asJsonObject.get("content").asString)
+            val content = messages[2].asJsonObject.getAsJsonArray("content")
+            assertEquals(2, content.size())
+            assertEquals("text", content[0].asJsonObject.get("type").asString)
+            assertEquals("看图分析", content[0].asJsonObject.get("text").asString)
+            assertEquals("image_url", content[1].asJsonObject.get("type").asString)
+            assertEquals(image.imageDataUrl, content[1].asJsonObject.getAsJsonObject("image_url").get("url").asString)
+            200 to completion
+        }
+        assertEquals("OK", client.complete("https://api.example.com", fixtureKey, "vision-model", listOf(
+            AiChatMessage("system", "system instructions"), AiChatMessage("user", "earlier user"),
+            AiChatMessage("user", "看图分析")), attachments = listOf(image)))
+    }
+
+    @Test
+    fun textAttachmentIsEscapedAndAppendedOnlyOnce() = runBlocking {
+        val file = IncomingFile("作业.txt", "text/plain", textContent = "引用\"A\"\n任务", sizeBytes = 20)
+        val client = api { request ->
+            val json = JsonParser.parseString(Buffer().also { request.body!!.writeTo(it) }.readUtf8()).asJsonObject
+            val content = json.getAsJsonArray("messages")[0].asJsonObject.get("content").asString
+            assertTrue(content.contains("引用\"A\"\n任务"))
+            assertEquals(1, Regex("任务").findAll(content).count())
+            200 to completion
+        }
+        assertEquals("OK", client.complete("https://api.example.com", fixtureKey, "model",
+            listOf(AiChatMessage("user", "分析文件")), attachments = listOf(file)))
+    }
+
+    @Test
+    fun remoteImagesInvalidAttachmentsAndNonUserPlacementFailBeforeRequest() = runBlocking {
+        var calls = 0
+        val client = api { calls++; 200 to completion }
+        val invalid = listOf(
+            IncomingFile("remote.png", "image/png", imageDataUrl = "https://example.invalid/private", sizeBytes = 10),
+            IncomingFile("empty.txt", "text/plain", sizeBytes = 10),
+            IncomingFile("large.txt", "text/plain", textContent = "x".repeat(MAX_INCOMING_TEXT_CHARS + 1), sizeBytes = 10),
+        )
+        invalid.forEach { file -> assertThrows(LlmException::class.java) { runBlocking {
+            client.complete("https://api.example.com", fixtureKey, "model",
+                listOf(AiChatMessage("user", "分析")), listOf(file))
+        } } }
+        assertThrows(LlmException::class.java) { runBlocking {
+            client.complete("https://api.example.com", fixtureKey, "model", listOf(AiChatMessage("system", "分析")),
+                listOf(IncomingFile("f.txt", "text/plain", textContent = "内容", sizeBytes = 6)))
+        } }
+        assertEquals(0, calls)
+    }
+
+    @Test
     fun savingValidationIsEntirelyLocal() {
         validateLlmConfiguration("https://api.example.com/api/v3/models", fixtureKey, "manual-model")
         assertThrows(LlmException::class.java) {

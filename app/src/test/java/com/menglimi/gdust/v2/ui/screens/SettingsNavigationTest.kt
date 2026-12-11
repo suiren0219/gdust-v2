@@ -8,7 +8,7 @@ class SettingsNavigationTest {
         val expected = setOf("profile", "grades", "schoolNotices", "fiveEducation", "chx", "term", "weekend",
             "autoSync", "maintenanceStatus", "maintenanceReminder", "maintenance", "sync", "webImport", "cachedCourses", "calendar", "schedules", "shareSchedule", "reminder",
             "permissions", "todoReminder", "backgroundGuide", "chxNotifications", "warn", "interval", "desktop", "startTab", "widgets", "export", "import",
-            "llm", "summary", "mcp", "about", "activityLog")
+            "llm", "summary", "mcp", "about", "activityLog", "importFile", "calendarSync")
         val entries = SettingsNavigation.categories.flatMap { it.entries }
         assertEquals(expected, entries.toSet())
         assertEquals(entries.size, entries.distinct().size)
