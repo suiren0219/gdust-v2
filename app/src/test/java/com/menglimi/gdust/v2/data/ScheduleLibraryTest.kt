@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScheduleLibraryTest {
+    @Test fun fileImportPreservesSourceWhenRestoringAndKeepsCloudDefault() {
+        var stored: String? = null
+        val library = ScheduleLibrary({ stored }, { stored = it })
+        val cloud = library.import(document("云课表"), 1)
+        val file = library.import(document("文件课表"), 0, origin = IndependentScheduleOrigin.FILE_IMPORT)
+        val restored = ScheduleLibrary({ stored }, { stored = it }).snapshot()
+        assertEquals(IndependentScheduleOrigin.FILE_IMPORT, restored.selected?.origin)
+        assertEquals(file.id, restored.selectedId)
+        assertEquals(IndependentScheduleOrigin.CLOUD_IMPORT, restored.schedules.first { it.id == cloud.id }.origin)
+    }
     @Test fun importingUsesOneAtomicWriteAndKeepsEveryExistingSchedule() {
         val cache = mutableMapOf("blocks" to "original-school-blocks", "calendar" to "original-school-calendar")
         var writes = 0

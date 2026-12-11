@@ -111,6 +111,9 @@ class Store(context: Context) {
     val isIndependentSchedule: Boolean get() = selectedIndependentSchedule != null
     val currentScheduleName: String get() = selectedIndependentSchedule?.name ?: "学校课表"
     internal fun importIndependentSchedule(document: String, revision: Long): IndependentSchedule = schedules.import(document, revision)
+    internal fun importScheduleFile(document: String): IndependentSchedule = schedules.import(
+        document, 0, origin = IndependentScheduleOrigin.FILE_IMPORT,
+    )
     internal fun selectSchedule(id: String) = schedules.select(id)
     internal fun exportCurrentSchedule(): String = selectedIndependentSchedule?.schedule?.document
         ?: error("请先切换到独立课表，再上传个人云")
@@ -291,7 +294,9 @@ class Store(context: Context) {
     fun updateTodos(transform: (List<Todo>) -> List<Todo>): List<Todo> = synchronized(todoLock) {
         val current = loadTodos()
         transform(current).also { updated ->
-            if (updated != current) plain.edit().putString("todos", gson.toJson(updated)).commit()
+            if (updated != current) check(plain.edit().putString("todos", gson.toJson(updated)).commit()) {
+                "待办保存失败，请重试"
+            }
         }
     }
 
@@ -1063,6 +1068,8 @@ class Repository(context: Context) {
     }
 
     fun isCurrentSession(version: Long): Boolean = sessionGuard.current() == version
+
+    internal fun <T> withCurrentSession(version: Long, block: () -> T): T = sessionGuard.withCurrent(version, block)
 
     /** WebView 重新认证前使旧课程请求过期，不清除正在复用的网页 Cookie。 */
     fun invalidateChxRequests() = synchronized(sessionGuard) {
@@ -2717,9 +2724,9 @@ class Repository(context: Context) {
         return summarize(notices(session), session)
     }
 
-    suspend fun chat(messages: List<AiChatMessage>): String {
+    suspend fun chat(messages: List<AiChatMessage>, attachments: List<IncomingFile> = emptyList()): String {
         val version = sessionGuard.current()
-        val result = api.complete(store.llmBase, store.llmKey, store.llmModel, messages)
+        val result = api.complete(store.llmBase, store.llmKey, store.llmModel, messages, attachments)
         currentCoroutineContext().ensureActive()
         sessionGuard.withCurrent(version) { }
         return result

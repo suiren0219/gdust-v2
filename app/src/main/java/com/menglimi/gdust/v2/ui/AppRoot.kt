@@ -29,6 +29,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.menglimi.gdust.v2.BuildConfig
+import com.menglimi.gdust.v2.FileOpenState
+import com.menglimi.gdust.v2.data.CalendarScheduleSync
+import com.menglimi.gdust.v2.data.CalendarSyncResult
+import com.menglimi.gdust.v2.data.FileImportPlan
+import com.menglimi.gdust.v2.data.FileImportPreview
+import com.menglimi.gdust.v2.data.IncomingFile
+import com.menglimi.gdust.v2.data.inspectImportFile
+import com.menglimi.gdust.v2.data.mergeCalendarTodos
+import com.menglimi.gdust.v2.ui.screens.FileImportDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.menglimi.gdust.v2.data.CalendarInfo
 import com.menglimi.gdust.v2.data.CourseBlock
 import com.menglimi.gdust.v2.data.Repository
@@ -125,6 +136,9 @@ fun AppRoot(
     checked: androidx.compose.runtime.MutableState<Boolean>,
     schoolLogin: SchoolLoginHost,
     aiMessages: androidx.compose.runtime.MutableState<List<AiChatLine>>,
+    fileOpenState: FileOpenState = FileOpenState(),
+    onFileConsumed: () -> Unit = {},
+    onOpenFile: (android.net.Uri) -> Unit = {},
 ) {
     if (BuildConfig.PREVIEW_TARGET) return
     val scope = rememberCoroutineScope()
@@ -255,6 +269,126 @@ fun AppRoot(
         }
     }
     var importReport by remember { mutableStateOf<String?>(null) }
+    var fileInspection by remember { mutableStateOf<Pair<IncomingFile, FileImportPreview>?>(null) }
+    val filePreview = fileInspection?.takeIf { it.first == fileOpenState.file }?.second
+    var importingFile by remember { mutableStateOf(false) }
+    var confirmBackup by remember(fileOpenState.file) { mutableStateOf(false) }
+    var aiAttachment by remember(repo, chatAccount) { mutableStateOf<IncomingFile?>(null) }
+    var syncingCalendar by remember { mutableStateOf(false) }
+    var confirmCalendar by remember { mutableStateOf(false) }
+    var calendarReport by remember { mutableStateOf<String?>(null) }
+    val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> uri?.let(onOpenFile) }
+    fun chooseFile() {
+        filePicker.launch(arrayOf("text/*", "image/*", "application/json", "application/pdf", "application/ics",
+            "application/xml", "application/octet-stream", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+    }
+    LaunchedEffect(fileOpenState.file) {
+        val file = fileOpenState.file ?: return@LaunchedEffect
+        fileInspection = file to withContext(Dispatchers.Default) { inspectImportFile(file) }
+    }
+    fun performCalendarSync() {
+        if (syncingCalendar) return
+        syncingCalendar = true
+        val calendarSnapshot = calendar
+        val blockSnapshot = blocks.toList()
+        val todoSnapshot = repo.store.loadTodos()
+        scope.launch {
+            try {
+                calendarReport = when (val result = CalendarScheduleSync.sync(
+                    context, calendarSnapshot, blockSnapshot, todoSnapshot, repo.store.reminderLead,
+                )) {
+                    is CalendarSyncResult.Success -> result.message
+                    CalendarSyncResult.PermissionDenied -> "未获得日历读写权限，请在系统权限设置中允许后重试。"
+                    is CalendarSyncResult.Failed -> result.message
+                }
+            } finally { syncingCalendar = false }
+        }
+    }
+    val calendarPermissions = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        if (CalendarScheduleSync.hasPermission(context)) performCalendarSync()
+        else calendarReport = "未获得日历读写权限，尚未同步。可再次点按入口或前往系统权限设置。"
+    }
+    fun importFile(plan: FileImportPlan) {
+        if (importingFile) return
+        importingFile = true
+        val version = repo.sessionVersion.value
+        scope.launch {
+            try {
+                val previousSync = syncJob
+                syncJob = null
+                previousSync?.cancel()
+                syncing = false
+                activeSyncService = null
+                syncInBackground = false
+                previousSync?.join()
+                val report = withContext(Dispatchers.IO) {
+                    repo.withCurrentSession(version) {
+                        when (plan) {
+                            is FileImportPlan.Schedule -> {
+                                val schedule = repo.store.importScheduleFile(plan.document)
+                                "已导入独立课表「${schedule.name}」，原课表已保留。"
+                            }
+                            is FileImportPlan.Backup -> "备份已恢复：${repo.store.importBackup(plan.document)}"
+                            is FileImportPlan.Calendar -> {
+                                var addedCount = 0
+                                repo.store.updateTodos { current ->
+                                    mergeCalendarTodos(current, plan.events, System.currentTimeMillis()).also {
+                                        addedCount = it.size - current.size
+                                    }
+                                }
+                                "已导入 $addedCount 条待办，跳过 ${plan.events.size - addedCount} 条重复事件。开始时间作为提醒时间，结束时间与地点保存在正文。"
+                            }
+                        }
+                    }
+                }
+                if (!repo.isCurrentSession(version)) return@launch
+                calendar = repo.store.loadCalendar()
+                blocks = repo.store.loadBlocks()
+                syncError = null
+                showSettings.value = false
+                if (plan !is FileImportPlan.Backup) {
+                    loggedIn.value = true
+                    tab.intValue = if (plan is FileImportPlan.Schedule) 1 else 3
+                }
+                onFileConsumed()
+                importReport = report
+                if (repo.store.todoReminderEnabled) com.menglimi.gdust.v2.work.LessonReminderAlarms.rescheduleTodo(context, repo.store)
+                if (repo.store.reminderEnabled) com.menglimi.gdust.v2.work.LessonReminderWorker.schedule(context)
+                com.menglimi.gdust.v2.widget.WidgetRefresher.refreshAll(context)
+                com.menglimi.gdust.v2.widget.WidgetRefreshScheduler.ensureScheduled(context)
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (error: Exception) {
+                if (repo.isCurrentSession(version)) importReport = error.message ?: "导入失败，请重试"
+            } finally { importingFile = false; confirmBackup = false }
+        }
+    }
+    fun fileToAi(file: IncomingFile) {
+        showSettings.value = false
+        settingsCategory.value = null
+        showWebImport = false
+        showProfile = false
+        showNotices = false
+        showReminder = false
+        showTodoReminder = false
+        showChxNotifications = false
+        showChxEntry = false
+        showGrades = false
+        showChxCourses = false
+        showWidgets = false
+        showAiSettings = false
+        showMcpSettings = false
+        showSchedules = false
+        showAbout = false
+        showPermissionSettings = false
+        showServices = false
+        tab.intValue = 4
+        aiAttachment = file
+        onFileConsumed()
+    }
     // 设置页当前展开的编辑区（切风格重建时收起即可，不影响页面栈）
     val openSection = remember { mutableStateOf<String?>(null) }
     val settingsGroup = settingsCategory
@@ -708,29 +842,9 @@ fun AppRoot(
                 onProfile = { showProfile = true },
                 onAbout = { showAbout = true },
                 onExportBackup = exportLauncher,
-                onImportBackup = { uri ->
-                    syncJob?.cancel()
-                    syncJob = null
-                    syncing = false
-                    activeSyncService = null
-                    syncInBackground = false
-                    syncUserInitiated = true
-                    if (!offlinePreview) runCatching {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
-                    }.map { repo.store.importBackup(it) }
-                        .onSuccess { result ->
-                            calendar = repo.store.loadCalendar()
-                            blocks = repo.store.loadBlocks()
-                            syncError = null
-                            importReport = "备份已恢复：$result"
-                        }
-                        .onFailure {
-                        syncFailureService = null
-                        syncNeedsAuthentication = false
-                        syncNetworkFailure = false
-                        syncError = it.message ?: "导入失败"
-                    }
-                },
+                onImportBackup = { uri -> onOpenFile(uri) },
+                onImportFile = ::chooseFile,
+                onSyncCalendar = { if (!syncingCalendar) confirmCalendar = true },
                 onLogout = { logout() },
                 onReconnectService = { openSchoolLogin() },
                 openGroupState = settingsGroup,
@@ -772,6 +886,8 @@ fun AppRoot(
                 blocks = blocks,
                 syncError = syncError,
                 aiMessages = aiMessagesState,
+                initialAttachment = aiAttachment,
+                onAttachmentConsumed = { aiAttachment = null },
                 onAiMessagesChange = {
                     if (!offlinePreview && repo.store.jobNumber == chatAccount && repo.isCurrentSession(sessionVersion)) {
                         aiMessagesState = it
@@ -792,6 +908,47 @@ fun AppRoot(
                 }
             }
 
+            if (!disclaimerShown && !showBackgroundGuide && checked.value) {
+                if (fileOpenState.loading) InfoDialog("正在读取文件", "正在本机读取并检查文件内容…", onFileConsumed, "取消读取")
+                fileOpenState.error?.let { InfoDialog("文件读取失败", it, onFileConsumed) }
+                fileOpenState.file?.let { file ->
+                    if (!confirmBackup) FileImportDialog(
+                        file = file,
+                        preview = filePreview,
+                        busy = importingFile,
+                        onImport = {
+                            filePreview?.plan?.let { plan ->
+                                if (plan is FileImportPlan.Backup) confirmBackup = true else importFile(plan)
+                            }
+                        },
+                        onAi = { fileToAi(file) },
+                        onDismiss = onFileConsumed,
+                    )
+                    NexioConfirmDialog(
+                        show = confirmBackup,
+                        title = "恢复备份并覆盖数据？",
+                        message = "恢复将覆盖备份中包含的学校课表、待办、偏好和水电绑定。请确认已保存需要保留的数据。",
+                        confirmText = if (importingFile) "正在恢复…" else "恢复备份",
+                        dangerConfirm = true,
+                        onConfirm = { filePreview?.plan?.let(::importFile) },
+                        onDismiss = { if (!importingFile) confirmBackup = false },
+                    )
+                }
+            }
+            NexioConfirmDialog(
+                show = confirmCalendar,
+                title = "同步到系统日历",
+                message = "将当前课表和未完成且有日期的待办写入「广科课表」专用日历。每次同步会替换该专用日历的旧条目，其他日历不受影响。无课程和有效待办时会清空旧条目。\n\n待办以提醒时间开始，默认持续 1 小时。日历可能与应用同时提醒。",
+                confirmText = "一键同步",
+                onConfirm = {
+                    confirmCalendar = false
+                    if (CalendarScheduleSync.hasPermission(context)) performCalendarSync()
+                    else calendarPermissions.launch(CalendarScheduleSync.missingPermissions(context))
+                },
+                onDismiss = { confirmCalendar = false },
+            )
+            calendarReport?.let { InfoDialog("系统日历同步", it, { calendarReport = null }) }
+            if (syncingCalendar) InfoDialog("正在同步日历", "正在写入专用日历，请稍候…", {}, "同步中…")
             NexioConfirmDialog(
                 show = logoutFailed && !loggingOut,
                 title = "退出未完全完成",
@@ -840,7 +997,7 @@ fun AppRoot(
             )
             if (webImportReport != null) InfoDialog("网页登录导入完成", webImportReport!!, onDismiss = { webImportReport = null })
             if (importReport != null) {
-                InfoDialog("教务课表已导入", importReport!!, onDismiss = { importReport = null })
+                InfoDialog("文件导入结果", importReport!!, onDismiss = { importReport = null })
             }
             if (disclaimerShown) {
                 InfoDialog(
@@ -915,6 +1072,8 @@ private fun MainScaffold(
     syncError: String?,
     onSwitchTerm: (String) -> Unit = {},
     onImport: () -> Unit = {},
+    initialAttachment: IncomingFile? = null,
+    onAttachmentConsumed: () -> Unit = {},
 ) {
     val chatSessionVersion by repo.sessionVersion.collectAsState()
     var chatInputFocused by remember { mutableStateOf(false) }
@@ -977,6 +1136,8 @@ private fun MainScaffold(
                             openHistory = openAiHistory,
                             onHistoryOpened = { openAiHistory = false },
                             offlinePreview = offlinePreview,
+                            initialAttachment = initialAttachment,
+                            onAttachmentConsumed = onAttachmentConsumed,
                         )
                     }
                     }

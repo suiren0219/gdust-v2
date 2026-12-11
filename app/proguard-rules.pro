@@ -5,6 +5,9 @@
 -keep class * extends androidx.room.RoomDatabase { <init>(...); }
 -keep class androidx.startup.** { *; }
 
+# PDF 文本提取不使用可选的 JPEG2000 图像解码器
+-dontwarn com.gemalto.jp2.JP2Decoder
+
 # Gson 反序列化的本地模型（字段名经反射读取，不能混淆）
 -keep class com.menglimi.gdust.v2.data.** { *; }
 -keepclassmembers,allowobfuscation class * {

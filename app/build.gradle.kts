@@ -119,6 +119,7 @@ dependencies {
     implementation(project(":chaoxing-core"))
     // 学习通作业页是服务端渲染 HTML：用 Jsoup 解析（纯 Java，单测也能跑）
     implementation("org.jsoup:jsoup:1.17.2")
+    implementation("com.tom-roush:pdfbox-android:" + listOf(2, 0, 27, 0).joinToString("."))
     // 只取二维码矩阵生成（Canvas 自绘，不引完整扫码 SDK）
     implementation("com.google.zxing:core:3.5.3")
 

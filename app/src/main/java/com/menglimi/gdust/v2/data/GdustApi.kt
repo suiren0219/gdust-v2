@@ -306,7 +306,8 @@ class GdustApi internal constructor(private val http: OkHttpClient) {
         key: String,
         model: String,
         messages: List<AiChatMessage>,
-    ): String = llm.complete(base, key, model, messages)
+        attachments: List<IncomingFile> = emptyList(),
+    ): String = llm.complete(base, key, model, messages, attachments)
 }
 
 /** 门户按节返回 → 数据层合并连堂：同天同课同教室同教师且节次连续且同周 → 一张整卡。 */
