@@ -10,7 +10,7 @@
 - **全业务页与桌面小部件呼应**：移除 `TodayScreen.kt` 壁纸下强制锁死 `LocalMaterialNoneEnabled` 的旧覆盖，今日页、课表网格/议程卡（含课表显示设置内快捷换肤与文字配色切换）、电费、待办、AI 及 14 款桌面小部件均呼应 7 套卡片外观风格；`CZeroPreviewActivity.kt` 扩展支持 7 套外观、`card_*` 光学参数与 `appearance_editor` 路由。
 - **范围边界**：本轮仅扩展卡片外观渲染、本地外观偏好键、预览矩阵与单测，并准备提升发版候选至 `20261212-161500`（`versionCode = 20261217`）以供日期 tag 云端打包；不改变业务网络接口（A01–A29）、鉴权、权限声明、后台调度或模块边界。
 
-本次整合验证：版本提升后本机复跑 `:app:testProductionDebugUnitTest`、`:app:testPreviewDebugUnitTest` 各 **93 套／968 项**（含新增 `CardAppearancePresetTest` 15 项，覆盖 7 套方案契约与深浅色/极端黑白壁纸 WCAG 对比度护栏），`:chaoxing-core:test` **12 套／120 项**（`FROM-CACHE`），失败／错误／跳过均为 0；代码改动前已验证 `:app:assembleProductionDebug`、`:app:assemblePreviewDebug` 与 `:app:assembleProductionRelease`（含 R8 与 `lintVitalProductionRelease`）构建及在本地 API 36 模拟器 `emulator-5554` 完成 7 套外观对照与可视化画廊实拍肉眼审查（0 崩溃）。精确日期 tag `20261212-161500` 的 GitHub Actions 云端构建、本机正式证书签名、正式包覆盖升级、真机／Launcher 实际放置交互与真实联网业务尚未完成或待后续验证。
+本次发布验证（正式版 `20261212-161500` / code `20261217`）：精确 tag 提交 `164077313e2900b32a40f1056b300577c922a8c2` 的 [Actions 构建 #48951292748](https://github.com/suiren0219/gdust-v2/actions/runs/48951292748) 成功，云端 `:app:testProductionDebugUnitTest`、`:app:testPreviewDebugUnitTest` 各 **93 套／968 项**（含新增 `CardAppearancePresetTest` 15 项），`:chaoxing-core:test` **12 套／120 项**，失败／错误／跳过均为 0；代码改动阶段亦在本地完成双变体单测、Debug/Release 构建及 API 36 模拟器 `emulator-5554` 7 套卡片外观与可视化画廊实拍肉眼验收（0 崩溃）。正式发布包基于云端 `unsigned.apk`（SHA-256 `76362134e7314c1bcc9a4cfa9757f43fbe45364f7b3d330fca0a3a1231a02491`）在本机以原正式证书完成 16 KiB 页／4 字节对齐与 APK v3 签名（签名前后 991 个载荷文件一致）；`emulator-5554` 实测从 `20261210-164000` 覆盖升级成功（首次安装时间保留，COLD 启动 1899 ms），设备实际 APK、本机签名包与 GitHub 回下载 APK 的 SHA-256 完全一致（`39fcfa904368b87c3839884be7ba8304ca686d204e55239a1fecaa24b438a674`，13,553,467 bytes）；[正式 Release 与六个验包附件](https://github.com/suiren0219/gdust-v2/releases/tag/20261212-161500) 已发布。真机／Launcher 桌面小部件实际放置交互与真实联网业务仍未验证。
 
 ### 全面 Nexio UI 重构与冗余清理（2026-12-12，已合并推送至 `main @ 5dcc9d8`）
 
@@ -91,11 +91,11 @@ PR 与 tag 发布准备（2026-12-09）：基线 `main@be61db9ea0e9d8fc15e8d06bc
 
 | 项目 | 本次依据 |
 | --- | --- |
-| 核查日期 | 2026-12-12；7 套卡片外观方案与可视化画廊已并入 `main`，并准备提升版本号 `20261212-161500`（code `20261217`）用于日期 tag 云端打包 |
+| 核查日期 | 2026-12-12；正式版 `20261212-161500`（code `20261217`）已完成精确 tag 云端构建、本机正式证书签名验包、覆盖升级实测与 Release 发布 |
 | 仓库 | `suiren0219/gdust-v2`；本轮未修改 vendor 控件库 |
-| 核查源码基线 | `main`（`df96f9a`）加本轮 `app/build.gradle.kts` 版本提升及清单同步；上一正式发布 tag 为 `20261210-164000`（`3be7fa5b83f60e1a5792d53c90a0e43742a6a0c6`） |
-| 当前分支 | `main`；待推送版本提交与日期 tag `20261212-161500` 触发 GitHub Actions 打包，尚未发布新 Release |
-| 版本状态 | `20261212-161500` / versionCode `20261217`（待 tag 构建发布）；上一正式版 `20261210-164000` / versionCode `20261216` |
+| 核查源码基线 | 正式 tag `20261212-161500`（提交 `164077313e2900b32a40f1056b300577c922a8c2`）加本次发布文档同步改动 |
+| 当前分支 | `main`；正式 Release `20261212-161500` 已发布，本次仅同步日志与文档，不改变应用代码与发版包体 |
+| 版本状态 | 当前正式版 `20261212-161500` / versionCode `20261217`；上一正式版 `20261210-164000` / versionCode `20261216` |
 | 构建配置 | 最低 API 33、目标 API 35、SDK 37；JDK 21、Gradle 9.7.1 |
 | 模块边界 | 根工程含 `:app`、`:nexio-ui`、`:chaoxing-core`；`:app` 已彻底移除 vendored `top.yukonga.miuix` / `com.kyant.backdrop` 及旧 Miuix / capsule / shapes 依赖；`nexio/` 保留 Nexio 最新跨端独立子工程，`legacy/kedian/` 保留旧合体 App/CLI 形态；两者尚未统一数据，不能据此宣称所有功能已迁入主 App；独立学习与电量应用由 `independent-apps/` 分别构建 |
 | 验证方法 | 本次整合树运行 `:app:testProductionDebugUnitTest`、`:app:testPreviewDebugUnitTest` 各 93 套／968 项（含新增 `CardAppearancePresetTest` 15 项），失败／错误／跳过均为 0；`:app:assembleProductionDebug`、`:app:assemblePreviewDebug` 与 `:app:assembleProductionRelease`（含 R8 与 `lintVitalProductionRelease`）均构建成功。已在本地 API 36 模拟器完成 7 套卡片外观矩阵截图与正式调试包壁纸下可视化画廊及光学微调逐张肉眼验收，0 崩溃。真机／Launcher 实际放置交互、正式签名覆盖升级与真实联网业务仍未验证；第 6 节区分本轮、前置重构与上一正式 tag 的历史验证记录。 |
@@ -583,6 +583,7 @@ ANR 证据校正：`ApplicationExitInfo` 诊断入口没有返回主线程栈，
 
 | 日期 | 源码基线/变更范围 | 核对及维护结果 |
 | --- | --- | --- |
+| 2026-12-12（正式发布日志与卡片外观同步） | `main`；基于正式提交 `164077313e2900b32a40f1056b300577c922a8c2`，tag `20261212-161500` / code `20261217` | 同步 `CHANGELOG.md`、`README.md`、`docs/EXTENDING.md` 与本清单，记录全面 Nexio UI 重构、7 套卡片外观方案与光学微调、`Actions #48951292748` 云端验证结果（双变体各 93 套／968 项、核心库 12 套／120 项，0 失败）、本机 v3 签名与 16 KiB 对齐（991 个载荷文件一致）、`farm_api36` 覆盖升级（1899 ms COLD）及 `20261212-161500` 正式 Release 与六附件下载入口。本次仅更新四份文档，未改动源码，不重新构建或操作设备；保留真机／Launcher 小部件与真实联网业务待验证边界。 |
 | 2026-12-10（正式发布日志同步） | `docs/release-changelog-20261210`；基于正式提交 `3be7fa5b83f60e1a5792d53c90a0e43742a6a0c6`，版本 `20261210-164000` / code `20261216` | 新增主应用 CHANGELOG，同步 README、开发指南及本清单的正式发布状态、APK 下载入口和验包记录；核对 F02/F05/F13/F15/F16、G06/G08 与第 6 节，保留历史候选记录及未验证边界。本次仅改四份文档，无业务功能、接口、鉴权、默认值、权限、后台调度、存储或模块边界变化；未重新构建或操作设备。 |
 | 2026-12-10（发布整合文档交接） | `chore/release-20261210-164000`；已发布 `ac4ba68d802b6a59319be1ce3f690300f6ace567` 与本地检查点 `d922e1476be0ce12f44ff89dd7f31b811feb3780`，加本次整合中的改动；候选 `20261210-164000` / code `20261216` | 同步 README、开发指南、本清单及界面规范的当前版本、基线、状态和有效范围；更新 F01/F02/F03/F05/F13/F15/F16/F20/F24、G05/G06/G07/G08 及 A05/A08–A11 条件。纳入日志、可选学校维护、session 保护、首页静态底衬、12 份卡片统一与 3 份公告降噪源码／测试；旧 20 个工作树无有效独立增量回迁。移除现行规范中的 AppCard color／glassOpacity、课程及 AI 透明度和首页边框特例，保留局部语义与卡外文字保护；公告过滤只改展示投影。检查点 859／859、core 120 与旧验证按历史保留；本次文档交接未新增构建、测试或设备操作；整合验证结果见文首与第 6 节，云端构建、正式签名包覆盖升级与回下载待发布验包，状态以 Releases 及相应运行记录为准。 |
 | 2026-12-07（合入 main 前核对） | `fix/consolidate-ui-20261205`，目标基线 `main` 的 `de167abef8c87d444627f3cf089cab541e975c49` 加本次整合差异 | 核对本清单 F01/F02/F05/F06/F08/F12/F13/F15/F20/F21、README、界面规范及原 UI 计划，后者增加当前候选与早期历史的明确边界。已有两变体各 722 项、冻结 Debug APK 和三条连接设备证据先行复核；审查新增业务认证拒绝保护修复后，重新运行双变体完整回归，各 81 套／724 项零失败／错误／跳过，双 Debug 构建 2m55s 成功，未新增设备操作。新增类、XML 和注册入口纳入审查，空 nul／APK／忽略证据不入库。未新增业务接口、鉴权、权限、持久化格式或后台调度；合并状态以 Git／PR 为准，未发布 Release。 |
