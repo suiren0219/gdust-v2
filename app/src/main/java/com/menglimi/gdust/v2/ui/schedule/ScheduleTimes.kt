@@ -189,7 +189,7 @@ object CourseColors {
         }
         val tintColor = if (isPast) neutral.copy(alpha = 0.06f) else courseTint.copy(alpha = tintAlpha)
         val fill = if (style == AppMaterialStyle.PAPER_FLAT) {
-            val paper = if (isDark) Color(0xFF292725) else Color(0xFFFFFBF3)
+            val paper = if (isDark) Color(0xFF23211E) else Color(0xFFFAF6EE)
             tintColor.compositeOver(paper)
         } else {
             tintColor.compositeOver(base.copy(alpha = 1f))
@@ -201,7 +201,9 @@ object CourseColors {
         }
         var alpha = when (style) {
             AppMaterialStyle.PAPER_FLAT -> 1f
-            AppMaterialStyle.CRYSTAL_RIM -> if (onWallpaper) 0.74f else 1f
+            AppMaterialStyle.CRYSTAL_RIM -> if (onWallpaper) 0.44f else 1f
+            AppMaterialStyle.LIQUID -> if (onWallpaper) 0.56f else 1f
+            AppMaterialStyle.TINTED_GLASS -> if (onWallpaper) 0.62f else 1f
             else -> if (onWallpaper) 0.78f else 1f
         }
         val watercolor = watercolor(name, isDark, isPast)

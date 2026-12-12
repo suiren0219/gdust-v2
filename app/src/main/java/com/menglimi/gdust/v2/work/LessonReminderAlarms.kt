@@ -16,8 +16,11 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.menglimi.gdust.v2.data.CalendarInfo
-import com.menglimi.gdust.v2.data.Repository
-import java.time.LocalDate
+import com.menglimi.gdust.v2.data.CourseBlock
+import com.menglimi.gdust.v2.data.Store
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
 /**
@@ -28,10 +31,13 @@ object LessonReminderAlarms {
 
     internal const val ACTION_FIRE = "com.menglimi.gdust.v2.LESSON_REMINDER_FIRE"
     internal const val ACTION_TODO_FIRE = "com.menglimi.gdust.v2.TODO_REMINDER_FIRE"
+    internal const val EXTRA_TODO_ID = "todo_id"
+    internal const val EXTRA_TRIGGER_AT = "todo_trigger_at"
     internal const val WORK_FALLBACK = "gdust_lesson_reminder_fallback"
     private const val WORK_LEGACY = "gdust_lesson_reminder"
     private const val REQ_CODE = 7717
     private const val REQ_CODE_TODO = 7718
+    private val statusFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
     /** 精确闹钟是否可用（Android 12+ 可被用户在系统设置里撤销）。 */
     fun canScheduleExact(ctx: Context): Boolean {
@@ -46,13 +52,13 @@ object LessonReminderAlarms {
             ctx.startActivity(
                 Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
                     .setData(android.net.Uri.parse("package:${ctx.packageName}"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }
     }
 
     /** 重新计算并重排下一个闹钟；课表/设置变化、开机、时间变更、闹钟触发后都调用。 */
-    fun reschedule(ctx: Context, store: com.menglimi.gdust.v2.data.Store) {
+    fun reschedule(ctx: Context, store: Store) {
         LessonNotificationExpiry.reschedule(ctx, store)
         val alarm = ctx.getSystemService(AlarmManager::class.java)
         val pi = pendingIntent(ctx)
@@ -73,26 +79,53 @@ object LessonReminderAlarms {
         }
     }
 
-    /** 重排待办到期闹钟（开关关闭时取消）。 */
-    fun rescheduleTodo(ctx: Context, store: com.menglimi.gdust.v2.data.Store) {
+    /** 重排时先消费到点提醒，再排未来闹钟；共用发送锁，避免并发重发或失败后的即时唤醒循环。 */
+    fun rescheduleTodo(ctx: Context, store: Store): Unit = synchronized(TodoReminder.dispatchLock) {
         val alarm = ctx.getSystemService(AlarmManager::class.java)
-        val pi = todoPendingIntent(ctx)
+        val nowMillis = System.currentTimeMillis()
+        if (store.todoReminderEnabled && notificationAllowed(ctx)) {
+            TodoReminder.fireDue(ctx, store, nowMillis = nowMillis)
+        }
+        // 发出后重读去重键，不能把本轮 dueNow 再排成一个立即触发的闹钟。
+        val existingKeys = store.remindedTodoKeys
+        val plan = planTodoReminders(
+            todos = store.loadTodos(),
+            enabled = store.todoReminderEnabled,
+            leadMinutes = store.todoReminderLead,
+            onlyDatedTypes = store.todoReminderOnlyDatedTypes,
+            remindedKeys = existingKeys,
+            nowMillis = nowMillis,
+        )
+        if (plan.activeKeys != existingKeys) {
+            store.remindedTodoKeys = plan.activeKeys
+        }
+        if (!store.todoReminderEnabled || !notificationAllowed(ctx)) {
+            alarm.cancel(todoPendingIntent(ctx))
+            return@synchronized
+        }
+        scheduleFallback(ctx)
+        val next = plan.nextAlarm
+        if (next == null) {
+            alarm.cancel(todoPendingIntent(ctx))
+            return@synchronized
+        }
+        val (todo, triggerAt) = next
+        val pi = todoPendingIntent(ctx, todoId = todo.id, triggerAt = triggerAt)
         alarm.cancel(pi)
-        if (!store.todoReminderEnabled || !notificationAllowed(ctx)) return
-        val at = TodoReminder.nextAt(store, System.currentTimeMillis()) ?: return
         runCatching {
-            if (canScheduleExact(ctx)) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-            else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            if (canScheduleExact(ctx)) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
         }
     }
 
     /** 未来 48 小时内最早的一条提醒（已发过的 key 不再排）。 */
     internal fun nextEvent(
-        store: com.menglimi.gdust.v2.data.Store,
+        store: Store,
         cal: CalendarInfo,
-        blocks: List<com.menglimi.gdust.v2.data.CourseBlock>,
+        blocks: List<CourseBlock>,
         nowMillis: Long,
     ): ReminderEvent? {
+        val sentKeys = store.recentLessonReminderKeys
         val rules = ReminderRules(
             termStart = (store.termStartDate.takeIf { it.isNotBlank() } ?: cal.startDate)
                 .let { com.menglimi.gdust.v2.ui.schedule.ScheduleTimes.parseDate(it) },
@@ -104,17 +137,18 @@ object LessonReminderAlarms {
             nextDayHour = store.nextDayHour,
         )
         return planReminders(blocks, rules, nowMillis)
-            .firstOrNull { it.atMillis > nowMillis && it.key != store.lastReminderKey }
+            .firstOrNull { it.atMillis > nowMillis && it.key !in sentKeys }
     }
 
     /** 处理一条到期提醒；返回 true 表示确实发了通知。 */
     internal fun fire(ctx: Context, nowMillis: Long = System.currentTimeMillis()): Boolean {
-        val store = com.menglimi.gdust.v2.data.Store(ctx)
+        val store = Store(ctx)
         if (!store.reminderEnabled || !notificationAllowed(ctx)) return false
         val cal = store.loadCalendar() ?: return false
         val blocks = store.loadBlocks()
         if (blocks.isEmpty()) return false
-        // 放宽到 ±10 分钟：非精确模式/系统延迟也能命中；去重键防止兜底 Worker 重发
+        val sentKeys = store.recentLessonReminderKeys
+        // 放宽到 ±10 分钟：非精确模式/系统延迟也能命中；多键集合防止窗口内相邻事件互相覆盖重发
         val event = planReminders(
             blocks,
             ReminderRules(
@@ -129,9 +163,10 @@ object LessonReminderAlarms {
             ),
             nowMillis,
         ).firstOrNull {
-            it.key != store.lastReminderKey && kotlin.math.abs(it.atMillis - nowMillis) <= 10 * 60_000L
+            it.key !in sentKeys && kotlin.math.abs(it.atMillis - nowMillis) <= 10 * 60_000L
         } ?: return false
         LessonReminderWorker.emit(ctx, store, event)
+        store.recentLessonReminderKeys = store.recentLessonReminderKeys + event.key
         return true
     }
 
@@ -146,7 +181,7 @@ object LessonReminderAlarms {
     }
 
     fun cancelFallback(ctx: Context) {
-        val store = com.menglimi.gdust.v2.data.Store(ctx)
+        val store = Store(ctx)
         if (!store.reminderEnabled && !store.todoReminderEnabled &&
             !ClassDndAlarms.isEnabled(ctx) && !ClassDndAlarms.hasPendingSession(ctx)
         ) WorkManager.getInstance(ctx).cancelUniqueWork(WORK_FALLBACK)
@@ -162,19 +197,33 @@ object LessonReminderAlarms {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun todoPendingIntent(ctx: Context): PendingIntent = PendingIntent.getBroadcast(
+    private fun todoPendingIntent(
+        ctx: Context,
+        todoId: Long? = null,
+        triggerAt: Long = 0L,
+    ): PendingIntent = PendingIntent.getBroadcast(
         ctx, REQ_CODE_TODO,
-        Intent(ctx, LessonReminderReceiver::class.java).setAction(ACTION_TODO_FIRE),
+        Intent(ctx, LessonReminderReceiver::class.java)
+            .setAction(ACTION_TODO_FIRE)
+            .apply {
+                if (todoId != null) putExtra(EXTRA_TODO_ID, todoId)
+                if (triggerAt > 0L) putExtra(EXTRA_TRIGGER_AT, triggerAt)
+            },
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
     /** 供设置页显示诊断。 */
-    fun status(ctx: Context, store: com.menglimi.gdust.v2.data.Store): String = buildString {
+    fun status(ctx: Context, store: Store): String = buildString {
         append(if (canScheduleExact(ctx)) "精确闹钟已授权" else "精确闹钟未授权")
         val next = store.loadCalendar()?.let { cal ->
             nextEvent(store, cal, store.loadBlocks(), System.currentTimeMillis())
         }
-        if (next != null) append(" · 下次 ${java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(next.atMillis))}")
+        if (next != null) {
+            val formatted = Instant.ofEpochMilli(next.atMillis)
+                .atZone(ZoneId.systemDefault())
+                .format(statusFormatter)
+            append(" · 下次 $formatted")
+        }
     }
 }
 
@@ -184,17 +233,16 @@ class LessonReminderReceiver : BroadcastReceiver() {
         when (intent.action) {
             LessonReminderAlarms.ACTION_FIRE -> {
                 LessonReminderAlarms.fire(ctx)
-                LessonReminderAlarms.reschedule(ctx, com.menglimi.gdust.v2.data.Store(ctx))
+                LessonReminderAlarms.reschedule(ctx, Store(ctx))
             }
             LessonReminderAlarms.ACTION_TODO_FIRE -> {
-                val store = com.menglimi.gdust.v2.data.Store(ctx)
-                TodoReminder.fire(ctx, store)
-                LessonReminderAlarms.rescheduleTodo(ctx, store)
+                // 以最新待办/提前量和真实时钟重算；旧广播目标不能越过触发时刻或迟到宽限。
+                LessonReminderAlarms.rescheduleTodo(ctx, Store(ctx))
             }
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
-                val store = com.menglimi.gdust.v2.data.Store(ctx)
+                val store = Store(ctx)
                 LessonReminderAlarms.reschedule(ctx, store)
                 LessonReminderAlarms.rescheduleTodo(ctx, store)
                 ClassDndAlarms.reschedule(ctx, store)
@@ -206,14 +254,16 @@ class LessonReminderReceiver : BroadcastReceiver() {
 /** 6 小时兜底：补发到期提醒 + 重排精确闹钟链。 */
 class LessonReminderFallbackWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val store = com.menglimi.gdust.v2.data.Store(applicationContext)
+        val store = Store(applicationContext)
         if (store.reminderEnabled) {
             LessonReminderAlarms.fire(applicationContext)
             LessonReminderAlarms.reschedule(applicationContext, store)
         } else {
             LessonNotificationExpiry.reschedule(applicationContext, store)
         }
-        if (store.todoReminderEnabled) LessonReminderAlarms.rescheduleTodo(applicationContext, store)
+        if (store.todoReminderEnabled) {
+            LessonReminderAlarms.rescheduleTodo(applicationContext, store)
+        }
         ClassDndAlarms.reschedule(applicationContext, store)
         return Result.success()
     }

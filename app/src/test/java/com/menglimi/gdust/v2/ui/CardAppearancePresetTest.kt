@@ -250,6 +250,32 @@ class CardAppearancePresetTest {
     }
 
     @Test
+    fun monetAndGlassPresetsPreserveTranslucencyAndContrast() {
+        val monetSeeds = listOf(Color(0xFF6750A4), Color(0xFF00897B), Color(0xFFD84315))
+        forEachPreset { style ->
+            val config = CardAppearanceConfig(style = style)
+            listOf(false, true).forEach { dark ->
+                monetSeeds.forEach { seed ->
+                    val ds = wallpaperReadableDs(dsFor(dark, nexioColors(dark, seed)), 0.35f)
+                    val requested = appCardMaterialAlpha(dark, config)
+                    val alpha = readableWallpaperSurfaceAlpha(ds.card, ds, requested, 0.35f, config)
+                    assertTrue("alpha bounds $style dark=$dark seed=$seed", alpha in requested..1f)
+                    if (style == AppMaterialStyle.CRYSTAL_RIM || style == AppMaterialStyle.LIQUID) {
+                        assertTrue("expected translucent $style under Monet dark=$dark seed=$seed, was $alpha", alpha < 0.70f)
+                    }
+                    wallpapers.forEach { (name, wp) ->
+                        val bg = wallpaperScrimColor(dark, 0.35f).compositeOver(wp)
+                        val surface = ds.card.copy(alpha = alpha).compositeOver(bg)
+                        foregrounds(ds).forEach { (role, fg) ->
+                            assertContrast("monet $style dark=$dark $name $role", fg, surface, WallpaperTextContrast)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun chineseCourseNamesStayReadableInEverySurfaceState() {
         val names = listOf("高等数学", "大学英语", "大学物理", "线性代数", "概率论与数理统计", "离散数学",
             "程序设计基础", "数据结构", "计算机网络", "操作系统", "数据库原理", "体育")
@@ -258,17 +284,57 @@ class CardAppearancePresetTest {
             names.forEach { name ->
                 listOf(false, true).forEach { onWallpaper ->
                     listOf(false, true).forEach { past ->
-                        val surface = CourseColors.surface(name, dark, ds.card, onWallpaper, past)
-                        assertTrue("$name surface alpha", surface.background.alpha in 0f..1f)
-                        if (!onWallpaper) assertEquals(1f, surface.background.alpha, 0f)
-                        wallpapers.forEach { (wallpaperName, wallpaper) ->
-                            assertContrast("$name dark=$dark onWallpaper=$onWallpaper past=$past wallpaper=$wallpaperName",
-                                surface.text, surface.background.compositeOver(wallpaper), 4.5f)
+                        AppMaterialStyle.entries.forEach { style ->
+                            val surface = CourseColors.surface(name, dark, ds.card, onWallpaper, past, style, CardTextColorMode.COLORFUL)
+                            assertTrue("$name $style surface alpha", surface.background.alpha in 0f..1f)
+                            if (!onWallpaper) assertEquals(1f, surface.background.alpha, 0f)
+                            wallpapers.forEach { (wallpaperName, wallpaper) ->
+                                assertContrast("$name $style dark=$dark onWallpaper=$onWallpaper past=$past wallpaper=$wallpaperName",
+                                    surface.text, surface.background.compositeOver(wallpaper), 4.5f)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    @Test
+    fun presetDefaultsPreventCrossPresetBleedAndKeepTextColorPreference() {
+        assertEquals(CardAppearanceConfig(), CardAppearanceConfig.presetDefaults(AppMaterialStyle.SOFT))
+        AppMaterialStyle.entries.forEach { style ->
+            val preset = CardAppearanceConfig.presetDefaults(style)
+            assertEquals(style, preset.style)
+            assertTrue("$style presetDefaults should report isPresetDefault", preset.isPresetDefault())
+            assertTrue(preset.cardBlurPx in CardAppearanceConfig.MIN_CARD_BLUR_PX..CardAppearanceConfig.MAX_CARD_BLUR_PX)
+            assertTrue(preset.cardSurfaceAlpha in CardAppearanceConfig.MIN_CARD_SURFACE_ALPHA..CardAppearanceConfig.MAX_CARD_SURFACE_ALPHA)
+        }
+        val customizedSoft = CardAppearanceConfig(
+            style = AppMaterialStyle.SOFT,
+            refraction = CardRefractionLevel.OFF,
+            edgeRim = false,
+            cardBlurPx = 24f,
+            cardSurfaceAlpha = 0.90f,
+            courseTextColor = CardTextColorMode.SOLID,
+        )
+        assertTrue(!customizedSoft.isPresetDefault())
+        val switched = customizedSoft.switchingStyle(AppMaterialStyle.CRYSTAL_RIM)
+        assertEquals(AppMaterialStyle.CRYSTAL_RIM, switched.style)
+        assertTrue("切换至极光棱边应恢复其推荐边光与光学参数", switched.edgeRim && switched.isPresetDefault())
+        assertEquals("切换外观预设时应保留课表文字配色偏好", CardTextColorMode.SOLID, switched.courseTextColor)
+    }
+
+    @Test
+    fun frostedBlurSigmaIsStrictlyMonotonicWithoutDeadZone() {
+        val samples = listOf(0f, 4f, 8f, 12f, 18f, 24f).map { px ->
+            effectiveCardBlurSigma(CardAppearanceConfig.presetDefaults(AppMaterialStyle.FROSTED).copy(cardBlurPx = px))
+        }
+        assertEquals(0f, samples.first(), 0f)
+        samples.zipWithNext().forEach { (low, high) ->
+            assertTrue("FROSTED blur should increase monotonically ($low < $high)", low < high)
+        }
+        assertEquals(0f, effectiveCardBlurSigma(CardAppearanceConfig.presetDefaults(AppMaterialStyle.NONE)), 0f)
+        assertEquals(0f, effectiveCardBlurSigma(CardAppearanceConfig.presetDefaults(AppMaterialStyle.PAPER_FLAT)), 0f)
     }
 
     private fun keyVariants(key: String): List<String> = listOf(

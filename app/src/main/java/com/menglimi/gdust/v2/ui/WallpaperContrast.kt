@@ -55,14 +55,15 @@ internal fun wallpaperReadableForeground(
 internal fun appCardMaterialAlpha(isDark: Boolean): Float =
     NexioMaterial.glassSurfaceAlpha(if (isDark) 0.50f else 0.68f, isLight = !isDark)
 
-/** 样卡只依赖传入配置，不读取全局材质档；透明度滑杆在各玻璃档连续生效。 */
+/** 样卡只依赖传入配置，不读取全局材质档；透明度滑杆在各玻璃档拉开清澈度与层次差异。 */
 internal fun appCardMaterialAlpha(isDark: Boolean, config: CardAppearanceConfig): Float {
     val alpha = config.cardSurfaceAlpha.coerceIn(0f, 1f)
     return when (config.style) {
-        AppMaterialStyle.CRYSTAL_RIM -> alpha * 0.62f
-        AppMaterialStyle.LIQUID -> alpha * 0.78f
-        AppMaterialStyle.SOFT, AppMaterialStyle.TINTED_GLASS -> alpha
-        AppMaterialStyle.FROSTED -> alpha + if (isDark) 0.12f else 0.16f
+        AppMaterialStyle.CRYSTAL_RIM -> (alpha * 0.56f).coerceIn(0.08f, 0.85f)
+        AppMaterialStyle.LIQUID -> (alpha * 0.72f).coerceIn(0.10f, 0.88f)
+        AppMaterialStyle.TINTED_GLASS -> (alpha * 0.86f).coerceIn(0.12f, 0.90f)
+        AppMaterialStyle.SOFT -> alpha
+        AppMaterialStyle.FROSTED -> (alpha + if (isDark) 0.14f else 0.18f).coerceIn(0.24f, 0.96f)
         AppMaterialStyle.PAPER_FLAT, AppMaterialStyle.NONE -> 1f
     }.coerceIn(0f, 1f)
 }
@@ -74,11 +75,12 @@ internal fun appCardSurfaceAlpha(
     wallpaperDim: Float?,
     protectWallpaperText: Boolean = true,
     canSampleGlass: Boolean,
+    extraForegrounds: List<Color> = emptyList(),
 ): Float = when {
     wallpaperDim == null || !canSampleGlass || !config.style.usesBackdropBlur -> 1f
     !protectWallpaperText -> appCardMaterialAlpha(ds.isDark, config)
     else -> readableWallpaperSurfaceAlpha(
-        base, ds, appCardMaterialAlpha(ds.isDark, config), wallpaperDim, config,
+        base, ds, appCardMaterialAlpha(ds.isDark, config), wallpaperDim, config, extraForegrounds,
     )
 }
 
@@ -109,20 +111,27 @@ internal fun readableWallpaperSurfaceAlpha(
     wallpaperBackgrounds(ds.isDark, dim), requestedAlpha,
 )
 
-/** 实时 shader 会改变采样亮度；玻璃按完整黑白包络保护，不依赖壁纸遮罩或光学调色。 */
+/** 实时 shader 会略微改变边缘亮度；按衰减后真实遮罩包络护栏，避免将玻璃强行拉回实底。 */
 internal fun readableWallpaperSurfaceAlpha(
     base: Color,
     ds: Ds,
     requestedAlpha: Float,
     dim: Float,
     config: CardAppearanceConfig,
+    extraForegrounds: List<Color> = emptyList(),
 ): Float {
     if (!config.style.usesBackdropBlur) return 1f
-    val backgrounds = if (config.style.usesGlassShader) WallpaperExtremes else wallpaperBackgrounds(ds.isDark, dim)
-    return readableSurfaceAlpha(
-        base, listOf(ds.text, ds.sub, ds.accentText, ds.successText, ds.danger),
-        backgrounds, requestedAlpha,
-    )
+    val backgrounds = if (config.style.usesGlassShader) {
+        wallpaperBackgrounds(ds.isDark, (dim * 0.75f).coerceAtLeast(0f))
+    } else {
+        wallpaperBackgrounds(ds.isDark, dim)
+    }
+    val foregrounds = if (extraForegrounds.isEmpty()) {
+        listOf(ds.text, ds.sub, ds.accentText, ds.successText, ds.danger)
+    } else {
+        listOf(ds.text, ds.sub, ds.accentText, ds.successText, ds.danger) + extraForegrounds
+    }
+    return readableSurfaceAlpha(base, foregrounds, backgrounds, requestedAlpha)
 }
 
 /** 顶栏还会采到正文，按未遮罩的完整明暗范围保护标题和圆钮。 */

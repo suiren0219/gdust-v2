@@ -22,6 +22,7 @@ import com.menglimi.gdust.v2.widget.WidgetRefreshScheduler
 import com.menglimi.gdust.v2.ui.AppRoot
 import com.menglimi.gdust.v2.ui.AppTheme
 import com.menglimi.gdust.v2.ui.rememberSchoolLoginHost
+import com.menglimi.gdust.v2.ui.rememberWallpaperState
 
 class MainActivity : ComponentActivity() {
     private val fileOpen: FileOpenViewModel by viewModels()
@@ -103,6 +104,8 @@ class MainActivity : ComponentActivity() {
                     widgetRequest.value = null
                 }
             }
+            // 提升到 navigationVersion 之外，避免点击小部件深链进 App 时销毁重建壁纸闪黑。
+            val wallpaperState = rememberWallpaperState(app.repo.store)
             CompositionLocalProvider(LocalWidgetTodoId provides focusedTodo) {
                 AppTheme {
                     // 热启动从设置的子页面进入时，也清除 AppRoot 内部的临时页面状态。
@@ -110,7 +113,7 @@ class MainActivity : ComponentActivity() {
                         AppRoot(app.repo, tab = tab, showSettings = showSettings, loggedIn = loggedIn,
                             checked = checked, schoolLogin = schoolLogin, aiMessages = aiMessages,
                             fileOpenState = incomingFileState, onFileConsumed = fileOpen::consume,
-                            onOpenFile = fileOpen::open)
+                            onOpenFile = fileOpen::open, wallpaperState = wallpaperState)
                     }
                 }
             }

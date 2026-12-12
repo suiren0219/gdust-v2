@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image as ComposeImage
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,17 +32,26 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -56,24 +67,40 @@ import com.haooz.nexioui.icon.extended.Background
 import com.haooz.nexioui.icon.extended.Backup
 import com.haooz.nexioui.icon.extended.BankCards
 import com.haooz.nexioui.icon.extended.Close
+import com.haooz.nexioui.icon.extended.Community
 import com.haooz.nexioui.icon.extended.ContactsCircle
 import com.haooz.nexioui.icon.extended.ConvertFile
+import com.haooz.nexioui.icon.extended.Favorites
+import com.haooz.nexioui.icon.extended.Folder
+import com.haooz.nexioui.icon.extended.GridView
 import com.haooz.nexioui.icon.extended.Home
+import com.haooz.nexioui.icon.extended.Image
 import com.haooz.nexioui.icon.extended.Import
 import com.haooz.nexioui.icon.extended.Info
+import com.haooz.nexioui.icon.extended.Layers
 import com.haooz.nexioui.icon.extended.Link
+import com.haooz.nexioui.icon.extended.ListView
+import com.haooz.nexioui.icon.extended.Lock
 import com.haooz.nexioui.icon.extended.Messages
+import com.haooz.nexioui.icon.extended.MindMap
 import com.haooz.nexioui.icon.extended.Months
 import com.haooz.nexioui.icon.extended.Notes
 import com.haooz.nexioui.icon.extended.Refresh
+import com.haooz.nexioui.icon.extended.Report
 import com.haooz.nexioui.icon.extended.Search
+import com.haooz.nexioui.icon.extended.Share
+import com.haooz.nexioui.icon.extended.Tasks
 import com.haooz.nexioui.icon.extended.Theme
 import com.haooz.nexioui.icon.extended.Timer
+import com.haooz.nexioui.icon.extended.Tune
 import com.haooz.nexioui.icon.extended.Unlock
+import com.haooz.nexioui.icon.extended.Update
 import com.haooz.nexioui.icon.extended.Weeks
+import com.haooz.nexioui.icon.extended.Years
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.slider.Slider
+import com.haooz.nexioui.slider.SliderHapticEffect
 import com.haooz.nexioui.text.NexioText as Text
 import com.menglimi.gdust.v2.data.AutomaticMaintenanceStatus
 import com.menglimi.gdust.v2.data.AutomaticMaintenanceWorkState
@@ -88,13 +115,16 @@ import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.LocalWallpaperState
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
 import com.menglimi.gdust.v2.ui.WallpaperState
-import com.menglimi.gdust.v2.ui.persistCardAppearanceConfig
-import com.menglimi.gdust.v2.ui.resetCardAppearanceConfig
 import com.menglimi.gdust.v2.ui.persistAppMonetEnabled
 import com.menglimi.gdust.v2.ui.persistAppThemeMode
+import com.menglimi.gdust.v2.ui.persistCardAppearanceConfig
 import com.menglimi.gdust.v2.ui.rememberAppAppearance
+import com.menglimi.gdust.v2.ui.resetCardAppearanceConfig
+import com.menglimi.gdust.v2.ui.wallpaperScrimColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.roundToInt
 
 internal const val SCHOOL_MAINTENANCE_CONSENT_MESSAGE =
     "此功能默认关闭，开启学校门户/教务会话自动维护和课表同步后，由本机直连学校，使用已有会话尝试维护与同步，以 4 小时为目标；系统省电与后台限制可能延后执行，不保证永久保活或准点同步。\n\n" +
@@ -152,9 +182,22 @@ fun SettingsScreen(
     val store = repo.store
     val appearance = rememberAppAppearance().value
     var isIndependentSchedule by remember(store) { mutableStateOf(store.isIndependentSchedule) }
+    var cachedBlockCount by remember(store) { mutableStateOf(store.loadBlocks().size) }
+    var cachedCalendar by remember(store) { mutableStateOf(store.loadCalendar()) }
+    var lastSyncAtLocal by remember(store) { mutableStateOf(store.lastSyncAt) }
+    var reminderEnabledLocal by remember(store) { mutableStateOf(store.reminderEnabled) }
+    var todoReminderEnabledLocal by remember(store) { mutableStateOf(store.todoReminderEnabled) }
+    var hasLlmLocal by remember(store) { mutableStateOf(store.hasLlm) }
+    var hasWebImportSession by remember(store) { mutableStateOf(store.loadWebImportPage().isNotBlank()) }
     DisposableEffect(store, active) {
-        val stop = if (active) store.observeSchedule { isIndependentSchedule = store.isIndependentSchedule } else null
-        if (active) isIndependentSchedule = store.isIndependentSchedule
+        val refreshSchedule: () -> Unit = {
+            isIndependentSchedule = store.isIndependentSchedule
+            cachedBlockCount = store.loadBlocks().size
+            cachedCalendar = store.loadCalendar()
+            lastSyncAtLocal = store.lastSyncAt
+        }
+        val stop = if (active) store.observeSchedule(refreshSchedule) else null
+        if (active) refreshSchedule()
         onDispose { stop?.invoke() }
     }
     val focusManager = LocalFocusManager.current
@@ -162,24 +205,67 @@ fun SettingsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var subPage by category
 
-    var thresholdText by remember { mutableStateOf(store.warnThreshold.toInt().toString()) }
-    var dropText by remember { mutableStateOf(store.warnDropRate.toInt().toString()) }
+    var thresholdText by remember(store) { mutableStateOf(formatWarnNumber(store.warnThreshold)) }
+    var dropText by remember(store) { mutableStateOf(formatWarnNumber(store.warnDropRate)) }
     var thresholdSaved by remember { mutableStateOf(false) }
-    var warnThresholdLocal by remember { mutableStateOf(store.warnThreshold) }
+    var thresholdError by remember { mutableStateOf<String?>(null) }
+    var warnThresholdLocal by remember(store) { mutableStateOf(store.warnThreshold) }
     var termStart by rememberSaveable { mutableStateOf(store.termStartDate) }
-    var termStartLocal by remember { mutableStateOf(store.termStartDate) }
+    var termStartLocal by remember(store) { mutableStateOf(store.termStartDate) }
     // 普通 prefs 不会触发重组，选中态必须用本地镜像并同步写回。
-    var startTabLocal by remember { mutableStateOf(store.startTab) }
-    var sampleIntervalLocal by remember { mutableStateOf(store.sampleIntervalMinutes) }
-    var powerPresetLocal by remember { mutableStateOf(store.powerQueryPreset) }
-    var smartWeekendLocal by remember { mutableStateOf(store.smartHideWeekend) }
+    var startTabLocal by remember(store) { mutableStateOf(store.startTab) }
+    var sampleIntervalLocal by remember(store) { mutableStateOf(store.sampleIntervalMinutes) }
+    var powerPresetLocal by remember(store) { mutableStateOf(store.powerQueryPreset) }
+    var smartWeekendLocal by remember(store) { mutableStateOf(store.smartHideWeekend) }
     var autoSyncLocal by remember(store) { mutableStateOf(store.autoSyncEnabled) }
     var showAutoSyncConsent by remember { mutableStateOf(false) }
     // 不保存到父页的 SaveableStateHolder；退出设置后不能恢复出日志覆盖层或待确认弹窗。
     var showActivityLog by remember { mutableStateOf(false) }
+    // 教务夜间关闭：开关与 HH:mm 时段（prefs 不触发重组，用本地镜像）。
+    var maintenanceLocal by remember(store) { mutableStateOf(store.maintenanceReminderEnabled) }
+    var maintStartText by remember(store) { mutableStateOf(com.menglimi.gdust.v2.data.MaintenanceWindow.format(store.maintenanceStartMin)) }
+    var maintEndText by remember(store) { mutableStateOf(com.menglimi.gdust.v2.data.MaintenanceWindow.format(store.maintenanceEndMin)) }
+    var maintSaved by remember { mutableStateOf(false) }
+    var maintError by remember { mutableStateOf<String?>(null) }
+    var maintWindowLocal by remember(store) { mutableStateOf("${maintStartText}–${maintEndText}") }
+    var termWeeksText by remember(store) { mutableStateOf(store.termWeeks.takeIf { it > 0 }?.toString() ?: "") }
+    var termWeekText by remember(store) { mutableStateOf(store.termCurrentWeek.takeIf { it > 0 }?.toString() ?: "") }
+    var termSaved by remember { mutableStateOf(false) }
+    var termError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(active, store) {
-        if (active) autoSyncLocal = store.autoSyncEnabled
-        else {
+        if (active) {
+            autoSyncLocal = store.autoSyncEnabled
+            smartWeekendLocal = store.smartHideWeekend
+            powerPresetLocal = store.powerQueryPreset
+            sampleIntervalLocal = store.sampleIntervalMinutes
+            warnThresholdLocal = store.warnThreshold
+            if (openSection.value != "warn") {
+                thresholdText = formatWarnNumber(store.warnThreshold)
+                dropText = formatWarnNumber(store.warnDropRate)
+                thresholdSaved = false
+                thresholdError = null
+            }
+            reminderEnabledLocal = store.reminderEnabled
+            todoReminderEnabledLocal = store.todoReminderEnabled
+            hasLlmLocal = store.hasLlm
+            lastSyncAtLocal = store.lastSyncAt
+            hasWebImportSession = store.loadWebImportPage().isNotBlank()
+            startTabLocal = store.startTab
+            termStartLocal = store.termStartDate
+            if (openSection.value != "term") {
+                termStart = store.termStartDate
+                termWeeksText = store.termWeeks.takeIf { it > 0 }?.toString() ?: ""
+                termWeekText = store.termCurrentWeek.takeIf { it > 0 }?.toString() ?: ""
+            }
+            maintenanceLocal = store.maintenanceReminderEnabled
+            val startFmt = com.menglimi.gdust.v2.data.MaintenanceWindow.format(store.maintenanceStartMin)
+            val endFmt = com.menglimi.gdust.v2.data.MaintenanceWindow.format(store.maintenanceEndMin)
+            maintWindowLocal = "${startFmt}–${endFmt}"
+            if (openSection.value != "maintenance") {
+                maintStartText = startFmt
+                maintEndText = endFmt
+            }
+        } else {
             showActivityLog = false
             showAutoSyncConsent = false
         }
@@ -200,19 +286,15 @@ fun SettingsScreen(
             maintenanceCheckError = "暂时无法读取后台任务状态，请重新检查。"
         }
     }
-    // 教务夜间关闭：开关与 HH:mm 时段（prefs 不触发重组，用本地镜像）。
-    var maintenanceLocal by remember { mutableStateOf(store.maintenanceReminderEnabled) }
-    var maintStartText by remember { mutableStateOf(com.menglimi.gdust.v2.data.MaintenanceWindow.format(store.maintenanceStartMin)) }
-    var maintEndText by remember { mutableStateOf(com.menglimi.gdust.v2.data.MaintenanceWindow.format(store.maintenanceEndMin)) }
-    var maintSaved by remember { mutableStateOf(false) }
-    var maintError by remember { mutableStateOf<String?>(null) }
-    var maintWindowLocal by remember { mutableStateOf("${maintStartText}–${maintEndText}") }
-    var termWeeksText by remember { mutableStateOf(store.termWeeks.takeIf { it > 0 }?.toString() ?: "") }
-    var termWeekText by remember { mutableStateOf(store.termCurrentWeek.takeIf { it > 0 }?.toString() ?: "") }
-    var termSaved by remember { mutableStateOf(false) }
-    var termError by remember { mutableStateOf<String?>(null) }
     var showWidgetPicker by rememberSaveable { mutableStateOf(false) }
     var showDesktopAppearance by rememberSaveable { mutableStateOf(false) }
+    var showCardAppearance by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(openSection.value) {
+        if (openSection.value == "material" && !preview) {
+            openSection.value = null
+            showCardAppearance = true
+        }
+    }
 
     // 导入与恢复后的状态重载统一由宿主处理，不能在本页直接写 Store。
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -239,14 +321,13 @@ fun SettingsScreen(
                         selected = appearance.themeMode,
                         onSelect = { persistAppThemeMode(context, it) },
                     )
-                    CardAppearancePreview(wallpaperState)
                     Text(appearance.themeMode.summary, fontSize = 13.sp, color = secondary)
                 },
             ),
             SettingsEntry(
-                id = "monet", title = "动态取色（Monet）", summary = "用系统 Material You 主色调和应用界面",
-                icon = NexioIcons.Theme, checked = appearance.monetEnabled,
-                keywords = "Monet Material You 动态颜色 壁纸颜色 系统主色",
+                id = "monet", title = "动态取色（Monet）", summary = "优先提取自定义壁纸主色，无壁纸时跟随系统 Material You",
+                icon = NexioIcons.Background, checked = appearance.monetEnabled,
+                keywords = "Monet Material You 动态颜色 壁纸颜色 壁纸主色 系统主色",
                 onCheckedChange = { enabled -> persistAppMonetEnabled(context, enabled) },
             ),
             SettingsEntry(
@@ -263,46 +344,38 @@ fun SettingsScreen(
                 },
             ),
             SettingsEntry(
-                id = "desktop", title = "桌面名称与图标", summary = "自定义桌面入口的名称和图片", icon = NexioIcons.Home,
+                id = "desktop", title = "桌面名称与图标", summary = "自定义桌面入口的名称和图片", icon = NexioIcons.Favorites,
                 keywords = "桌面 图标 名称 自定义 快捷方式", onClick = { showDesktopAppearance = true },
             ),
             SettingsEntry(
                 id = "widgets", title = "桌面小部件", summary = "课表 / 电量 / 待办，分类挑选多种尺寸",
-                icon = NexioIcons.Months,
+                icon = NexioIcons.GridView,
                 keywords = "小组件 widget 添加 电量 待办 课表",
                 onClick = { showWidgetPicker = true },
             ),
             SettingsEntry(
                 id = "material", title = "卡片外观与玻璃材质", summary = appearance.cardAppearance.style.summary,
-                icon = NexioIcons.Theme, detail = appearance.cardAppearance.style.label,
+                icon = NexioIcons.Layers, detail = appearance.cardAppearance.style.label,
                 keywords = "卡片 外观 风格 材质 玻璃 柔光 液态 磨砂 彩玻 极光 暖纸 纯色 折射 边光 模糊 通透度 SoftGlass 性能",
-                onClick = { toggle("material") },
-                editor = {
-                    CardAppearanceEditor(
-                        config = appearance.cardAppearance,
-                        wallpaperState = wallpaperState,
-                        onUpdate = { persistCardAppearanceConfig(context, it) },
-                        onReset = { resetCardAppearanceConfig(context) },
-                    )
-                },
+                onClick = { focusManager.clearFocus(); showCardAppearance = true },
             ),
             SettingsEntry(
                 id = "wallpaper", title = "自定义壁纸", summary = "设置首页与课表背景，调节模糊和遮罩",
-                icon = NexioIcons.Background, keywords = "壁纸 背景 模糊 磨砂 透明度 压暗 柔雾 遮罩",
+                icon = NexioIcons.Image, keywords = "壁纸 背景 模糊 磨砂 透明度 压暗 柔雾 遮罩",
                 onClick = { toggle("wallpaper") },
                 editor = { WallpaperAppearanceEditor(state = wallpaperState) },
             ),
 
             SettingsEntry(
-                id = "term", title = "学期设置", summary = if (store.isIndependentSchedule) "独立课表沿用导入的学期，请切回学校课表再修改"
-                    else "开学日期、总周数与当前周", icon = NexioIcons.Months, enabled = !store.isIndependentSchedule,
+                id = "term", title = "学期设置", summary = if (isIndependentSchedule) "独立课表沿用导入的学期，请切回学校课表再修改"
+                    else "开学日期、总周数与当前周", icon = NexioIcons.Months, enabled = !isIndependentSchedule,
                 keywords = "校历 开学日期 总周数 当前周", detail = termStartLocal.ifBlank { "跟随校历" },
                 onClick = { toggle("term") },
                 editor = {
                     TermDateField(
                         value = termStart,
                         onValueChange = { termStart = it; termSaved = false; termError = null },
-                        fallback = store.loadCalendar()?.startDate.orEmpty(),
+                        fallback = cachedCalendar?.startDate.orEmpty(),
                         allowFollowCalendar = true,
                     )
                     SettingsField(termWeeksText, { termWeeksText = it; termSaved = false; termError = null }, "学期总周数", KeyboardType.Number)
@@ -344,23 +417,23 @@ fun SettingsScreen(
                 onClick = onPermissions,
             ),
             SettingsEntry(
-                id = "backgroundGuide", title = "后台运行引导", summary = "逐步了解通知、电池与自启动设置", icon = NexioIcons.Unlock,
+                id = "backgroundGuide", title = "后台运行引导", summary = "逐步了解通知、电池与自启动设置", icon = NexioIcons.Tune,
                 keywords = "权限 后台无限制 自启动 通知 电池 优化 引导 保活",
                 enabled = !preview, onClick = onBackgroundGuide,
             ),
             SettingsEntry(
                 id = "reminder", title = "课程提醒", summary = "课前、次日与课中提醒", icon = NexioIcons.Alarm,
-                detail = if (store.reminderEnabled) "已开启" else "未开启", onClick = onReminder,
+                detail = if (reminderEnabledLocal) "已开启" else "未开启", onClick = onReminder,
             ),
             SettingsEntry(
-                id = "todoReminder", title = "待办提醒", summary = "作业、考试与自定义事项的到期提醒", icon = NexioIcons.Alarm,
-                detail = if (store.todoReminderEnabled) "已开启" else "未开启", onClick = onTodoReminder,
+                id = "todoReminder", title = "待办提醒", summary = "作业、考试与自定义事项的到期提醒", icon = NexioIcons.Tasks,
+                detail = if (todoReminderEnabledLocal) "已开启" else "未开启", onClick = onTodoReminder,
             ),
 
             SettingsEntry(
                 id = "calendarSync", title = "一键同步到系统日历",
                 summary = "替换专用本地日历中的当前课表与未完成有日期待办；空内容会清空旧条目",
-                keywords = "系统日历 课程 待办 手动同步 专用 本地 覆盖", icon = NexioIcons.Months,
+                keywords = "系统日历 课程 待办 手动同步 专用 本地 覆盖", icon = NexioIcons.Tasks,
                 enabled = !preview, onClick = onSyncCalendar,
             ),
             SettingsEntry(
@@ -368,18 +441,18 @@ fun SettingsScreen(
                 detail = when {
                     syncing -> "同步中"
                     syncError != null -> "失败"
-                    store.lastSyncAt > 0 -> "已同步"
+                    lastSyncAtLocal > 0 -> "已同步"
                     else -> "未同步"
                 },
                 enabled = !preview && !syncing, onClick = onSync,
             ),
             SettingsEntry(
                 id = "webImport", title = "网页登录导入", summary = "在教务网页导入学期课程", icon = NexioIcons.Import,
-                keywords = "兼容备用 教务学期导入", detail = if (store.loadWebImportPage().isNotBlank()) "已保存会话" else null,
+                keywords = "兼容备用 教务学期导入", detail = if (hasWebImportSession) "已保存会话" else null,
                 enabled = !preview, onClick = onWebImport,
             ),
             SettingsEntry(
-                id = "autoSync", title = "学校会话维护与课表同步", summary = "默认关闭，可选开启；以 4 小时为目标尝试维护并同步", icon = NexioIcons.Refresh,
+                id = "autoSync", title = "学校会话维护与课表同步", summary = "默认关闭，可选开启；以 4 小时为目标尝试维护并同步", icon = NexioIcons.Update,
                 detail = maintenanceStatus?.let(::maintenanceStatusLabel),
                 keywords = "自动同步 保活 学校 教务 会话 4小时 可选 同意",
                 checked = autoSyncLocal, enabled = !preview,
@@ -429,7 +502,7 @@ fun SettingsScreen(
             ),
             SettingsEntry(
                 id = "maintenanceReminder", title = "教务维护提醒", summary = "同步失败时参考设定时段",
-                icon = NexioIcons.Timer,
+                icon = NexioIcons.Alarm,
                 checked = maintenanceLocal,
                 onCheckedChange = { maintenanceLocal = it; store.maintenanceReminderEnabled = it },
             ),
@@ -488,26 +561,41 @@ fun SettingsScreen(
             ),
             SettingsEntry(
                 id = "warn", title = "低电量预警", summary = "剩余电量阈值与掉电速率", icon = NexioIcons.BankCards,
-                detail = "${warnThresholdLocal.toInt()} 度", onClick = { toggle("warn") },
+                detail = "${formatWarnNumber(warnThresholdLocal)} 度", onClick = { toggle("warn") },
                 editor = {
-                    SettingsField(thresholdText, { thresholdText = it; thresholdSaved = false }, "低电量阈值（度）", KeyboardType.Decimal)
-                    SettingsField(dropText, { dropText = it; thresholdSaved = false }, "掉电速率（度/小时）", KeyboardType.Decimal)
+                    SettingsField(thresholdText, { thresholdText = it; thresholdSaved = false; thresholdError = null }, "低电量阈值（度）", KeyboardType.Decimal)
+                    SettingsField(dropText, { dropText = it; thresholdSaved = false; thresholdError = null }, "掉电速率（度/小时）", KeyboardType.Decimal)
                     NexioActionButton(if (thresholdSaved) "已保存" else "保存阈值", modifier = Modifier.fillMaxWidth()) {
-                        thresholdText.toFloatOrNull()?.let { store.warnThreshold = it; warnThresholdLocal = it }
-                        dropText.toFloatOrNull()?.let { store.warnDropRate = it }
-                        thresholdSaved = true
+                        val parsed = thresholdText.trim().toFloatOrNull()
+                        val parsedDrop = dropText.trim().toFloatOrNull()
+                        thresholdError = when {
+                            parsed == null || !parsed.isFinite() || parsed <= 0f || parsed > 9999f ->
+                                "低电量阈值请输入大于 0 且不超过 9999 的数字"
+                            parsedDrop == null || !parsedDrop.isFinite() || parsedDrop <= 0f || parsedDrop > 9999f ->
+                                "掉电速率请输入大于 0 且不超过 9999 的数字"
+                            else -> null
+                        }
+                        if (thresholdError == null && parsed != null && parsedDrop != null) {
+                            store.warnThreshold = parsed
+                            store.warnDropRate = parsedDrop
+                            warnThresholdLocal = parsed
+                            thresholdText = formatWarnNumber(parsed)
+                            dropText = formatWarnNumber(parsedDrop)
+                            thresholdSaved = true
+                        }
                     }
+                    thresholdError?.let { Text(it, fontSize = 13.sp, color = ds.danger) }
                     Text("按电量查询预设执行，同类预警间隔 12 小时；手动模式只在查询时检查。", fontSize = 13.sp, color = secondary)
                 },
             ),
 
             SettingsEntry(
-                id = "cachedCourses", title = "本地缓存课程", icon = NexioIcons.Months,
-                detail = "${store.loadBlocks().size} 张卡",
+                id = "cachedCourses", title = "本地缓存课程", icon = NexioIcons.ListView,
+                detail = "$cachedBlockCount 张卡",
             ),
             SettingsEntry(
-                id = "calendar", title = "校历", icon = NexioIcons.Weeks,
-                detail = store.loadCalendar()?.let { "第 ${it.week}/${it.allWeek} 周" } ?: "未同步",
+                id = "calendar", title = "校历", icon = NexioIcons.Years,
+                detail = cachedCalendar?.let { "第 ${it.week}/${it.allWeek} 周" } ?: "未同步",
             ),
             SettingsEntry(
                 id = "importFile", title = "导入文件",
@@ -536,7 +624,7 @@ fun SettingsScreen(
             ),
 
             SettingsEntry(
-                id = "grades", title = "学期成绩", summary = "按学期查询成绩、学分与绩点", icon = NexioIcons.Notes,
+                id = "grades", title = "学期成绩", summary = "按学期查询成绩、学分与绩点", icon = NexioIcons.Report,
                 keywords = "教务 成绩 绩点 GPA", onClick = onGrades,
             ),
             SettingsEntry(
@@ -548,21 +636,21 @@ fun SettingsScreen(
                 keywords = "学习通 超星 课程 任务 作业 通知 登录 联动", onClick = onChxEntry,
             ),
             SettingsEntry(
-                id = "fiveEducation", title = "五育综合数据平台", summary = "打开校内网页查看活动与学期记录", icon = NexioIcons.Link,
+                id = "fiveEducation", title = "五育综合数据平台", summary = "打开校内网页查看活动与学期记录", icon = NexioIcons.Community,
                 detail = "网页", keywords = "活动 五育 综合评价", onClick = onFiveEducation,
             ),
 
+            SettingsEntry(
+                id = "llm", title = "AI 服务", summary = "模型连接、预设与测试", keywords = "AI 模型 地址 密钥 公告 总结", icon = AiSparkleIcon,
+                detail = if (preview) "离线预览" else if (hasLlmLocal) "已配置" else "未配置",
+                enabled = !preview, onClick = onOpenAiService,
+            ),
             SettingsEntry(
                 id = "summary", title = "生成公告总结", summary = "查看公告并按需生成或读取本机摘要",
                 keywords = "AI 缓存 总结", icon = NexioIcons.Notes, enabled = !preview, onClick = onSchoolNotices,
             ),
             SettingsEntry(
-                id = "llm", title = "AI 服务", summary = "模型连接、预设与测试", keywords = "AI 模型 地址 密钥 公告 总结", icon = AiSparkleIcon,
-                detail = if (preview) "离线预览" else if (store.hasLlm) "已配置" else "未配置",
-                enabled = !preview, onClick = onOpenAiService,
-            ),
-            SettingsEntry(
-                id = "mcp", title = "AI 与 MCP", summary = "本机只读服务 · 可选个人课表云", icon = AiSparkleIcon,
+                id = "mcp", title = "AI 与 MCP", summary = "本机只读服务 · 可选个人课表云", icon = NexioIcons.MindMap,
                 keywords = "AI MCP 本地服务 云端 同步课表", enabled = !preview, onClick = onOpenMcp,
             ),
 
@@ -579,10 +667,10 @@ fun SettingsScreen(
                 },
             ),
     )
-    val allEntries = (entries + accountEntry.copy(onClick = onProfile) + listOf(
+    val allEntries = (listOf(accountEntry.copy(onClick = onProfile)) + entries + listOf(
         SettingsEntry("chxNotifications", "学习通通知待办", NexioIcons.Messages, summary = "授权本机通知读取", onClick = onChxNotifications),
-        SettingsEntry("schedules", "课表切换", NexioIcons.Months, summary = "学校课表与独立云端课表", enabled = !preview, onClick = onSchedules),
-        SettingsEntry("shareSchedule", "分享当前课表", NexioIcons.Link, summary = if (isIndependentSchedule) "导出当前独立课表供其他设备导入" else "请先切换到独立课表", enabled = !preview && isIndependentSchedule, onClick = onShareSchedule),
+        SettingsEntry("schedules", "课表切换", NexioIcons.Folder, summary = "学校课表与独立云端课表", enabled = !preview, onClick = onSchedules),
+        SettingsEntry("shareSchedule", "分享当前课表", NexioIcons.Share, summary = if (isIndependentSchedule) "导出当前独立课表供其他设备导入" else "请先切换到独立课表", enabled = !preview && isIndependentSchedule, onClick = onShareSchedule),
     )).map { entry ->
         if (preview && entry.id !in setOf("permissions", "about")) {
             entry.copy(enabled = false, onClick = {}, onCheckedChange = {}, editor = null)
@@ -594,6 +682,7 @@ fun SettingsScreen(
     val search = query.trim()
     val isDirectory = subPage == null && search.isBlank()
     val sourceGroups = if (subPage == null) groups else groups.filter { it.title == subPage }
+    val showSearchBar = subPage == null || query.isNotEmpty() || sourceGroups.sumOf { it.entries.size } > 5
     val visibleGroups = sourceGroups.mapNotNull { group ->
         group.copy(entries = group.entries.filter { it.matches(search, group.title) })
             .takeIf { it.entries.isNotEmpty() }
@@ -612,98 +701,149 @@ fun SettingsScreen(
         ActivityLogScreen(onBack = { showActivityLog = false }, offlinePreview = preview)
         return
     }
-    BackHandler(enabled = active) { backAction() }
+    val mainContentHolder = rememberSaveableStateHolder()
 
     Box(Modifier.fillMaxSize()) {
-        // 分类变化时一起重建正文滚动、顶栏折叠及材质状态；普通重组保留状态。
-        key(subPage) {
-            val scrollState = rememberScrollState()
-            NexioPageScaffold(
-                title = subPage ?: "设置",
-                onBack = backAction,
-                modifier = Modifier.settingsEdgeBack { backAction() },
-                isolateTopBarContent = true,
-            ) { scaffoldPadding, _, _ ->
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .imePadding()
-                        .overScrollVertical()
-                        .scrollEndHaptic()
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = nexioPagePadding())
-                        .padding(top = scaffoldPadding.calculateTopPadding(), bottom = scaffoldPadding.calculateBottomPadding()),
-                ) {
-                    SettingsSearchField(query = query, onQueryChange = { query = it })
-                    if (showServiceStatus) {
-                        ServiceStatusCard(
-                            repo,
-                            onReconnect = { service -> onReconnectService?.invoke(service) },
-                            actionsEnabled = !preview,
-                            offlinePreview = preview,
-                        )
-                    }
-                    if (isDirectory) {
-                        SettingsGroup {
-                            groups.forEachIndexed { index, group ->
-                                if (index > 0) SettingDivider()
-                                val destination = group.title
-                                val direct = SettingsNavigation.opensCategoryDirectly(destination)
-                                val click = {
-                                    focusManager.clearFocus()
-                                    query = ""
-                                    openSection.value = null
-                                    if (direct) {
-                                        category.value = null
-                                        onAbout()
-                                    } else {
-                                        subPage = destination
+        when {
+            active && showCardAppearance -> {
+                CardAppearanceScreen(
+                    config = appearance.cardAppearance,
+                    wallpaperState = wallpaperState,
+                    monetEnabled = appearance.monetEnabled,
+                    onUpdate = { persistCardAppearanceConfig(context, it) },
+                    onReset = { resetCardAppearanceConfig(context) },
+                    onBack = { showCardAppearance = false },
+                    onOpenWallpaper = {
+                        showCardAppearance = false
+                        query = ""
+                        subPage = "外观与数据"
+                        openSection.value = "wallpaper"
+                    },
+                )
+            }
+            active && showWidgetPicker -> {
+                BackHandler(enabled = active) { showWidgetPicker = false }
+                WidgetPreviewScreen(onBack = { showWidgetPicker = false })
+            }
+            active && showDesktopAppearance -> {
+                DesktopAppearanceScreen(onBack = { showDesktopAppearance = false })
+            }
+            else -> {
+                BackHandler(enabled = active) { backAction() }
+                mainContentHolder.SaveableStateProvider("settings-main") {
+                    // 分类变化时一起重建正文滚动、顶栏折叠及材质状态；普通重组保留状态。
+                    key(subPage) {
+                        val scrollState = rememberScrollState()
+                        NexioPageScaffold(
+                            title = subPage ?: "设置",
+                            onBack = backAction,
+                            modifier = Modifier.settingsEdgeBack { backAction() },
+                            isolateTopBarContent = true,
+                        ) { scaffoldPadding, _, _ ->
+                            Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .imePadding()
+                                    .overScrollVertical()
+                                    .scrollEndHaptic()
+                                    .verticalScroll(scrollState)
+                                    .padding(horizontal = nexioPagePadding())
+                                    .padding(top = scaffoldPadding.calculateTopPadding(), bottom = scaffoldPadding.calculateBottomPadding()),
+                            ) {
+                                if (showSearchBar) {
+                                    SettingsSearchField(query = query, onQueryChange = { query = it })
+                                }
+                                if (showServiceStatus) {
+                                    ServiceStatusCard(
+                                        repo,
+                                        onReconnect = { service -> onReconnectService?.invoke(service) },
+                                        actionsEnabled = !preview,
+                                        offlinePreview = preview,
+                                    )
+                                }
+                                if (isDirectory) {
+                                    SettingsGroup {
+                                        groups.forEachIndexed { index, group ->
+                                            if (index > 0) SettingDivider()
+                                            val destination = group.title
+                                            val direct = SettingsNavigation.opensCategoryDirectly(destination)
+                                            val click = {
+                                                focusManager.clearFocus()
+                                                query = ""
+                                                openSection.value = null
+                                                if (direct) {
+                                                    category.value = null
+                                                    onAbout()
+                                                } else {
+                                                    subPage = destination
+                                                }
+                                            }
+                                            key(destination) {
+                                                SettingsEntryPreference(SettingsEntry(
+                                                    id = "category-$destination", title = destination,
+                                                    summary = SettingsNavigation.categories.single { it.title == destination }.summary,
+                                                    icon = group.entries.first().icon,
+                                                    onClick = click,
+                                                ))
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    visibleGroups.forEach { group ->
+                                        if (subPage == "外观与数据" && search.isBlank()) {
+                                            val sections = listOf(
+                                                "主题与外观" to setOf("theme", "monet", "material", "wallpaper"),
+                                                "桌面与入口" to setOf("startTab", "desktop", "widgets"),
+                                                "备份与日志" to setOf("export", "import", "importFile", SettingsNavigation.ACTIVITY_LOG_ENTRY),
+                                            )
+                                            sections.forEach { (sectionTitle, ids) ->
+                                                val sectionEntries = group.entries.filter { it.id in ids }
+                                                if (sectionEntries.isNotEmpty()) {
+                                                    key("外观-$sectionTitle") {
+                                                        SectionHeader(sectionTitle)
+                                                        SettingsGroup {
+                                                            sectionEntries.forEachIndexed { index, entry ->
+                                                                if (index > 0) SettingDivider()
+                                                                key(entry.id) { SettingsGroupEntryWithEditor(entry, openSection, syncError) }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            key(group.title) {
+                                                if (subPage == null) SectionHeader(group.title)
+                                                SettingsGroup {
+                                                    group.entries.forEachIndexed { index, entry ->
+                                                        if (index > 0) SettingDivider()
+                                                        key(entry.id) { SettingsGroupEntryWithEditor(entry, openSection, syncError) }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                key(destination) {
-                                    SettingsEntryPreference(SettingsEntry(
-                                        id = "category-$destination", title = destination,
-                                        summary = SettingsNavigation.categories.single { it.title == destination }.summary,
-                                        icon = group.entries.first().icon,
-                                        onClick = click,
-                                    ))
-                                }
-                            }
-                        }
-                    } else {
-                        visibleGroups.forEach { group ->
-                            key(group.title) {
-                                if (subPage == null) SectionHeader(group.title)
-                                SettingsGroup {
-                                    group.entries.forEachIndexed { index, entry ->
-                                        if (index > 0) SettingDivider()
-                                        key(entry.id) { SettingsGroupEntryWithEditor(entry, openSection, syncError) }
+                                if (showLogout) {
+                                    SettingsGroup {
+                                        SettingsEntryPreference(SettingsEntry(
+                                            id = "logout", title = "退出登录", summary = "同时清除本机数据", icon = NexioIcons.Lock,
+                                            danger = true, onClick = onLogout,
+                                        ))
                                     }
                                 }
+                                if (!showServiceStatus && visibleGroups.isEmpty() && !showLogout && !isDirectory) {
+                                    NexioStateCard(
+                                        title = "没有找到相关设置",
+                                        message = "未匹配到与「$search」相关的设置项，可以换个关键词或清除搜索。",
+                                        actionText = if (query.isNotEmpty()) "清除搜索" else null,
+                                        onAction = if (query.isNotEmpty()) { { query = ""; focusManager.clearFocus() } } else null,
+                                    )
+                                }
                             }
-                        }
-                    }
-                    if (showLogout) {
-                        SettingsGroup {
-                            SettingsEntryPreference(SettingsEntry(
-                                id = "logout", title = "退出登录", summary = "同时清除本机数据", icon = NexioIcons.Unlock,
-                                danger = true, onClick = onLogout,
-                            ))
-                        }
-                    }
-                    if (!showServiceStatus && visibleGroups.isEmpty() && !showLogout && !isDirectory) {
-                        SettingsCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                            Text("没有找到相关设置", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
                         }
                     }
                 }
             }
-        }
-        if (active && showWidgetPicker) {
-            WidgetPreviewScreen(onBack = { showWidgetPicker = false })
-        }
-        if (active && showDesktopAppearance) {
-            DesktopAppearanceScreen(onBack = { showDesktopAppearance = false })
         }
     }
     if (active && !showActivityLog && !preview && showAutoSyncConsent) {
@@ -724,14 +864,21 @@ fun SettingsScreen(
     }
 }
 
+private fun formatWarnNumber(value: Float): String =
+    if (value % 1f == 0f) value.toInt().toString() else "%.1f".format(Locale.US, value)
+
 @Composable
 private fun SettingsGroupEntryWithEditor(
     entry: SettingsEntry,
     openSection: MutableState<String?>,
     syncError: String?,
 ) {
-    SettingsEntryPreference(entry)
-    CardExpand(visible = openSection.value == entry.id && entry.editor != null) {
+    val isExpandable = entry.editor != null
+    SettingsEntryPreference(
+        entry = entry,
+        expanded = if (isExpandable) openSection.value == entry.id else null,
+    )
+    CardExpand(visible = isExpandable && openSection.value == entry.id) {
         SettingEditor { entry.editor?.invoke() }
     }
     CardExpand(visible = entry.id == "sync" && syncError != null) {
@@ -811,10 +958,76 @@ private fun WallpaperAppearanceEditor(state: WallpaperState?) {
         Text("壁纸设置暂不可用，请重新进入设置页。", fontSize = 13.sp, color = ds.sub)
         return
     }
+    // 拖拽过程中维持连续本地草稿，避免量化回写触发 SliderMotion.syncValue 打断手势；抬手时落盘。
+    var blurDraft by remember { mutableFloatStateOf(state.blur) }
+    var dimDraft by remember { mutableFloatStateOf(state.dim) }
+    var draggingBlur by remember { mutableStateOf(false) }
+    var draggingDim by remember { mutableStateOf(false) }
+    val latestWallpaperState = rememberUpdatedState(state)
+    DisposableEffect(Unit) {
+        onDispose {
+            val current = latestWallpaperState.value
+            val blurDirty = draggingBlur
+            val dimDirty = draggingDim
+            if (blurDirty) {
+                current.setBlur(blurDraft.roundToInt().toFloat().coerceIn(0f, 40f))
+            }
+            if (dimDirty) {
+                current.setDim(((dimDraft * 100f).roundToInt() / 100f).coerceIn(0f, 0.85f))
+            }
+        }
+    }
+    LaunchedEffect(state.blur) {
+        if (!draggingBlur) blurDraft = state.blur
+    }
+    LaunchedEffect(state.dim) {
+        if (!draggingDim) dimDraft = state.dim
+    }
+    val blurTitle = "背景模糊"
+    val dimTitle = if (ds.isDark) "背景压暗" else "背景柔雾"
+    val blurKeyPoints = remember { listOf(0f, 8f, 16f, 24f, 32f, 40f) }
+    val dimKeyPoints = remember { listOf(0f, 0.2f, 0.4f, 0.6f, 0.8f) }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        CardAppearancePreview(state)
-        Text(if (state.bitmap != null) "已设置自定义壁纸" else "尚未设置壁纸",
-            fontSize = 14.sp, lineHeight = 20.sp, color = ds.text)
+        state.bitmap?.let { image ->
+            Box(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 112.dp, max = 128.dp)
+                    .clip(com.haooz.softglass.shape.ContinuousRoundedRectangle(AppUiTokens.ItemCorner)),
+            ) {
+                Box(Modifier.matchParentSize().background(ds.bg)) {
+                    ComposeImage(
+                        bitmap = image,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().blur(
+                            blurDraft.dp.coerceIn(0.dp, 40.dp),
+                            edgeTreatment = BlurredEdgeTreatment.Rectangle,
+                        ),
+                    )
+                    Box(Modifier.fillMaxSize().background(wallpaperScrimColor(ds.isDark, dimDraft)))
+                }
+                Box(
+                    Modifier.align(Alignment.BottomStart).padding(10.dp)
+                        .background(
+                            ds.card.copy(alpha = 0.72f),
+                            com.haooz.softglass.shape.ContinuousRoundedRectangle(8.dp),
+                        ).padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        "模糊 ${blurDraft.roundToInt()}dp · 遮罩 ${(dimDraft * 100).roundToInt()}%",
+                        fontSize = 12.sp,
+                        color = ds.text,
+                    )
+                }
+            }
+        }
+        Text(
+            if (state.bitmap != null) "已设置自定义壁纸" else "尚未设置壁纸",
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            color = ds.text,
+        )
         SettingsActions { actionModifier ->
             SettingActionText(
                 text = if (state.bitmap != null) "更换" else "选择图片",
@@ -832,23 +1045,45 @@ private fun WallpaperAppearanceEditor(state: WallpaperState?) {
         }
         state.error?.let { Text(it, fontSize = 13.sp, color = ds.danger) }
         if (state.bitmap != null) {
-            Text("背景模糊 · ${state.blur.toInt()} dp", fontSize = 14.sp, color = ds.text)
+            Text("$blurTitle · ${blurDraft.roundToInt()} dp", fontSize = 14.sp, color = ds.text)
             Slider(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                value = state.blur,
-                onValueChange = state.setBlur,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .semantics { contentDescription = blurTitle },
+                value = blurDraft,
+                onValueChange = {
+                    draggingBlur = true
+                    blurDraft = it.coerceIn(0f, 40f)
+                },
+                onValueChangeFinished = {
+                    draggingBlur = false
+                    val committed = blurDraft.roundToInt().toFloat().coerceIn(0f, 40f)
+                    blurDraft = committed
+                    state.setBlur(committed)
+                },
                 valueRange = 0f..40f,
                 showKeyPoints = true,
-                keyPoints = listOf(0f, 8f, 16f, 24f, 32f, 40f),
+                keyPoints = blurKeyPoints,
+                hapticEffect = SliderHapticEffect.Step,
             )
-            Text("${if (ds.isDark) "背景压暗" else "背景柔雾"} · ${(state.dim * 100).toInt()}%", fontSize = 14.sp, color = ds.text)
+            Text("$dimTitle · ${(dimDraft * 100).roundToInt()}%", fontSize = 14.sp, color = ds.text)
             Slider(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                value = state.dim,
-                onValueChange = state.setDim,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .semantics { contentDescription = dimTitle },
+                value = dimDraft,
+                onValueChange = {
+                    draggingDim = true
+                    dimDraft = it.coerceIn(0f, 0.85f)
+                },
+                onValueChangeFinished = {
+                    draggingDim = false
+                    val committed = ((dimDraft * 100f).roundToInt() / 100f).coerceIn(0f, 0.85f)
+                    dimDraft = committed
+                    state.setDim(committed)
+                },
                 valueRange = 0f..0.85f,
                 showKeyPoints = true,
-                keyPoints = listOf(0f, 0.2f, 0.4f, 0.6f, 0.8f),
+                keyPoints = dimKeyPoints,
+                hapticEffect = SliderHapticEffect.Step,
             )
             Text("壁纸保存在本机应用私有目录，不会上传，也不会写入备份文件。", fontSize = 13.sp, color = ds.sub)
         } else {
@@ -878,23 +1113,23 @@ private data class SettingsEntry(
 }
 
 @Composable
-private fun SettingsEntryPreference(entry: SettingsEntry) {
+private fun SettingsEntryPreference(entry: SettingsEntry, expanded: Boolean? = null) {
     SettingsPreference(
         title = entry.title, subtitle = entry.summary, detail = entry.detail,
         icon = entry.icon, accent = settingsIconColor(entry.id), danger = entry.danger,
         enabled = entry.enabled, switch = entry.checked, onSwitch = entry.onCheckedChange,
-        onClick = entry.onClick,
+        onClick = entry.onClick, expanded = expanded,
     )
 }
 
 private fun settingsIconColor(id: String): Color = when (id.removePrefix("category-")) {
-    "学习通", "宿舍电量", "schoolNotices", "chxNotifications", "webImport", "shareSchedule",
+    "学习通", "宿舍电量", "schoolNotices", "chxNotifications", "calendarSync", "webImport", "shareSchedule",
     "interval", "desktop", "monet", "export" -> SettingsAccents.Green
     "课表与同步", "grades", "term", "maintenanceReminder", "calendar", "reminder", "warn",
     "widgets", "import", "summary" -> SettingsAccents.Orange
     "提醒", "AI 与 MCP", "fiveEducation", "weekend", "maintenance", "todoReminder",
     "material", SettingsNavigation.ACTIVITY_LOG_ENTRY, "llm" -> SettingsAccents.Purple
-    "关于", "about", "cachedCourses" -> SettingsAccents.Gray
+    "关于", "about", "cachedCourses", "maintenanceStatus" -> SettingsAccents.Gray
     "permissions" -> SettingsAccents.Red
     else -> SettingsAccents.Blue
 }

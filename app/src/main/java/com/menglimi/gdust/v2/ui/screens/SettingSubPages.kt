@@ -1,5 +1,6 @@
 package com.menglimi.gdust.v2.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -23,6 +25,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +34,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,10 +61,13 @@ import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
 import com.haooz.nexioui.button.Button
 import com.haooz.nexioui.button.ButtonDefaults
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.switch.Switch
 import com.haooz.nexioui.text.NexioText as Text
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.BuildConfig
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.ui.AppCard
@@ -67,8 +75,6 @@ import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
-import com.menglimi.gdust.v2.ui.hasActiveWallpaper
-import com.menglimi.gdust.v2.ui.wallpaperSurfaceColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -97,17 +103,14 @@ internal fun openSchoolSite(context: android.content.Context) {
     }
 }
 
-/** 壁纸只影响背景采样，正文区域单独保留主题底衬。 */
+/** 设置分组卡片直接交由 AppCard 统一呈现当前材质与文字对比度护栏，不再叠加第二层实底遮住玻璃效果。 */
 @Composable
 internal fun SettingsCard(
     modifier: Modifier = Modifier,
     insideMargin: PaddingValues = PaddingValues(0.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val surface = if (hasActiveWallpaper()) wallpaperSurfaceColor() else Color.Transparent
-    AppCard(modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().background(surface).padding(insideMargin), content = content)
-    }
+    AppCard(modifier.fillMaxWidth(), insideMargin = insideMargin, content = content)
 }
 
 @Composable
@@ -118,7 +121,7 @@ internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
 
 /** 窄屏和大字号优先纵向展开，阈值按控件实际可用宽度计算。 */
 internal fun settingsUseStackedLayout(availableWidthDp: Float, fontScale: Float): Boolean =
-    availableWidthDp < 328f || fontScale >= 1.3f
+    availableWidthDp < AppUiTokens.StackedWidthDp || fontScale >= AppUiTokens.StackedFontScale
 
 @Composable
 internal fun SettingsAdaptiveLayout(content: @Composable (stacked: Boolean) -> Unit) {
@@ -205,18 +208,24 @@ internal fun SettingsField(
             if (!stacked) {
                 NexioField(value, onValueChange, label, keyboardType, visual = visual, enabled = enabled, hint = hint)
             } else {
-                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(label, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium,
-                        color = if (enabled) ds.text else ds.sub)
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(label, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium,
+                        color = if (enabled) ds.text else nexioSupportingTextColor())
                     BasicTextField(
                         value = value, onValueChange = onValueChange, enabled = enabled,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).semantics { contentDescription = label },
-                        textStyle = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, color = if (enabled) ds.text else ds.sub),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(ContinuousRoundedRectangle(AppUiTokens.ItemCorner))
+                            .background(ds.inset)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .heightIn(min = 24.dp)
+                            .semantics { contentDescription = label },
+                        textStyle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, color = if (enabled) ds.text else nexioSupportingTextColor()),
                         singleLine = true, cursorBrush = SolidColor(ds.accent),
                         keyboardOptions = KeyboardOptions(keyboardType = keyboardType), visualTransformation = visual,
                         decorationBox = { inner ->
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                if (value.isEmpty()) Text(hint, fontSize = 14.sp, lineHeight = 20.sp, color = ds.sub)
+                                if (value.isEmpty()) Text(hint, fontSize = 14.sp, lineHeight = 20.sp, color = nexioSupportingTextColor())
                                 inner()
                             }
                         },
@@ -227,7 +236,7 @@ internal fun SettingsField(
     }
 }
 
-/** 所有设置子页共用偏好行；详情在空间不足时完整移到正文下方。 */
+/** 所有设置子页共用偏好行；支持内联展开旋转箭头（[expanded] != null），与二级页面右箭头明确区分。 */
 @Composable
 internal fun SettingsPreference(
     title: String,
@@ -241,23 +250,38 @@ internal fun SettingsPreference(
     onSwitch: ((Boolean) -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    expanded: Boolean? = null,
 ) {
     val ds = LocalDs.current
+    val supportColor = nexioSupportingTextColor()
     val haptic = LocalHapticFeedback.current
     val titleColor = BasicComponentDefaults.titleColor(color = if (danger) ds.danger else ds.text)
-    val summaryColor = BasicComponentDefaults.summaryColor(color = ds.sub)
+    val summaryColor = BasicComponentDefaults.summaryColor(color = supportColor)
     val margins = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
     val leading: (@Composable () -> Unit)? = icon?.let { image ->
         { AppIconTile(image, if (danger) SettingsAccents.Red else accent, Modifier.padding(end = 8.dp)) }
     }
     val isSwitch = switch != null && onSwitch != null
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded == true) -90f else 90f,
+        label = "settings_expand_chevron",
+    )
     SettingsAdaptiveLayout { stacked ->
         val inlineDetail = detail?.takeUnless { stacked || it.length > 8 || isSwitch }
         val belowDetail = detail?.takeUnless { it == inlineDetail }
         val trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
             inlineDetail?.let {
-                Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub, textAlign = TextAlign.End,
+                Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = supportColor, textAlign = TextAlign.End,
                     modifier = Modifier.widthIn(max = 120.dp))
+            }
+            if (expanded != null) {
+                Icon(
+                    imageVector = NexioIcons.ChevronForward,
+                    contentDescription = if (expanded) "收起" else "展开",
+                    modifier = Modifier.padding(start = if (inlineDetail != null) 4.dp else 0.dp)
+                        .size(16.dp).rotate(chevronRotation),
+                    tint = supportColor,
+                )
             }
         }
         val summary = listOfNotNull(subtitle, belowDetail).joinToString("\n").takeIf { it.isNotBlank() }
@@ -277,6 +301,11 @@ internal fun SettingsPreference(
                 },
                 insideMargin = margins, enabled = enabled,
             )
+            onClick != null && expanded != null -> BasicComponent(
+                modifier = modifier, title = title, summary = summary, onClick = onClick, titleColor = titleColor,
+                summaryColor = summaryColor, startAction = leading.takeUnless { stacked }, endActions = trailing,
+                insideMargin = margins, enabled = enabled,
+            )
             onClick != null -> ArrowPreference(
                 modifier = modifier, title = title, summary = summary, onClick = onClick, titleColor = titleColor,
                 summaryColor = summaryColor, startAction = leading.takeUnless { stacked }, endActions = trailing,
@@ -293,12 +322,19 @@ internal fun SettingsPreference(
 
 /** 设置二级页通用骨架：NexioUI 可折叠渐进模糊顶栏 + 玻璃返回按钮 + 左缘右滑返回手势 + 弹簧越界回弹。 */
 @Composable
-internal fun SettingSubPage(title: String, subtitle: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+internal fun SettingSubPage(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+    hasBottomBar: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     androidx.activity.compose.BackHandler(enabled = LocalPageActive.current) { onBack() }
 
     NexioPageScaffold(
         title = title,
         onBack = onBack,
+        hasBottomBar = hasBottomBar,
         modifier = Modifier.settingsEdgeBack(onBack),
         isolateTopBarContent = true,
     ) { scaffoldPadding, _, _ ->

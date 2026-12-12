@@ -278,10 +278,23 @@ class Store(context: Context) {
     var todoReminderOnlyDatedTypes: Boolean
         get() = plain.getBoolean("todo_reminder_types", true)
         set(v) = plain.edit().putBoolean("todo_reminder_types", v).apply()
-    /** 已提醒过的待办 key，避免重复通知。 */
+    /** 已提醒过的待办 key（兼容旧单键，现以有界集合按具体条目 ID + 截止时间 + 提前量去重）。 */
     var lastTodoReminderKey: String
         get() = plain.getString("todo_reminder_key", "") ?: ""
         set(v) = plain.edit().putString("todo_reminder_key", v).apply()
+
+    var remindedTodoKeys: Set<String>
+        get() {
+            val saved = plain.getStringSet("todo_reminder_keys", null)?.toMutableSet() ?: mutableSetOf()
+            lastTodoReminderKey.takeIf { it.isNotBlank() }?.let { saved += it }
+            return saved
+        }
+        set(v) {
+            val bounded = v.filter { it.isNotBlank() }.toList().takeLast(200).toSet()
+            plain.edit().putStringSet("todo_reminder_keys", bounded)
+                .putString("todo_reminder_key", bounded.lastOrNull().orEmpty())
+                .apply()
+        }
 
     // ── 待办（结构化模型见 TodoModel.kt，带旧 JSON 兼容默认值）──
 
@@ -314,6 +327,19 @@ class Store(context: Context) {
         val id = generateSequence(System.currentTimeMillis()) { it + 1 }
             .first { candidate -> items.none { it.id == candidate } }
         listOf(Todo(id, text, false, kind, course, dueAt, "manual")) + items
+    }
+
+    /** 原地编辑已有待办的标题、类型、课程与截止时间（保留完成态与来源）。 */
+    fun updateTodo(
+        id: Long,
+        text: String,
+        kind: TodoKind,
+        course: String,
+        dueAt: Long,
+    ): List<Todo> = updateTodos { items ->
+        items.map {
+            if (it.id == id) it.copy(text = text, kind = kind, course = course, dueAt = dueAt) else it
+        }
     }
 
     var chxNotificationsEnabled: Boolean
@@ -405,18 +431,39 @@ class Store(context: Context) {
             .commit()
     }
 
-    fun observeTodos(listener: () -> Unit): () -> Unit {
-        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private fun observePlainKeys(
+        keys: Set<String>?,
+        keyPrefix: String? = null,
+        listener: () -> Unit,
+    ): () -> Unit {
+        val looper = runCatching { android.os.Looper.getMainLooper() }.getOrNull()
+        val handler = looper?.let { android.os.Handler(it) }
         val refresh = Runnable { listener() }
         val observer = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "todos") handler.post(refresh)
+            val matched = when {
+                key == null -> true
+                keys != null && key in keys -> true
+                keyPrefix != null && key.startsWith(keyPrefix) -> true
+                else -> false
+            }
+            if (matched) {
+                if (handler != null) {
+                    handler.removeCallbacks(refresh)
+                    handler.post(refresh)
+                } else {
+                    listener()
+                }
+            }
         }
         plain.registerOnSharedPreferenceChangeListener(observer)
         return {
             plain.unregisterOnSharedPreferenceChangeListener(observer)
-            handler.removeCallbacks(refresh)
+            handler?.removeCallbacks(refresh)
         }
     }
+
+    fun observeTodos(listener: () -> Unit): () -> Unit =
+        observePlainKeys(keys = setOf("todos"), listener = listener)
 
     data class Sample(val time: Long, val odd: Double)
 
@@ -543,32 +590,6 @@ class Store(context: Context) {
         get() = plain.getInt("maintenance_end", MaintenanceWindow.DEFAULT_END_MIN).coerceIn(0, 1439)
         set(v) = plain.edit().putInt("maintenance_end", v.coerceIn(0, 1439)).apply()
 
-    // ── 课表卡片玻璃材质（Nexio「效果」页同款六项）──
-    /** 卡片着色程度（tint alpha，0.18~0.6，默认 0.24；下限保证课程色可区分）。 */
-    var glassTint: Float
-        get() = plain.getFloat("glass_tint", 0.24f).coerceIn(0.18f, 0.6f)
-        set(v) = plain.edit().putFloat("glass_tint", v).apply()
-    /** 卡片不透明度（玻璃底色 alpha，0~1，默认 0.34）。 */
-    var glassOpacity: Float
-        get() = plain.getFloat("glass_opacity", 0.34f).coerceIn(0f, 1f)
-        set(v) = plain.edit().putFloat("glass_opacity", v).apply()
-    /** 卡片模糊（px，0~24，默认 1）。 */
-    var glassBlurPx: Int
-        get() = plain.getInt("glass_blur", 1).coerceIn(0, 24)
-        set(v) = plain.edit().putInt("glass_blur", v).apply()
-    /** 卡片折射强度（0=关闭，0~1）。 */
-    var glassRefraction: Float
-        get() = plain.getFloat("glass_refraction", 0f).coerceIn(0f, 1f)
-        set(v) = plain.edit().putFloat("glass_refraction", v).apply()
-    /** 边缘厚度：0 关闭 / 1 默认 / 2 细 / 3 厚。 */
-    var glassEdge: Int
-        get() = plain.getInt("glass_edge", 1).coerceIn(0, 3)
-        set(v) = plain.edit().putInt("glass_edge", v).apply()
-    /** 高光描边（折射着色器内的边缘高亮）。 */
-    var glassHighlightEdge: Boolean
-        get() = plain.getBoolean("glass_highlight", false)
-        set(v) = plain.edit().putBoolean("glass_highlight", v).apply()
-
     /** 课表格子圆角 dp。 */
     var courseCorner: Int
         get() = plain.getInt("course_corner", 10).coerceIn(4, 20)
@@ -578,11 +599,6 @@ class Store(context: Context) {
     var cardAlignCenter: Boolean
         get() = plain.getBoolean("card_align_center", false)
         set(v) = plain.edit().putBoolean("card_align_center", v).apply()
-
-    /** 格子文字单色（false=课程彩色）。 */
-    var cardTextMono: Boolean
-        get() = plain.getBoolean("card_text_mono", false)
-        set(v) = plain.edit().putBoolean("card_text_mono", v).apply()
 
     /** 课表格子上是否显示教师。 */
     var showTeacherOnCard: Boolean
@@ -656,10 +672,23 @@ class Store(context: Context) {
         get() = plain.getBoolean("island_enabled", true)
         set(v) = plain.edit().putBoolean("island_enabled", v).apply()
 
-    /** 去重键：同一节课/同一个晚上只提醒一次。 */
+    /** 去重键：同一节课/同一个晚上只提醒一次（有界集合防止 10 分钟窗口内相邻事件覆盖重发）。 */
     var lastReminderKey: String
         get() = plain.getString("last_reminder_key", "") ?: ""
         set(v) = plain.edit().putString("last_reminder_key", v).apply()
+
+    var recentLessonReminderKeys: Set<String>
+        get() {
+            val saved = plain.getStringSet("lesson_reminder_keys", null)?.toMutableSet() ?: mutableSetOf()
+            lastReminderKey.takeIf { it.isNotBlank() }?.let { saved += it }
+            return saved
+        }
+        set(v) {
+            val bounded = v.filter { it.isNotBlank() }.toList().takeLast(32).toSet()
+            plain.edit().putStringSet("lesson_reminder_keys", bounded)
+                .putString("last_reminder_key", bounded.lastOrNull().orEmpty())
+                .apply()
+        }
 
     /** 逐条已读按学校账号隔离；旧全局水位无法辨别实际阅读情况，不继承。 */
     fun readNoticeIds(account: String = jobNumber): Set<String> {
@@ -674,35 +703,20 @@ class Store(context: Context) {
             .remove("notice_read_at").apply()
     }
 
-    fun observeNoticeReads(listener: () -> Unit): () -> Unit {
-        val observer = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key?.startsWith("notice_read_ids_") == true) listener()
-        }
-        plain.registerOnSharedPreferenceChangeListener(observer)
-        return { plain.unregisterOnSharedPreferenceChangeListener(observer) }
-    }
+    fun observeNoticeReads(listener: () -> Unit): () -> Unit =
+        observePlainKeys(keys = null, keyPrefix = "notice_read_ids_", listener = listener)
 
     /** 联动会话保存/清除时回调（chx_cookie_at 在 plain prefs，写 Secure 不触发重组，以它为准）。 */
-    fun observeChxSession(listener: () -> Unit): () -> Unit {
-        val observer = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "chx_cookie_at") listener()
-        }
-        plain.registerOnSharedPreferenceChangeListener(observer)
-        return { plain.unregisterOnSharedPreferenceChangeListener(observer) }
-    }
+    fun observeChxSession(listener: () -> Unit): () -> Unit =
+        observePlainKeys(keys = setOf("chx_cookie_at"), listener = listener)
 
     /** 上次成功同步整学期的时间戳（用于 App 打开时判断要不要顺手续租刷新）。 */
     var lastSyncAt: Long
         get() = plain.getLong("last_sync_at", 0L)
         set(v) = plain.edit().putLong("last_sync_at", v).apply()
 
-    fun observeSchedule(listener: () -> Unit): () -> Unit {
-        val observer = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key in setOf("blocks", "calendar", "last_sync_at", ScheduleLibrary.KEY)) listener()
-        }
-        plain.registerOnSharedPreferenceChangeListener(observer)
-        return { plain.unregisterOnSharedPreferenceChangeListener(observer) }
-    }
+    fun observeSchedule(listener: () -> Unit): () -> Unit =
+        observePlainKeys(keys = setOf("blocks", "calendar", "last_sync_at", ScheduleLibrary.KEY), listener = listener)
 
     /** 学校自动维护默认关闭；旧版本开启值须在阅读说明后重新确认。 */
     var autoSyncEnabled: Boolean
@@ -717,13 +731,8 @@ class Store(context: Context) {
             else com.menglimi.gdust.v2.work.ScheduleSyncWorker.cancel(app)
         }
 
-    fun observeAutomaticSync(listener: () -> Unit): () -> Unit {
-        val observer = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key in setOf("auto_sync", "auto_sync_consent_v1")) listener()
-        }
-        plain.registerOnSharedPreferenceChangeListener(observer)
-        return { plain.unregisterOnSharedPreferenceChangeListener(observer) }
-    }
+    fun observeAutomaticSync(listener: () -> Unit): () -> Unit =
+        observePlainKeys(keys = setOf("auto_sync", "auto_sync_consent_v1"), listener = listener)
 
     var powerQueryPreset: PowerQueryPreset
         get() = plain.getString("power_query_preset", null)?.let(PowerQueryPreset::fromKey)
@@ -849,12 +858,20 @@ class Store(context: Context) {
         return owner.takeIf { secure.edit().putString("local_data_owner", it).commit() }
     }
 
-    fun loadAiChatJson(): String? {
+    // Repository 绑定后，旧页面的同步归档入口也与异步快照共用同一把会话锁。
+    internal var aiChatPersistence: AiChatPersistence? = null
+
+    fun loadAiChatJson(): String? = aiChatPersistence?.read() ?: loadAiChatJsonDirect()
+
+    internal fun loadAiChatJsonDirect(): String? {
         val owner = localDataOwner() ?: return null
         return secure.getString(snapshotKey("ai_chat", owner), null)
     }
 
-    fun saveAiChatJson(json: String): Boolean {
+    fun saveAiChatJson(json: String): Boolean =
+        aiChatPersistence?.saveNow(json) ?: saveAiChatJsonDirect(json)
+
+    internal fun saveAiChatJsonDirect(json: String): Boolean {
         if (!com.menglimi.gdust.v2.ui.screens.isValidAiChatJson(json)) return false
         val owner = localDataOwner(create = true) ?: return false
         return secure.edit().putString(snapshotKey("ai_chat", owner), json).commit()
@@ -874,12 +891,15 @@ class Store(context: Context) {
     }
 
     /** 归档与当前快照进行会话校验，然后以一次加密偏好提交归档并清空当前。 */
-    fun archiveAiChatAndResetCurrent(historyJson: String): Boolean {
+    fun archiveAiChatAndResetCurrent(historyJson: String): Boolean =
+        aiChatPersistence?.archive(historyJson)
+            ?: archiveAiChatAndResetCurrentDirect(historyJson, loadAiChatJsonDirect())
+
+    internal fun archiveAiChatAndResetCurrentDirect(historyJson: String, currentJson: String?): Boolean {
         if (!com.menglimi.gdust.v2.ui.screens.isValidAiChatHistory(historyJson)) return false
-        val owner = localDataOwner(create = false) ?: return false
+        val owner = localDataOwner(create = true) ?: return false
         val historyKey = snapshotKey("ai_chat_history", owner)
         val currentKey = snapshotKey("ai_chat", owner)
-        val currentJson = secure.getString(currentKey, null) ?: return false
         val oldHistory = secure.getString(historyKey, null)
         if (!com.menglimi.gdust.v2.ui.screens.isValidAiChatArchive(historyJson, currentJson, oldHistory)) return false
         return secure.edit().putString(historyKey, historyJson)
@@ -965,6 +985,7 @@ class Store(context: Context) {
             "term_weeks" to schoolTermWeeks,
             "term_week" to schoolTermCurrentWeek,
             "start_tab" to startTab,
+            "theme_mode" to (plain.getString("theme_mode", "SYSTEM") ?: "SYSTEM"),
             "ui_style" to uiStyle,
             "card_refraction" to cardRefraction,
             "card_edge_rim" to cardEdgeRim,
@@ -993,18 +1014,30 @@ class Store(context: Context) {
         (root["calendar"] as? String)?.let { edit.putString("calendar", it) }
         (root["blocks"] as? String)?.let { edit.putString("blocks", it) }
         (root["schedule_source"] as? String)?.let { edit.putString("schedule_source", it) }
-        (root["todos"] as? String)?.let { edit.putString("todos", it) }
+        val restoredTodosJson = (root["todos"] as? String)?.let { raw ->
+            // 先校验可解析再在 todoLock 内落盘，防止损坏片段覆盖既有待办。
+            runCatching { com.google.gson.JsonParser.parseString(raw).asJsonArray }.getOrNull()?.let { raw }
+        }
         val restoredSamples = root["samples"] as? String
         (root["term_start"] as? String)?.let { edit.putString("term_start", it) }
         (root["term_weeks"] as? Double)?.let { edit.putInt("term_weeks", it.toInt()) }
         (root["term_week"] as? Double)?.let { edit.putInt("term_week", it.toInt()) }
         (root["start_tab"] as? Double)?.let { edit.putInt("start_tab", it.toInt()) }
-        (root["ui_style"] as? String)?.let { edit.putString("ui_style", it) }
-        (root["card_refraction"] as? String)?.let { edit.putString("card_refraction", it) }
+        (root["theme_mode"] as? String)?.let {
+            edit.putString("theme_mode", com.menglimi.gdust.v2.ui.AppThemeMode.fromKey(it).key)
+        }
+        (root["ui_style"] as? String)?.let {
+            edit.putString("ui_style", com.menglimi.gdust.v2.ui.AppMaterialStyle.fromKey(it).key)
+        }
+        (root["card_refraction"] as? String)?.let {
+            edit.putString("card_refraction", com.menglimi.gdust.v2.ui.CardRefractionLevel.fromKey(it).key)
+        }
         (root["card_edge_rim"] as? Boolean)?.let { edit.putBoolean("card_edge_rim", it) }
         (root["card_blur_px"] as? Number)?.let { edit.putFloat("card_blur_px", it.toFloat().coerceIn(0f, 24f)) }
         (root["card_surface_alpha"] as? Number)?.let { edit.putFloat("card_surface_alpha", it.toFloat().coerceIn(0.12f, 0.92f)) }
-        (root["card_text_color"] as? String)?.let { edit.putString("card_text_color", it) }
+        (root["card_text_color"] as? String)?.let {
+            edit.putString("card_text_color", com.menglimi.gdust.v2.ui.CardTextColorMode.fromKey(it).key)
+        }
         (root["monet_enabled"] as? Boolean)?.let { edit.putBoolean("monet_enabled", it) }
         (root["sample_interval"] as? Double)?.let {
             edit.putInt("sample_interval", it.toInt().coerceIn(15, 120))
@@ -1024,6 +1057,11 @@ class Store(context: Context) {
                 .apply()
         }
         edit.apply()
+        if (restoredTodosJson != null) {
+            synchronized(todoLock) {
+                plain.edit().putString("todos", restoredTodosJson).commit()
+            }
+        }
         publishPowerWorkerConfig()
         restoredSamples?.let { plain.edit().putString("samples", it).apply() }
         val blocks = loadBlocks().size
@@ -1047,6 +1085,13 @@ class Repository(context: Context) {
     private val app = context.applicationContext
     val store = Store(context)
     private val sessionGuard = SessionGuard()
+    private val aiChatPersistence = AiChatPersistence(
+        guard = sessionGuard,
+        currentAccount = { store.jobNumber },
+        readCurrent = store::loadAiChatJsonDirect,
+        writeCurrent = store::saveAiChatJsonDirect,
+        archiveAndReset = store::archiveAiChatAndResetCurrentDirect,
+    ).also { store.aiChatPersistence = it }
     private val mutableSessionVersion = MutableStateFlow(0L)
     val sessionVersion = mutableSessionVersion.asStateFlow()
     private val mutableAccountLogin = MutableStateFlow(if (store.hasSession) AccountLoginState.UNVERIFIED else AccountLoginState.SIGNED_OUT)
@@ -1105,6 +1150,10 @@ class Repository(context: Context) {
     fun isCurrentSession(version: Long): Boolean = sessionGuard.current() == version
 
     internal fun <T> withCurrentSession(version: Long, block: () -> T): T = sessionGuard.withCurrent(version, block)
+
+    /** 同步交接不可变快照给进程队列；worker 在 SessionGuard 锁内再次核对版本和账号后写盘。 */
+    internal fun enqueueAiChatSave(version: Long, account: String, json: String): Boolean =
+        aiChatPersistence.enqueue(version, account, json)
 
     /** WebView 重新认证前使旧课程请求过期，不清除正在复用的网页 Cookie。 */
     fun invalidateChxRequests() = synchronized(sessionGuard) {

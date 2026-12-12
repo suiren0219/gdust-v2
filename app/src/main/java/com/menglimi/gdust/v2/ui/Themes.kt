@@ -35,11 +35,14 @@ import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 private const val THEME_MODE_KEY = "theme_mode"
 private const val MONET_ENABLED_KEY = "monet_enabled"
 private const val UI_STYLE_KEY = "ui_style"
+private const val WALLPAPER_PATH_KEY = "wallpaper_path"
+private const val WALLPAPER_SEED_KEY = "wallpaper_seed"
 private const val CARD_REFRACTION_KEY = "card_refraction"
 private const val CARD_EDGE_RIM_KEY = "card_edge_rim"
 private const val CARD_BLUR_PX_KEY = "card_blur_px"
 private const val CARD_SURFACE_ALPHA_KEY = "card_surface_alpha"
 private const val CARD_TEXT_COLOR_KEY = "card_text_color"
+private const val LEGACY_CARD_TEXT_MONO_KEY = "card_text_mono"
 private const val APPEARANCE_PREFS = "gdust_cache"
 
 /** 当前页面/宿主共享的 SoftGlass 采样层；悬浮底栏、玻璃按钮、分段控件和弹窗统一从这里采样。 */
@@ -63,6 +66,7 @@ internal data class AppAppearance(
     val monetEnabled: Boolean,
     val materialStyle: AppMaterialStyle,
     val cardAppearance: CardAppearanceConfig = CardAppearanceConfig(style = materialStyle),
+    val wallpaperSeed: Color? = null,
 )
 
 /** 将系统、浅色和深色选择统一映射为主题状态，供应用与单元测试复用。 */
@@ -79,17 +83,30 @@ internal fun rememberAppAppearance(): State<AppAppearance> {
     val preferences = remember(context) {
         context.applicationContext.getSharedPreferences(APPEARANCE_PREFS, Context.MODE_PRIVATE)
     }
-    val appearance = remember(preferences) { mutableStateOf(preferences.readAppAppearance()) }
+    val appearance = remember(preferences) {
+        val initial = preferences.readAppAppearance()
+        applyNexioMaterial(initial.materialStyle.key)
+        mutableStateOf(initial)
+    }
     DisposableEffect(preferences, appearance) {
         val handler = Handler(Looper.getMainLooper())
-        val refresh = Runnable { appearance.value = preferences.readAppAppearance() }
+        val refresh = Runnable {
+            val updated = preferences.readAppAppearance()
+            applyNexioMaterial(updated.materialStyle.key)
+            appearance.value = updated
+        }
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == null || key == THEME_MODE_KEY || key == MONET_ENABLED_KEY || key == UI_STYLE_KEY ||
+                key == WALLPAPER_PATH_KEY || key == WALLPAPER_SEED_KEY ||
                 key == CARD_REFRACTION_KEY || key == CARD_EDGE_RIM_KEY || key == CARD_BLUR_PX_KEY ||
-                key == CARD_SURFACE_ALPHA_KEY || key == CARD_TEXT_COLOR_KEY
+                key == CARD_SURFACE_ALPHA_KEY || key == CARD_TEXT_COLOR_KEY || key == LEGACY_CARD_TEXT_MONO_KEY
             ) {
-                handler.removeCallbacks(refresh)
-                handler.post(refresh)
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    refresh.run()
+                } else {
+                    handler.removeCallbacks(refresh)
+                    handler.post(refresh)
+                }
             }
         }
         preferences.registerOnSharedPreferenceChangeListener(listener)
@@ -103,6 +120,12 @@ internal fun rememberAppAppearance(): State<AppAppearance> {
 
 private fun SharedPreferences.readAppAppearance(): AppAppearance {
     val style = AppMaterialStyle.fromKey(getString(UI_STYLE_KEY, AppMaterialStyle.SOFT.key))
+    val storedTextColor = getString(CARD_TEXT_COLOR_KEY, null)
+    val courseTextColor = when {
+        !storedTextColor.isNullOrBlank() -> CardTextColorMode.fromKey(storedTextColor)
+        getBoolean(LEGACY_CARD_TEXT_MONO_KEY, false) -> CardTextColorMode.SOLID
+        else -> CardTextColorMode.COLORFUL
+    }
     val cardConfig = CardAppearanceConfig(
         style = style,
         refraction = CardRefractionLevel.fromKey(getString(CARD_REFRACTION_KEY, CardRefractionLevel.DEFAULT.key)),
@@ -111,14 +134,40 @@ private fun SharedPreferences.readAppAppearance(): AppAppearance {
             .coerceIn(CardAppearanceConfig.MIN_CARD_BLUR_PX, CardAppearanceConfig.MAX_CARD_BLUR_PX),
         cardSurfaceAlpha = getFloat(CARD_SURFACE_ALPHA_KEY, CardAppearanceConfig.DEFAULT_CARD_SURFACE_ALPHA)
             .coerceIn(CardAppearanceConfig.MIN_CARD_SURFACE_ALPHA, CardAppearanceConfig.MAX_CARD_SURFACE_ALPHA),
-        courseTextColor = CardTextColorMode.fromKey(getString(CARD_TEXT_COLOR_KEY, CardTextColorMode.COLORFUL.key)),
+        courseTextColor = courseTextColor,
     )
     return AppAppearance(
         themeMode = AppThemeMode.fromKey(getString(THEME_MODE_KEY, AppThemeMode.SYSTEM.key)),
         monetEnabled = getBoolean(MONET_ENABLED_KEY, false),
         materialStyle = style,
         cardAppearance = cardConfig,
+        wallpaperSeed = readPersistedWallpaperSeed(this),
     )
+}
+
+internal fun readPersistedWallpaperSeed(preferences: SharedPreferences): Color? {
+    if (preferences.getString(WALLPAPER_PATH_KEY, "").isNullOrBlank()) return null
+    val raw = preferences.getString(WALLPAPER_SEED_KEY, null)?.takeIf { it.isNotBlank() } ?: return null
+    return raw.toLongOrNull(16)?.let { Color(it.toInt()) }
+}
+
+/** 原子写入壁纸路径与提取主色（清空时单 Editor 同步移除双键，避免“新图旧色”中间帧）。 */
+internal fun persistAppWallpaper(context: Context, path: String, seedArgb: Int?) {
+    val prefs = context.applicationContext.getSharedPreferences(APPEARANCE_PREFS, Context.MODE_PRIVATE)
+    val encoded = if (path.isBlank()) "" else seedArgb?.let { java.lang.Integer.toUnsignedString(it, 16) }.orEmpty()
+    val edit = prefs.edit()
+    if (path.isBlank()) edit.remove(WALLPAPER_PATH_KEY) else edit.putString(WALLPAPER_PATH_KEY, path)
+    if (encoded.isEmpty()) edit.remove(WALLPAPER_SEED_KEY) else edit.putString(WALLPAPER_SEED_KEY, encoded)
+    edit.apply()
+}
+
+internal fun persistAppWallpaperSeed(context: Context, seedArgb: Int?) {
+    val prefs = context.applicationContext.getSharedPreferences(APPEARANCE_PREFS, Context.MODE_PRIVATE)
+    val encoded = seedArgb?.let { java.lang.Integer.toUnsignedString(it, 16) }.orEmpty()
+    if (prefs.getString(WALLPAPER_SEED_KEY, "").orEmpty() == encoded) return
+    prefs.edit().apply {
+        if (encoded.isEmpty()) remove(WALLPAPER_SEED_KEY) else putString(WALLPAPER_SEED_KEY, encoded)
+    }.apply()
 }
 
 fun persistCardAppearanceConfig(context: Context, config: CardAppearanceConfig) {
@@ -193,18 +242,19 @@ fun NexioAppTheme(content: @Composable () -> Unit) {
     val dark = resolveDarkTheme(appearance.themeMode, systemDark)
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val seedColor = remember(context, configuration) { systemAccentSeed(context) }
-    val dynamicColor = appearance.monetEnabled && seedColor != null
-    val dsColors = remember(dark, dynamicColor, seedColor) {
-        nexioColors(dark, seedColor.takeIf { dynamicColor })
+    val systemSeedColor = remember(context, configuration) { systemAccentSeed(context) }
+    val activeSeed = if (appearance.monetEnabled) {
+        appearance.wallpaperSeed ?: systemSeedColor
+    } else null
+    val dynamicColor = activeSeed != null
+    val dsColors = remember(dark, activeSeed) {
+        nexioColors(dark, activeSeed)
     }
     val ds = remember(dark, dsColors) { dsFor(dark, dsColors) }
     val materialNone = !appearance.materialStyle.usesBackdropBlur
     val view = LocalView.current
     val window = remember(view) { view.context.findActivity()?.window }
 
-    // 子组件首帧读取材质全局状态；在主题宿主统一同步，偏好监听只负责状态。
-    applyNexioMaterial(appearance.materialStyle.key)
     SideEffect {
         window?.let {
             WindowCompat.getInsetsController(it, view).apply {
