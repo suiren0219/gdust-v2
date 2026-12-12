@@ -81,7 +81,6 @@ import com.menglimi.gdust.v2.data.AutomaticSyncBlockReason
 import com.menglimi.gdust.v2.data.PowerQueryPreset
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.ui.AiSparkleIcon
-import com.menglimi.gdust.v2.ui.AppMaterialStyle
 import com.menglimi.gdust.v2.ui.AppThemeMode
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
@@ -89,7 +88,8 @@ import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.LocalWallpaperState
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
 import com.menglimi.gdust.v2.ui.WallpaperState
-import com.menglimi.gdust.v2.ui.applyNexioMaterial
+import com.menglimi.gdust.v2.ui.persistCardAppearanceConfig
+import com.menglimi.gdust.v2.ui.resetCardAppearanceConfig
 import com.menglimi.gdust.v2.ui.persistAppMonetEnabled
 import com.menglimi.gdust.v2.ui.persistAppThemeMode
 import com.menglimi.gdust.v2.ui.rememberAppAppearance
@@ -239,7 +239,7 @@ fun SettingsScreen(
                         selected = appearance.themeMode,
                         onSelect = { persistAppThemeMode(context, it) },
                     )
-                    AppearancePreview(wallpaperState)
+                    CardAppearancePreview(wallpaperState)
                     Text(appearance.themeMode.summary, fontSize = 13.sp, color = secondary)
                 },
             ),
@@ -273,20 +273,17 @@ fun SettingsScreen(
                 onClick = { showWidgetPicker = true },
             ),
             SettingsEntry(
-                id = "material", title = "玻璃材质效果", summary = appearance.materialStyle.summary,
-                icon = NexioIcons.Theme, detail = appearance.materialStyle.label,
-                keywords = "材质 玻璃 柔光 液态 磨砂 纯色 SoftGlass 性能", onClick = { toggle("material") },
+                id = "material", title = "卡片外观与玻璃材质", summary = appearance.cardAppearance.style.summary,
+                icon = NexioIcons.Theme, detail = appearance.cardAppearance.style.label,
+                keywords = "卡片 外观 风格 材质 玻璃 柔光 液态 磨砂 彩玻 极光 暖纸 纯色 折射 边光 模糊 通透度 SoftGlass 性能",
+                onClick = { toggle("material") },
                 editor = {
-                    SettingsChoice(
-                        options = AppMaterialStyle.entries.map { it to it.shortLabel },
-                        selected = appearance.materialStyle,
-                        onSelect = {
-                            store.uiStyle = it.key
-                            applyNexioMaterial(it.key)
-                        },
+                    CardAppearanceEditor(
+                        config = appearance.cardAppearance,
+                        wallpaperState = wallpaperState,
+                        onUpdate = { persistCardAppearanceConfig(context, it) },
+                        onReset = { resetCardAppearanceConfig(context) },
                     )
-                    AppearancePreview(wallpaperState)
-                    Text(appearance.materialStyle.summary, fontSize = 13.sp, color = secondary)
                 },
             ),
             SettingsEntry(
@@ -815,7 +812,7 @@ private fun WallpaperAppearanceEditor(state: WallpaperState?) {
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        AppearancePreview(state)
+        CardAppearancePreview(state)
         Text(if (state.bitmap != null) "已设置自定义壁纸" else "尚未设置壁纸",
             fontSize = 14.sp, lineHeight = 20.sp, color = ds.text)
         SettingsActions { actionModifier ->

@@ -113,7 +113,7 @@ private fun PowerCard(data: WidgetData) {
     val content = powerContent(data)
     val row = layout.shape == WidgetPresentation.Shape.ROW
     val pill = powerPill(content, measure, if (row) measure.width / 3f else measure.width)
-    SolidCard(openTab = 2, backgroundColor = if (dark) WidgetStyle.POWER_CARD_DARK else WidgetStyle.CARD_LIGHT) {
+    SolidCard(openTab = 2, surface = WidgetSurface.POWER) {
         if (row) PowerRow(content, measure, pill, dark) else PowerVertical(content, measure, pill, dark)
     }
 }

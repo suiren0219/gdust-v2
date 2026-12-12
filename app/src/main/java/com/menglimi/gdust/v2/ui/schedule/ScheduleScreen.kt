@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -55,7 +56,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -73,7 +80,9 @@ import com.menglimi.gdust.v2.data.CalendarInfo
 import com.menglimi.gdust.v2.data.CourseBlock
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.ui.AppCard
+import com.menglimi.gdust.v2.ui.AppMaterialStyle
 import com.menglimi.gdust.v2.ui.AppUiTokens
+import com.menglimi.gdust.v2.ui.LocalCardAppearance
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import java.time.LocalDate
@@ -103,7 +112,6 @@ import com.menglimi.gdust.v2.ui.wallpaperTextSurface
 import com.menglimi.gdust.v2.ui.appCardMaterialAlpha
 import com.menglimi.gdust.v2.ui.appCardSurface
 import com.haooz.nexioui.material.LocalMaterialNoneEnabled
-import com.haooz.nexioui.material.NexioMaterial
 import com.menglimi.gdust.v2.ui.screens.NexioActionButton
 
 internal object ScheduleLayout {
@@ -522,6 +530,9 @@ private fun CompactWeekAgenda(
     onLessonClick: (CourseBlock) -> Unit,
 ) {
     val ds = LocalDs.current
+    val cardConfig = LocalCardAppearance.current
+    val onWallpaper = hasActiveWallpaper()
+    val translucent = onWallpaper && cardConfig.style.usesBackdropBlur && !LocalMaterialNoneEnabled.current
     val pagePadding = if (LocalConfiguration.current.screenWidthDp >= 600) 20.dp else AppUiTokens.PagePadding
     var selectedDay by remember(week, days) {
         mutableStateOf(days.firstOrNull { dates[it] == now.toLocalDate() }
@@ -587,15 +598,30 @@ private fun CompactWeekAgenda(
                 dayLessons.forEach { lesson ->
                     val timeStatus = ScheduleTimes.timeStatus(lesson, termStart, now)
                     val isPast = timeStatus == ScheduleTimes.LessonTimeStatus.PAST
-                    val foreground = if (isPast) ds.sub else ds.text
-                    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                        onClick = { onLessonClick(lesson) }) {
+                    val surface = remember(lesson.name, ds, translucent, isPast, cardConfig.style, cardConfig.courseTextColor) {
+                        CourseColors.surface(lesson.name, ds.isDark, ds.card, translucent, isPast,
+                            cardConfig.style, cardConfig.courseTextColor)
+                    }
+                    val foreground = surface.text
+                    Card(
+                        modifier = Modifier.fillMaxWidth()
+                            .courseCardSurface(lesson.name, isPast, AppUiTokens.CardCorner, surface),
+                        cornerRadius = AppUiTokens.CardCorner,
+                        insideMargin = PaddingValues(
+                            start = AppUiTokens.CardPadding + if (cardConfig.style.usesAccentStrip) 4.dp else 0.dp,
+                            end = AppUiTokens.CardPadding, top = AppUiTokens.CardPadding, bottom = AppUiTokens.CardPadding,
+                        ),
+                        colors = CardDefaults.defaultColors(color = Color.Transparent, contentColor = foreground),
+                        pressFeedbackType = PressFeedbackType.None,
+                        showIndication = true,
+                        onClick = { onLessonClick(lesson) },
+                    ) {
                         val status = when (timeStatus) {
                             ScheduleTimes.LessonTimeStatus.ONGOING -> " · 上课中"
                             ScheduleTimes.LessonTimeStatus.PAST -> " · 已结束"
                             else -> ""
                         }
-                        Text("第 ${lesson.startSection}–${lesson.endSection} 节$status", fontSize = 13.sp, color = ds.sub)
+                        Text("第 ${lesson.startSection}–${lesson.endSection} 节$status", fontSize = 13.sp, color = foreground)
                         Text(lesson.name, fontSize = AppUiTokens.CardTitleSize * textScale.coerceIn(0.7f, 1.4f),
                             lineHeight = 24.sp * textScale.coerceIn(0.7f, 1.4f), fontWeight = FontWeight.SemiBold,
                             color = foreground, modifier = Modifier.padding(top = 8.dp))
@@ -606,7 +632,7 @@ private fun CompactWeekAgenda(
                         if (showClassroom && lesson.room.isNotBlank()) Text(lesson.room, fontSize = 14.sp,
                             color = foreground, modifier = Modifier.padding(top = 6.dp))
                         if (showTeacher && lesson.teacher.isNotBlank()) Text(lesson.teacher, fontSize = 13.sp,
-                            color = ds.sub, modifier = Modifier.padding(top = 4.dp))
+                            color = foreground, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }
@@ -677,6 +703,68 @@ private fun ScheduleEmptyState(
     }
 }
 
+/** 网格与窄屏议程共用课程装饰，正文区域不叠棱边高光，保留同一对比度模型。 */
+@Composable
+private fun Modifier.courseCardSurface(
+    name: String,
+    isPast: Boolean,
+    cornerRadius: Dp,
+    surface: CourseColors.Surface,
+): Modifier {
+    val ds = LocalDs.current
+    val cardConfig = LocalCardAppearance.current
+    val shape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
+    val contrastAlpha = surface.overlayAlpha(appCardMaterialAlpha(ds.isDark))
+    val material = appCardSurface(cornerRadius, surface.background.copy(alpha = 1f))
+        .background(surface.background.copy(alpha = contrastAlpha))
+    return when (cardConfig.style) {
+        AppMaterialStyle.PAPER_FLAT -> {
+            val tint = CourseColors.tint(name)
+            val strip = if (isPast) lerp(tint, ds.sub, 0.65f) else tint
+            material.drawWithCache {
+                val inset = 2.dp.toPx()
+                val stripWidth = 3.dp.toPx()
+                val top = minOf(cornerRadius.toPx(), size.height / 4f)
+                onDrawWithContent {
+                    drawContent()
+                    drawRoundRect(
+                        color = strip,
+                        topLeft = Offset(inset, top),
+                        size = Size(stripWidth, (size.height - top * 2f).coerceAtLeast(0f)),
+                        cornerRadius = CornerRadius(stripWidth / 2f),
+                    )
+                }
+            }
+        }
+        AppMaterialStyle.TINTED_GLASS -> material.drawWithCache {
+            val watercolor = CourseColors.watercolor(name, ds.isDark, isPast)
+            val wash = Brush.linearGradient(
+                0f to watercolor, 0.54f to watercolor.copy(alpha = watercolor.alpha * 0.28f),
+                1f to watercolor.copy(alpha = 0f),
+                start = Offset.Zero, end = Offset(size.width, size.height),
+            )
+            onDrawWithContent {
+                drawRect(wash)
+                drawContent()
+            }
+        }
+        AppMaterialStyle.CRYSTAL_RIM -> {
+            val tint = lerp(CourseColors.tint(name), Color.White, if (ds.isDark) 0.36f else 0.18f)
+            val rim = remember(tint, isPast, ds.isDark) {
+                val strength = if (isPast) 0.52f else 1f
+                Brush.linearGradient(
+                    0f to Color.White.copy(alpha = 0.94f * strength),
+                    0.30f to tint.copy(alpha = 0.65f * strength),
+                    0.62f to tint.copy(alpha = 0.10f * strength),
+                    1f to Color.White.copy(alpha = (if (ds.isDark) 0.40f else 0.62f) * strength),
+                )
+            }
+            material.border(0.85.dp, rim, shape)
+        }
+        else -> material
+    }
+}
+
 @Composable
 private fun LessonCard(
     block: CourseBlock,
@@ -693,10 +781,12 @@ private fun LessonCard(
     modifier: Modifier,
 ) {
     val ds = LocalDs.current
+    val cardConfig = LocalCardAppearance.current
     val onWallpaper = hasActiveWallpaper()
-    val translucent = onWallpaper && !LocalMaterialNoneEnabled.current && NexioMaterial.glassEffectsEnabled()
-    val surface = remember(block.name, ds, translucent, isPast) {
-        CourseColors.surface(block.name, ds.isDark, ds.card, translucent, isPast)
+    val translucent = onWallpaper && cardConfig.style.usesBackdropBlur && !LocalMaterialNoneEnabled.current
+    val surface = remember(block.name, ds, translucent, isPast, cardConfig.style, cardConfig.courseTextColor) {
+        CourseColors.surface(block.name, ds.isDark, ds.card, translucent, isPast,
+            cardConfig.style, cardConfig.courseTextColor)
     }
     val foreground = surface.text
     val scale = textScale.coerceIn(0.7f, 1.4f)
@@ -719,12 +809,9 @@ private fun LessonCard(
         )
     }
     val alignment = if (alignCenter) TextAlign.Center else TextAlign.Start
-    // 统一材质先绘制底色，再补到配色模型要求的最低不透明度。
-    val contrastAlpha = surface.overlayAlpha(appCardMaterialAlpha(ds.isDark))
     Card(
         modifier = modifier.fillMaxWidth().height(cardHeight).padding(ScheduleLayout.CardGap)
-            .appCardSurface(cornerRadius, surface.background.copy(alpha = 1f))
-            .background(surface.background.copy(alpha = contrastAlpha)),
+            .courseCardSurface(block.name, isPast, cornerRadius, surface),
         cornerRadius = cornerRadius,
         colors = CardDefaults.defaultColors(color = Color.Transparent, contentColor = foreground),
         pressFeedbackType = PressFeedbackType.None,
@@ -734,7 +821,8 @@ private fun LessonCard(
             Column(
                 Modifier.fillMaxWidth()
                     .align(if (alignCenter) Alignment.Center else Alignment.TopStart)
-                    .padding(horizontal = 4.dp, vertical = 6.dp)
+                    .padding(start = if (cardConfig.style.usesAccentStrip) 8.dp else 4.dp,
+                        end = 4.dp, top = 6.dp, bottom = 6.dp)
                     .clearAndSetSemantics {
                         contentDescription = buildString {
                             append(block.name)

@@ -38,6 +38,9 @@ import com.haooz.nexioui.theme.LocalNexioColorScheme
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.glass.SoftGlassBackdrop
+import com.haooz.softglass.glass.prepareSoftGlassBackdrop
+import com.haooz.softglass.platform.isSoftGlassShaderAvailable
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.data.Store
 import kotlinx.coroutines.CancellationException
@@ -197,6 +200,10 @@ val LocalWallpaperState = androidx.compose.runtime.staticCompositionLocalOf<Wall
 /** 只记录壁纸的独立兄弟图层，卡片采样不会再包含卡片自身。 */
 internal val LocalWallpaperBackdrop = androidx.compose.runtime.staticCompositionLocalOf<GlassBackdrop?> { null }
 
+/** 壁纸金字塔按图片共享，供静态玻璃面板复用；实时卡片仍采独立壁纸图层。 */
+internal val LocalWallpaperSoftGlassBackdrop =
+    androidx.compose.runtime.staticCompositionLocalOf<SoftGlassBackdrop?> { null }
+
 /** 仅绘制主题底色与自定义壁纸图层，便于在单页 SoftGlass 采样层内复用，避免顶栏渐进模糊丢失壁纸背景。 */
 @Composable
 fun AppWallpaperLayer(
@@ -248,11 +255,21 @@ fun AppWallpaperBackground(
         ) else materialColors
     }
     val wallpaperBackdrop = rememberAppBackdrop(ds.bg)
+    val cardConfig = LocalCardAppearance.current
+    val bitmap = state.bitmap
+    // lazy 保留已烘焙结果：切回玻璃或拖动滑杆都不重建，非玻璃档首次进入也不白烘焙。
+    val preparedGlassBackdrop = remember(bitmap) {
+        lazy(LazyThreadSafetyMode.NONE) { bitmap?.let(::prepareSoftGlassBackdrop) }
+    }
+    val softGlassBackdrop = if (bitmap != null && cardConfig.style.usesGlassShader &&
+        isSoftGlassShaderAvailable()
+    ) preparedGlassBackdrop.value else null
     CompositionLocalProvider(
         LocalDs provides readableDs,
         LocalNexioColorScheme provides readableColors,
         LocalWallpaperState provides state,
         LocalWallpaperBackdrop provides wallpaperBackdrop,
+        LocalWallpaperSoftGlassBackdrop provides softGlassBackdrop,
         LocalContentColor provides readableDs.text,
     ) {
         MaterialTheme(colorScheme = readableMaterialColors) {

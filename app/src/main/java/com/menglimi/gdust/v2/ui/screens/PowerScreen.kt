@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,7 +34,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -61,7 +73,15 @@ import com.menglimi.gdust.v2.data.PowerRoom
 import com.menglimi.gdust.v2.data.PowerSample
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.isNetworkDown
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.ui.AppCard
+import com.menglimi.gdust.v2.ui.AppMaterialStyle
+import com.menglimi.gdust.v2.ui.LocalCardAppearance
+import com.menglimi.gdust.v2.ui.LocalWallpaperState
+import com.menglimi.gdust.v2.ui.appCardMaterialAlpha
+import com.menglimi.gdust.v2.ui.readableWallpaperSurfaceAlpha
+import com.menglimi.gdust.v2.ui.textContrast
+import com.menglimi.gdust.v2.ui.wallpaperBackgrounds
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
@@ -193,7 +213,7 @@ fun PowerScreen(repo: Repository) {
 
                 if (hasBinding && !editingBinding) {
                     val lowPower = detail?.odd?.let { it < store.warnThreshold } == true
-                    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+                    PowerBalanceCard(if (lowPower) SettingsAccents.Orange else ds.success) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("剩余电量", fontSize = AppUiTokens.CaptionSize, color = ds.sub, modifier = Modifier.weight(1f))
                             PowerStatus(
@@ -383,6 +403,61 @@ fun PowerScreen(repo: Repository) {
         }
     }
     NetworkDownDialog(visible = active && netDown, onDismiss = { netDown = false })
+}
+
+@Composable
+private fun PowerBalanceCard(accent: Color, content: @Composable ColumnScope.() -> Unit) {
+    AppCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().powerCardAppearance(accent).padding(AppUiTokens.CardPadding), content = content)
+    }
+}
+
+@Composable
+private fun Modifier.powerCardAppearance(accent: Color): Modifier {
+    val cardConfig = LocalCardAppearance.current
+    if (cardConfig.style != AppMaterialStyle.PAPER_FLAT && cardConfig.style != AppMaterialStyle.TINTED_GLASS &&
+        (cardConfig.style != AppMaterialStyle.CRYSTAL_RIM || !cardConfig.edgeRim)) return this
+    val ds = LocalDs.current
+    val wallpaperDim = LocalWallpaperState.current?.takeIf { it.bitmap != null }?.dim
+    val tintAlpha = remember(cardConfig.style, accent, ds, wallpaperDim) {
+        if (cardConfig.style != AppMaterialStyle.TINTED_GLASS) 0f else {
+            val alpha = wallpaperDim?.let {
+                readableWallpaperSurfaceAlpha(ds.card, ds, appCardMaterialAlpha(ds.isDark), it)
+            } ?: 1f
+            val surfaces = wallpaperDim?.let { dim -> wallpaperBackgrounds(ds.isDark, dim).map {
+                ds.card.copy(alpha = alpha).compositeOver(it)
+            } }.orEmpty() + ds.card
+            val foregrounds = listOf(ds.text, ds.sub, ds.danger)
+            var strength = 0.06f
+            // 新增晕染与 AppCard 使用同一壁纸包络，保持文字对比度下限。
+            while (strength > 0f && surfaces.any { surface -> foregrounds.any {
+                textContrast(it, accent.copy(alpha = strength).compositeOver(surface)) <
+                    minOf(4.6f, textContrast(it, surface))
+            } }) strength = (strength - 0.005f).coerceAtLeast(0f)
+            strength
+        }
+    }
+    val shape = remember { ContinuousRoundedRectangle(AppUiTokens.CardCorner) }
+    return clip(shape).drawWithContent {
+        if (cardConfig.style == AppMaterialStyle.TINTED_GLASS && tintAlpha > 0f) {
+            drawRect(Brush.linearGradient(listOf(accent.copy(alpha = tintAlpha),
+                accent.copy(alpha = tintAlpha * 0.25f), accent.copy(alpha = 0f)),
+                start = Offset.Zero, end = Offset(size.width, size.height)))
+        }
+        drawContent()
+        if (cardConfig.style == AppMaterialStyle.PAPER_FLAT) {
+            val stripHeight = (size.height - 36.dp.toPx()).coerceIn(0f, 72.dp.toPx())
+            drawRoundRect(accent, topLeft = Offset(6.dp.toPx(), 18.dp.toPx()),
+                size = Size(3.5.dp.toPx(), stripHeight), cornerRadius = CornerRadius(1.75.dp.toPx()))
+        } else if (cardConfig.style == AppMaterialStyle.CRYSTAL_RIM) {
+            inset(0.75.dp.toPx()) {
+                drawOutline(shape.createOutline(size, layoutDirection, this),
+                    brush = Brush.linearGradient(listOf(Color.White.copy(alpha = if (ds.isDark) 0.52f else 0.76f),
+                        accent.copy(alpha = 0.20f), Color.Transparent, accent.copy(alpha = 0.28f)),
+                        start = Offset.Zero, end = Offset(size.width, size.height)), style = Stroke(0.75.dp.toPx()))
+            }
+        }
+    }
 }
 
 @Composable

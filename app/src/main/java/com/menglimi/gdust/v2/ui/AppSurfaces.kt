@@ -19,17 +19,26 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -42,8 +51,7 @@ import com.haooz.nexioui.card.PressFeedbackType
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Back
 import com.haooz.nexioui.iconbutton.IconButton
-import com.haooz.nexioui.material.LocalMaterialNoneEnabled
-import com.haooz.nexioui.material.NexioMaterial
+import com.haooz.nexioui.material.NexioGlassStyle
 import com.haooz.nexioui.overscroll.LocalOverScrollState
 import com.haooz.nexioui.overscroll.OverScrollState
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
@@ -57,8 +65,15 @@ import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
+import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
 import com.haooz.softglass.glass.CustomizeFill
+import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
+import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.glass.ThemeFill
+import com.haooz.softglass.glass.applySoftGlass
+import com.haooz.softglass.glass.glassBlurRadiusForSigma
+import com.haooz.softglass.liquidClear
+import com.haooz.softglass.platform.isSoftGlassShaderAvailable
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.platform.isRuntimeShaderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -95,51 +110,227 @@ fun secondaryTextColor(): Color = LocalDs.current.sub
 fun Modifier.appSurface(cornerRadius: Dp = AppUiTokens.CardCorner): Modifier =
     appCardSurface(cornerRadius = cornerRadius, color = LocalDs.current.card)
 
-/** 无壁纸直接使用 Nexio 实底；壁纸卡只采独立背景，再绘制受保护的磨砂底衬。 */
+/** 保留旧入口；卡片外观统一交给配置驱动的表面引擎。 */
 @Composable
 internal fun Modifier.appCardSurface(
     cornerRadius: Dp,
     color: Color,
     protectWallpaperText: Boolean = true,
+): Modifier = appCardSurface(cornerRadius, color, protectWallpaperText, null, null, null)
+
+@Composable
+internal fun Modifier.appCardSurface(
+    cornerRadius: Dp,
+    color: Color,
+    protectWallpaperText: Boolean = true,
+    accentStripColor: Color? = null,
+    cardTintColor: Color? = null,
+    styleOverride: CardAppearanceConfig? = null,
 ): Modifier {
     val ds = LocalDs.current
-    val base = color.compositeOver(ds.card)
+    val cardConfig = styleOverride ?: LocalCardAppearance.current
+    val style = cardConfig.style
+    val base = color.compositeOver(ds.card).copy(alpha = 1f)
     val shape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
     val wallpaperDim = LocalWallpaperState.current?.takeIf { it.bitmap != null }?.dim
-        ?: return clip(shape).background(base, shape)
     val glassBackdrop = LocalWallpaperBackdrop.current
-    val glassBlur = NexioMaterial.glassPanelBlurDp()
-    val canSampleGlass = glassBackdrop != null && !LocalMaterialNoneEnabled.current &&
-        NexioMaterial.glassEffectsEnabled() && glassBlur > 0f && isRenderEffectSupported()
-    val requestedAlpha = appCardMaterialAlpha(ds.isDark)
-    val surfaceAlpha = remember(base, ds, requestedAlpha, wallpaperDim, protectWallpaperText, canSampleGlass) {
-        appCardSurfaceAlpha(base, ds, requestedAlpha, wallpaperDim, protectWallpaperText, canSampleGlass)
-    }
-    val surfaceColor = base.copy(alpha = surfaceAlpha)
-    if (!canSampleGlass) return clip(shape).background(surfaceColor, shape)
-
-    val glassEffects: GlassEffectScope.() -> Unit = remember(glassBlur) {
-        {
-            blur(glassBlur.dp.toPx(), TileMode.Mirror)
-            padding = 0f
+    // 样卡不受全局 NexioMaterial 档位影响，可在同一画廊同时展示七套材质。
+    val canSampleGlass = wallpaperDim != null && glassBackdrop != null &&
+        style.usesBackdropBlur && isRenderEffectSupported()
+    val canUseShader = canSampleGlass && style.usesGlassShader &&
+        isSoftGlassShaderAvailable() && isRuntimeShaderEffectSupported()
+    val tint = (cardTintColor ?: ds.accent).let { if (it == Color.Unspecified) ds.accent else it }
+    val surfaceColors = remember(base, ds, style, tint) {
+        when (style) {
+            AppMaterialStyle.TINTED_GLASS -> listOf(
+                tint.copy(alpha = if (ds.isDark) 0.14f else 0.10f).compositeOver(base),
+                tint.copy(alpha = if (ds.isDark) 0.22f else 0.16f).compositeOver(base),
+            )
+            AppMaterialStyle.LIQUID -> listOf(lerp(base, lerp(ds.inset, ds.accent, 0.12f), 0.08f))
+            AppMaterialStyle.FROSTED -> listOf(lerp(base, if (ds.isDark) ds.inset else Color.White, 0.12f))
+            AppMaterialStyle.PAPER_FLAT -> listOf(
+                if (ds.isDark) lerp(lerp(base, ds.inset, 0.18f), Color(0xFFFFF9F0), 0.025f)
+                else lerp(base, Color(0xFFFFF9F0), 0.18f),
+            )
+            else -> listOf(base)
         }
     }
-    val shapeBlock: () -> Shape = remember(shape) { { shape } }
-    val onDrawSurface: DrawScope.() -> Unit = remember(surfaceColor) { { drawRect(surfaceColor) } }
-    val highlight = remember(ds.isDark) {
-        Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = if (ds.isDark) 0.20f else 0.48f),
-                Color.White.copy(alpha = if (ds.isDark) 0.04f else 0.12f)),
-        )
+    // 用相同 alpha 保护整个渐变，两个端点均进入对比度护栏。
+    val surfaceAlpha = remember(surfaceColors, ds, cardConfig, wallpaperDim, protectWallpaperText, canSampleGlass) {
+        surfaceColors.maxOf {
+            appCardSurfaceAlpha(it, ds, cardConfig, wallpaperDim, protectWallpaperText, canSampleGlass)
+        }
     }
-    return clip(shape).border(0.5.dp, highlight, shape).drawBackdrop(
-        backdrop = checkNotNull(glassBackdrop),
-        shape = shapeBlock,
-        shadow = null,
-        effects = glassEffects,
-        onDrawSurface = onDrawSurface,
-    )
+    val surfaceBrush = remember(surfaceColors, surfaceAlpha) {
+        val colors = surfaceColors.map { it.copy(alpha = surfaceAlpha) }
+        Brush.linearGradient(if (colors.size == 1) listOf(colors[0], colors[0]) else colors)
+    }
+    var surface = clip(shape)
+    if (canSampleGlass) {
+        val blurSigma = cardConfig.cardBlurPx.coerceIn(
+            CardAppearanceConfig.MIN_CARD_BLUR_PX, CardAppearanceConfig.MAX_CARD_BLUR_PX,
+        )
+        val sigma = when (style) {
+            AppMaterialStyle.LIQUID, AppMaterialStyle.CRYSTAL_RIM -> blurSigma * 0.65f
+            AppMaterialStyle.FROSTED -> maxOf(blurSigma, 14f)
+            else -> blurSigma
+        }
+        val opticalStyle = remember(cardConfig, cornerRadius, sigma) {
+            cardGlassStyle(cardConfig, cornerRadius, sigma)
+        }
+        val latestStyle = rememberUpdatedState(opticalStyle)
+        val latestSigma = rememberUpdatedState(sigma)
+        val latestShaderEnabled = rememberUpdatedState(canUseShader)
+        val shapeBlock: () -> Shape = remember(shape) { { shape } }
+        val latestSurfaceBrush = rememberUpdatedState(surfaceBrush)
+        val onDrawSurface: DrawScope.() -> Unit = remember {
+            { drawRect(latestSurfaceBrush.value) }
+        }
+        val effects: GlassEffectScope.() -> Unit = remember(cornerRadius) {
+            {
+                blur(glassBlurRadiusForSigma(latestSigma.value).coerceAtLeast(0f), TileMode.Mirror)
+                padding = 0f
+                if (latestShaderEnabled.value && isRuntimeShaderEffectSupported()) {
+                    runtimeShaderEffect(
+                        key = "GdustSoftGlassCard_${size.width.toInt()}x${size.height.toInt()}",
+                        shaderString = SOFT_GLASS_LIVE_SHADER,
+                        uniformShaderName = "content",
+                    ) {
+                        applySoftGlass(
+                            style = latestStyle.value,
+                            width = size.width,
+                            height = size.height,
+                            radiusPx = cornerRadius.toPx(),
+                        )
+                    }
+                }
+            }
+        }
+        surface = surface.drawBackdrop(
+            backdrop = checkNotNull(glassBackdrop),
+            shape = shapeBlock,
+            shadow = null,
+            effects = effects,
+            onDrawSurface = onDrawSurface,
+        )
+    } else {
+        surface = surface.background(surfaceBrush, shape)
+    }
+    val showRim = cardConfig.edgeRim && (wallpaperDim != null || style == AppMaterialStyle.CRYSTAL_RIM)
+    surface = when {
+        style == AppMaterialStyle.PAPER_FLAT -> surface.border(
+            0.5.dp, ds.text.copy(alpha = if (ds.isDark) 0.10f else 0.06f), shape,
+        )
+        style == AppMaterialStyle.CRYSTAL_RIM && showRim -> surface.cardCrystalRim(shape, ds)
+        style.usesGlassShader && showRim -> {
+            val isLiquid = style == AppMaterialStyle.LIQUID
+            val highlight = remember(ds.isDark, style, tint) {
+                val light = Color.White.copy(alpha = when {
+                    isLiquid && ds.isDark -> 0.36f
+                    isLiquid -> 0.62f
+                    ds.isDark -> 0.22f
+                    else -> 0.46f
+                })
+                Brush.linearGradient(listOf(
+                    light,
+                    when {
+                        style.usesColorTint -> tint.copy(alpha = 0.22f)
+                        isLiquid -> ds.accent.copy(alpha = if (ds.isDark) 0.16f else 0.14f)
+                        else -> light.copy(alpha = 0.04f)
+                    },
+                    Color.White.copy(alpha = if (isLiquid) (if (ds.isDark) 0.14f else 0.24f) else (if (ds.isDark) 0.08f else 0.16f)),
+                ))
+            }
+            surface.border(if (isLiquid) 0.75.dp else 0.5.dp, highlight, shape)
+        }
+        else -> surface
+    }
+    return if (style.usesAccentStrip && accentStripColor != null && accentStripColor != Color.Unspecified) {
+        surface.drawWithContent {
+            drawContent()
+            val stripWidth = minOf(3.dp.toPx(), size.width)
+            val verticalInset = 12.dp.toPx()
+            val stripHeight = (size.height - verticalInset * 2f).coerceAtLeast(0f)
+            if (stripWidth > 0f && stripHeight > 0f) {
+                // 保持在连续圆角内侧且与正文留出舒展呼吸距，不改变正文内边距。
+                val left = minOf(3.dp.toPx(), (size.width - stripWidth).coerceAtLeast(0f))
+                drawRoundRect(
+                    color = accentStripColor,
+                    topLeft = Offset(left, verticalInset),
+                    size = Size(stripWidth, stripHeight),
+                    cornerRadius = CornerRadius(stripWidth / 2f),
+                )
+            }
+        }
+    } else surface
 }
+
+private fun cardGlassStyle(config: CardAppearanceConfig, cornerRadius: Dp, sigma: Float): SoftGlassStyle {
+    val crystal = config.style.usesCrystalRim
+    val liquid = config.style == AppMaterialStyle.LIQUID
+    val glass = NexioGlassStyle.copy(
+        cornerRadius = cornerRadius,
+        refractionScale = config.refraction.scale,
+        smallBlurRadius = sigma,
+        edgeWidth = NexioGlassStyle.edgeWidth * when {
+            crystal -> 1.35f
+            liquid -> 1.15f
+            else -> 1f
+        },
+        edgeHighlight = config.edgeRim,
+        lightIntensity = when {
+            crystal -> 1.12f
+            liquid -> 0.98f
+            else -> 0.8f
+        },
+        lightOppositeIntensity = when {
+            crystal -> 0.63f
+            liquid -> 0.54f
+            else -> 0.45f
+        },
+        lightAngleRange = 1.78f,
+        edgeLightFalloff = 0.86f,
+    )
+    return if (liquid || crystal) {
+        glass.copy(liquidRefraction = true).liquidClear()
+    } else glass
+}
+
+/** 两层边缘均落在卡片内侧，保留连续曲率，无额外投影。 */
+private fun Modifier.cardCrystalRim(shape: Shape, ds: Ds): Modifier = drawWithContent {
+    drawContent()
+    val outer = Brush.linearGradient(
+        0f to Color.White.copy(alpha = if (ds.isDark) 0.62f else 0.86f),
+        0.28f to ds.accent.copy(alpha = 0.42f),
+        0.58f to Color.Transparent,
+        1f to Color.White.copy(alpha = if (ds.isDark) 0.20f else 0.36f),
+    )
+    val outerWidth = 1.dp.toPx()
+    inset(outerWidth / 2f) {
+        drawOutline(shape.createOutline(size, layoutDirection, this), outer, style = Stroke(outerWidth))
+    }
+    val inner = Brush.linearGradient(
+        0f to ds.accent.copy(alpha = 0.24f),
+        0.48f to Color.Transparent,
+        1f to Color.White.copy(alpha = if (ds.isDark) 0.28f else 0.42f),
+        start = Offset(size.width, 0f),
+        end = Offset(0f, size.height),
+    )
+    val innerWidth = 0.5.dp.toPx()
+    if (size.minDimension > outerWidth * 3f) inset(outerWidth * 1.5f) {
+        drawOutline(shape.createOutline(size, layoutDirection, this), inner, style = Stroke(innerWidth))
+    }
+}
+
+/** 保留旧位置参数与显式 content 调用，新增配置入口仍以 content 为尾随 lambda。 */
+@Composable
+fun AppCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = AppUiTokens.CardCorner,
+    insideMargin: PaddingValues = PaddingValues(0.dp),
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) = AppCard(modifier, cornerRadius, insideMargin, onClick, null, null, null, content)
 
 /** 两态共享连续圆角与内边距；原生按压覆盖与内容保持同一轮廓。 */
 @Composable
@@ -148,12 +339,21 @@ fun AppCard(
     cornerRadius: Dp = AppUiTokens.CardCorner,
     insideMargin: PaddingValues = PaddingValues(0.dp),
     onClick: (() -> Unit)? = null,
+    accentStripColor: Color? = null,
+    cardTintColor: Color? = null,
+    styleOverride: CardAppearanceConfig? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ds = LocalDs.current
     Card(
         onClick = onClick,
-        modifier = modifier.appCardSurface(cornerRadius = cornerRadius, color = ds.card),
+        modifier = modifier.appCardSurface(
+            cornerRadius = cornerRadius,
+            color = ds.card,
+            accentStripColor = accentStripColor,
+            cardTintColor = cardTintColor,
+            styleOverride = styleOverride,
+        ),
         cornerRadius = cornerRadius,
         insideMargin = insideMargin,
         pressFeedbackType = PressFeedbackType.None,

@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -63,10 +64,14 @@ import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.haooz.nexioui.text.NexioText as Text
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.menglimi.gdust.v2.ui.AppCard
+import com.menglimi.gdust.v2.ui.AppMaterialStyle
 import com.menglimi.gdust.v2.ui.AppUiTokens
+import com.menglimi.gdust.v2.ui.CardTextColorMode
+import com.menglimi.gdust.v2.ui.LocalCardAppearance
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
+import com.menglimi.gdust.v2.ui.persistCardAppearanceConfig
 import com.menglimi.gdust.v2.ui.rememberSurfaceBackdrop
 import com.menglimi.gdust.v2.ui.wallpaperRegionSurface
 import com.menglimi.gdust.v2.ui.screens.NexioActionButton
@@ -328,7 +333,17 @@ internal fun ScheduleDisplayDialog(
     onSmartWeekend: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val cardConfig = LocalCardAppearance.current
     ScheduleSheet(show, "课表显示设置", "完成", onDismiss) {
+        AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                ScheduleChoice("卡片外观风格", AppMaterialStyle.entries.map { it to it.label }, cardConfig.style,
+                    onSelect = { persistCardAppearanceConfig(context, cardConfig.copy(style = it)) }, flow = true)
+                ScheduleChoice("课程文字配色", CardTextColorMode.entries.map { it to it.label }, cardConfig.courseTextColor,
+                    onSelect = { persistCardAppearanceConfig(context, cardConfig.copy(courseTextColor = it)) }, flow = true)
+            }
+        }
         AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 ScheduleChoice("卡片字号", listOf(0.85f to "小", 1f to "标准", 1.15f to "大", 1.3f to "特大"),
@@ -351,10 +366,16 @@ internal fun ScheduleDisplayDialog(
 }
 
 @Composable
-private fun <T> ScheduleChoice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+private fun <T> ScheduleChoice(
+    label: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    flow: Boolean = false,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, fontSize = 13.sp, lineHeight = 19.sp, color = LocalDs.current.sub)
-        if (LocalDensity.current.fontScale < 1.3f) {
+        if (!flow && LocalDensity.current.fontScale < 1.3f) {
             SegmentedChoice(options = options, selected = selected, onSelect = onSelect)
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

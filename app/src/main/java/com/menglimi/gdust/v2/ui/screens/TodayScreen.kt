@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,7 +36,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -48,6 +48,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -72,14 +83,23 @@ import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.icon.extended.ExpandLess
 import com.haooz.nexioui.icon.extended.ExpandMore
-import com.haooz.nexioui.material.LocalMaterialNoneEnabled
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText as Text
 import com.menglimi.gdust.v2.data.CalendarInfo
 import com.menglimi.gdust.v2.data.CourseBlock
 import com.menglimi.gdust.v2.data.Repository
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.ui.AppCard
+import com.menglimi.gdust.v2.ui.AppMaterialStyle
+import com.menglimi.gdust.v2.ui.CardAppearanceConfig
+import com.menglimi.gdust.v2.ui.LocalCardAppearance
+import com.menglimi.gdust.v2.ui.LocalWallpaperState
+import com.menglimi.gdust.v2.ui.appCardMaterialAlpha
+import com.menglimi.gdust.v2.ui.readableWallpaperSurfaceAlpha
+import com.menglimi.gdust.v2.ui.textContrast
+import com.menglimi.gdust.v2.ui.wallpaperBackgrounds
+import com.menglimi.gdust.v2.ui.schedule.CourseColors
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
@@ -87,7 +107,6 @@ import com.menglimi.gdust.v2.ui.NexioPageScaffold
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import com.menglimi.gdust.v2.ui.dateContentSlideOffset
 import com.menglimi.gdust.v2.ui.dateSwipe
-import com.menglimi.gdust.v2.ui.hasActiveWallpaper
 import com.menglimi.gdust.v2.ui.wallpaperTextSurface
 import com.menglimi.gdust.v2.ui.todayEndedCourseExpansionKey
 import com.menglimi.gdust.v2.ui.DateCourseStatus as TodayCourseStatus
@@ -195,9 +214,8 @@ fun TodayScreen(
     var shortcutsExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(active) { if (!active) shortcutsExpanded = false }
 
-    // 壁纸下复用 AppCard 的实底降级，避免额外背景被玻璃采样层覆盖。
-    CompositionLocalProvider(LocalMaterialNoneEnabled provides (LocalMaterialNoneEnabled.current || hasActiveWallpaper())) {
-        NexioPageScaffold(
+    // 壁纸采样与文字保护由 AppCard 统一处理，页面沿用全局材质选择。
+    NexioPageScaffold(
             title = "${selectedDate.monthValue}月${selectedDate.dayOfMonth}日 ${ScheduleTimes.dayNames[selectedDate.dayOfWeek.value - 1]}",
             hasBottomBar = true,
             endAction = { backdrop, backdropAlpha, shadowAlpha ->
@@ -265,7 +283,12 @@ fun TodayScreen(
                 }
                 item(key = "today-power") {
                     val odd = reading?.detail?.odd.takeIf { hasPower }
-                    AppCard(Modifier.fillMaxWidth()) {
+                    val powerAccent = when {
+                        odd == null -> ds.accent
+                        odd < store.warnThreshold -> SettingsAccents.Orange
+                        else -> ds.success
+                    }
+                    TodayAppearanceCard(powerAccent, hero = true) {
                         SettingOption(
                             title = "宿舍电量",
                             subtitle = when {
@@ -279,7 +302,7 @@ fun TodayScreen(
                     }
                 }
                 item(key = "today-overview") {
-                    AppCard(Modifier.fillMaxWidth()) {
+                    TodayAppearanceCard(ds.accent, hero = true) {
                         SettingOption(
                             title = "待办事项 · ${pendingTodos.size}",
                             subtitle = if (overdueTodos > 0) "$overdueTodos 项已到期" else
@@ -298,7 +321,6 @@ fun TodayScreen(
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -393,7 +415,7 @@ private fun TodayNextCourse(course: TodayCourse, now: LocalDateTime, date: Local
     val ds = LocalDs.current
     val ongoing = course.statusAt(now, date) == TodayCourseStatus.Ongoing
     val boundary = if (ongoing) course.end else course.start
-    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding), onClick = onOpenSchedule) {
+    TodayAppearanceCard(CourseColors.tint(course.block.name), hero = true, padded = true, onClick = onOpenSchedule) {
         Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(if (ongoing) "正在上课" else "下节课", fontSize = AppUiTokens.CaptionSize,
@@ -440,7 +462,8 @@ private fun TodayTimelineCard(course: TodayCourse, now: LocalDateTime, date: Loc
         TodayCourseStatus.Unknown -> ds.danger
         else -> ds.sub
     }
-    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding), onClick = onOpenSchedule) {
+    TodayAppearanceCard(CourseColors.tint(course.block.name), hero = status == TodayCourseStatus.Ongoing,
+        padded = true, onClick = onOpenSchedule) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(course.block.name, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = ds.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -461,6 +484,68 @@ private fun TodayEmptyCard(title: String, message: String, action: String, onAct
             Text(title, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = ds.text)
             Text(message, fontSize = 14.sp, lineHeight = 21.sp, color = ds.sub)
             Text(action, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ds.accentText)
+        }
+    }
+}
+
+@Composable
+private fun TodayAppearanceCard(
+    accent: Color,
+    hero: Boolean = false,
+    padded: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val cardConfig = LocalCardAppearance.current
+    AppCard(Modifier.fillMaxWidth(), onClick = onClick) {
+        Column(Modifier.fillMaxWidth().todayCardAppearance(cardConfig, accent, hero)
+            .then(if (padded) Modifier.padding(AppUiTokens.CardPadding) else Modifier), content = content)
+    }
+}
+
+@Composable
+private fun Modifier.todayCardAppearance(config: CardAppearanceConfig, accent: Color, hero: Boolean): Modifier {
+    if (config.style != AppMaterialStyle.PAPER_FLAT && config.style != AppMaterialStyle.TINTED_GLASS &&
+        (config.style != AppMaterialStyle.CRYSTAL_RIM || !hero || !config.edgeRim)) return this
+    val ds = LocalDs.current
+    val wallpaperDim = LocalWallpaperState.current?.takeIf { it.bitmap != null }?.dim
+    val tintAlpha = remember(config.style, accent, ds, wallpaperDim) {
+        if (config.style != AppMaterialStyle.TINTED_GLASS) 0f else {
+            val alpha = wallpaperDim?.let {
+                readableWallpaperSurfaceAlpha(ds.card, ds, appCardMaterialAlpha(ds.isDark), it)
+            } ?: 1f
+            val surfaces = wallpaperDim?.let { dim -> wallpaperBackgrounds(ds.isDark, dim).map {
+                ds.card.copy(alpha = alpha).compositeOver(it)
+            } }.orEmpty() + ds.card
+            val foregrounds = listOf(ds.text, ds.sub, ds.accentText, ds.successText, ds.danger)
+            var strength = 0.06f
+            // 在实际底衬的黑白包络上约束新增色晕，原本不足的角色也不能进一步变淡。
+            while (strength > 0f && surfaces.any { surface -> foregrounds.any {
+                textContrast(it, accent.copy(alpha = strength).compositeOver(surface)) <
+                    minOf(4.6f, textContrast(it, surface))
+            } }) strength = (strength - 0.005f).coerceAtLeast(0f)
+            strength
+        }
+    }
+    val shape = remember { ContinuousRoundedRectangle(AppUiTokens.CardCorner) }
+    return clip(shape).drawWithContent {
+        if (config.style == AppMaterialStyle.TINTED_GLASS && tintAlpha > 0f) {
+            drawRect(Brush.linearGradient(listOf(accent.copy(alpha = tintAlpha),
+                accent.copy(alpha = tintAlpha * 0.25f), accent.copy(alpha = 0f)),
+                start = Offset.Zero, end = Offset(size.width, size.height)))
+        }
+        drawContent()
+        if (config.style == AppMaterialStyle.PAPER_FLAT) {
+            val stripHeight = (size.height - 36.dp.toPx()).coerceIn(0f, 72.dp.toPx())
+            drawRoundRect(accent, topLeft = Offset(6.dp.toPx(), 18.dp.toPx()),
+                size = Size(3.5.dp.toPx(), stripHeight), cornerRadius = CornerRadius(1.75.dp.toPx()))
+        } else if (config.style == AppMaterialStyle.CRYSTAL_RIM) {
+            inset(0.75.dp.toPx()) {
+                drawOutline(shape.createOutline(size, layoutDirection, this),
+                    brush = Brush.linearGradient(listOf(Color.White.copy(alpha = if (ds.isDark) 0.52f else 0.76f),
+                        accent.copy(alpha = 0.20f), Color.Transparent, accent.copy(alpha = 0.28f)),
+                        start = Offset.Zero, end = Offset(size.width, size.height)), style = Stroke(0.75.dp.toPx()))
+            }
         }
     }
 }

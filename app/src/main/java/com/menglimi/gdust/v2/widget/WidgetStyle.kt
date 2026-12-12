@@ -5,8 +5,10 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Shader
 import android.util.TypedValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -15,10 +17,22 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.pow
 import com.menglimi.gdust.v2.data.Store
 import com.menglimi.gdust.v2.data.TodoKind
+import com.menglimi.gdust.v2.ui.AppMaterialStyle
+import com.menglimi.gdust.v2.ui.nexioColors
+
+internal data class WidgetPalette(
+    val material: AppMaterialStyle,
+    val dark: Boolean,
+    val accent: Int,
+    val card: Int,
+    val background: Int,
+    val item: Int,
+    val powerCard: Int,
+)
 
 /**
  * Nexio 小部件 tokens：20dp 实底外壳、课程内卡和日夜配色。
- * 数字与文字布局共用字号预算；[glassCard] 保留兼容名称，始终绘制纯色卡面。
+ * 数字与文字布局共用字号预算；材质仅改变实底色与装饰，不采样桌面壁纸。
  */
 object WidgetStyle {
 
@@ -77,6 +91,56 @@ object WidgetStyle {
     fun background(dark: Boolean): Int = if (dark) BACKGROUND_DARK else BACKGROUND_LIGHT
     fun item(dark: Boolean): Int = if (dark) ITEM_DARK else CARD_LIGHT
 
+    internal fun palette(context: Context): WidgetPalette {
+        val store = Store(context)
+        val dark = isDark(context)
+        val material = AppMaterialStyle.fromKey(store.uiStyle)
+        val seed = if (store.monetEnabled) {
+            runCatching { Color(context.getColor(android.R.color.system_accent1_500)) }.getOrNull()
+        } else null
+        val accent = nexioColors(dark, seed).primary.toArgb()
+        fun surface(base: Int, tint: Float): Int = readableSurface(when (material) {
+            AppMaterialStyle.TINTED_GLASS -> blend(accent, base, tint)
+            else -> base
+        }, dark)
+        val card = when (material) {
+            AppMaterialStyle.CRYSTAL_RIM -> if (dark) 0xFF14171C.toInt() else 0xFFFDFEFF.toInt()
+            AppMaterialStyle.PAPER_FLAT -> if (dark) 0xFF242320.toInt() else 0xFFFFFBF2.toInt()
+            else -> card(dark)
+        }
+        val background = when (material) {
+            AppMaterialStyle.CRYSTAL_RIM -> if (dark) 0xFF0F1216.toInt() else 0xFFF0F3F8.toInt()
+            AppMaterialStyle.PAPER_FLAT -> if (dark) 0xFF191A18.toInt() else 0xFFF3EFE6.toInt()
+            else -> background(dark)
+        }
+        val item = when (material) {
+            AppMaterialStyle.CRYSTAL_RIM -> if (dark) 0xFF252A32.toInt() else CARD_LIGHT
+            AppMaterialStyle.PAPER_FLAT -> if (dark) 0xFF302F2B.toInt() else 0xFFFFFDF8.toInt()
+            else -> item(dark)
+        }
+        val powerCard = if (material == AppMaterialStyle.CRYSTAL_RIM || material == AppMaterialStyle.PAPER_FLAT)
+            card else if (dark) POWER_CARD_DARK else CARD_LIGHT
+        return WidgetPalette(material, dark, accent,
+            surface(card, 0.035f), surface(background, 0.045f), surface(item, 0.02f), surface(powerCard, 0.035f))
+    }
+
+    /** 复用既有文字色；极淡染色也须守住辅助字和强调字的 4.5:1 对比度。 */
+    private fun readableSurface(base: Int, dark: Boolean): Int {
+        val foregrounds = listOf(text(dark).toArgb(), sub(dark).toArgb(), muted(dark).toArgb(),
+            accentText(dark), dangerText(dark))
+        val target = if (dark) TEXT_LIGHT else CARD_LIGHT
+        return (0..100).asSequence().map { blend(target, base, it / 100f) }
+            .first { color -> foregrounds.all { contrastRatio(it, color) >= 4.5 } }
+    }
+
+    internal fun informationAccent(base: Int, palette: WidgetPalette): Int {
+        if (palette.material != AppMaterialStyle.PAPER_FLAT) return base
+        val target = if (palette.dark) CARD_LIGHT else TEXT_LIGHT
+        val surfaces = listOf(palette.card, palette.background, palette.item, statusBackground(palette.dark, false))
+        return (0..100).asSequence().map { blend(target, base, it / 100f) }
+            .first { color -> surfaces.all { contrastRatio(color, it) >= 3.0 } }
+    }
+
     fun todoType(kind: TodoKind, dark: Boolean): Int = when (kind) {
         TodoKind.EXAM -> if (dark) 0xFFB99AFF.toInt() else 0xFF9B6BFF.toInt()
         TodoKind.HOMEWORK -> if (dark) 0xFFFFB96B.toInt() else 0xFFFF9F43.toInt()
@@ -134,9 +198,47 @@ object WidgetStyle {
     /** 强调色柔和实底（节次胶囊 / 类型徽章 / 切换钮激活态）。 */
     fun accentSoft(dark: Boolean): Color = Color(statusBackground(dark, false))
 
-    /** 卡底 bitmap：兼容旧调用名，但始终绘制纯色实底圆角卡。 */
-    fun glassCard(context: Context, widthPx: Int, heightPx: Int, radiusPx: Float): Bitmap =
-        solidCard(if (isDark(context)) CARD_DARK else CARD_LIGHT, widthPx, heightPx, radiusPx)
+    /** 兼容旧入口；外壳始终实底，极光细边与暖纸色标直接绘入同一张 bitmap。 */
+    fun glassCard(context: Context, widthPx: Int, heightPx: Int, radiusPx: Float): Bitmap {
+        val palette = palette(context)
+        return materialCard(palette, palette.card, widthPx, heightPx, radiusPx, context.resources.displayMetrics.density)
+    }
+
+    internal fun materialCard(
+        palette: WidgetPalette,
+        color: Int,
+        widthPx: Int,
+        heightPx: Int,
+        radiusPx: Float,
+        density: Float,
+    ): Bitmap {
+        val bitmap = solidCard(color, widthPx, heightPx, radiusPx)
+        val canvas = Canvas(bitmap)
+        val width = bitmap.width.toFloat()
+        val height = bitmap.height.toFloat()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        when (palette.material) {
+            AppMaterialStyle.CRYSTAL_RIM -> {
+                val stroke = density * 0.8f
+                val inset = stroke / 2f
+                val neutral = if (palette.dark) CARD_LIGHT else TEXT_LIGHT
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = stroke
+                paint.shader = LinearGradient(0f, 0f, width, height,
+                    intArrayOf(blend(palette.accent, color, 0.35f), blend(neutral, color, 0.14f),
+                        blend(palette.accent, color, 0.2f)), null, Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(inset, inset, width - inset, height - inset,
+                    (radiusPx - inset).coerceAtLeast(0f), (radiusPx - inset).coerceAtLeast(0f), paint)
+            }
+            AppMaterialStyle.PAPER_FLAT -> {
+                val top = minOf(radiusPx, height / 3f)
+                paint.color = informationAccent(palette.accent, palette)
+                canvas.drawRoundRect(3f * density, top, 5f * density, height - top, density, density, paint)
+            }
+            else -> Unit
+        }
+        return bitmap
+    }
 
     fun solidCard(color: Int, widthPx: Int, heightPx: Int, radiusPx: Float): Bitmap {
         val width = widthPx.coerceAtLeast(1)

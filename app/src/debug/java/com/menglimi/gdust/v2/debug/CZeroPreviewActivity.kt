@@ -67,6 +67,10 @@ import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
 import com.haooz.nexioui.scaffold.Scaffold as NexioScaffold
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.menglimi.gdust.v2.ui.AppMaterialStyle
+import com.menglimi.gdust.v2.ui.CardAppearanceConfig
+import com.menglimi.gdust.v2.ui.CardRefractionLevel
+import com.menglimi.gdust.v2.ui.CardTextColorMode
+import com.menglimi.gdust.v2.ui.LocalCardAppearance
 import com.menglimi.gdust.v2.ui.AppThemeMode
 import com.menglimi.gdust.v2.ui.AppWallpaperBackground
 import com.menglimi.gdust.v2.ui.AppWallpaperLayer
@@ -136,7 +140,7 @@ class CZeroPreviewActivity : ComponentActivity() {
                 key(
                     request.revision, request.screen, request.kind, request.shape,
                     request.width, request.height, request.section,
-                    request.material.key, request.theme.key, request.wallpaper,
+                    request.material.key, request.cardAppearance, request.theme.key, request.wallpaper,
                 ) {
                     NexioAppTheme {
                         val wallpaper = remember(request.wallpaper) {
@@ -192,10 +196,16 @@ private class PreviewContext(base: Context) : ContextWrapper(base) {
         if (name == "gdust_cache") cache else super.getSharedPreferences("czero_preview_$name", mode)
 
     fun setAppearance(request: PreviewRequest, restored: Bundle? = null) {
+        val appearance = request.cardAppearance
         cache.edit()
             .putString("ui_style", restored?.getString("preview_material") ?: request.material.key)
             .putString("theme_mode", restored?.getString("preview_theme") ?: request.theme.key)
             .putBoolean("monet_enabled", restored?.getBoolean("preview_monet", false) ?: false)
+            .putString("card_refraction", restored?.getString("preview_card_refraction") ?: appearance.refraction.key)
+            .putBoolean("card_edge_rim", restored?.getBoolean("preview_card_edge_rim", appearance.edgeRim) ?: appearance.edgeRim)
+            .putFloat("card_blur_px", restored?.getFloat("preview_card_blur_px", appearance.cardBlurPx) ?: appearance.cardBlurPx)
+            .putFloat("card_surface_alpha", restored?.getFloat("preview_card_surface_alpha", appearance.cardSurfaceAlpha) ?: appearance.cardSurfaceAlpha)
+            .putString("card_text_color", restored?.getString("preview_card_text_color") ?: appearance.courseTextColor.key)
             .apply()
     }
 
@@ -203,6 +213,11 @@ private class PreviewContext(base: Context) : ContextWrapper(base) {
         outState.putString("preview_material", cache.getString("ui_style", AppMaterialStyle.SOFT.key))
         outState.putString("preview_theme", cache.getString("theme_mode", AppThemeMode.SYSTEM.key))
         outState.putBoolean("preview_monet", cache.getBoolean("monet_enabled", false))
+        outState.putString("preview_card_refraction", cache.getString("card_refraction", CardRefractionLevel.DEFAULT.key))
+        outState.putBoolean("preview_card_edge_rim", cache.getBoolean("card_edge_rim", true))
+        outState.putFloat("preview_card_blur_px", cache.getFloat("card_blur_px", CardAppearanceConfig.DEFAULT_CARD_BLUR_PX))
+        outState.putFloat("preview_card_surface_alpha", cache.getFloat("card_surface_alpha", CardAppearanceConfig.DEFAULT_CARD_SURFACE_ALPHA))
+        outState.putString("preview_card_text_color", cache.getString("card_text_color", CardTextColorMode.COLORFUL.key))
     }
 }
 
@@ -212,6 +227,11 @@ private class PreviewAppearancePreferences(private val delegate: SharedPreferenc
         "ui_style" to AppMaterialStyle.SOFT.key,
         "theme_mode" to AppThemeMode.SYSTEM.key,
         "monet_enabled" to false,
+        "card_refraction" to CardRefractionLevel.DEFAULT.key,
+        "card_edge_rim" to true,
+        "card_blur_px" to CardAppearanceConfig.DEFAULT_CARD_BLUR_PX,
+        "card_surface_alpha" to CardAppearanceConfig.DEFAULT_CARD_SURFACE_ALPHA,
+        "card_text_color" to CardTextColorMode.COLORFUL.key,
     )
     private val values = defaults.toMutableMap()
     private val listeners = mutableSetOf<SharedPreferences.OnSharedPreferenceChangeListener>()
@@ -221,6 +241,9 @@ private class PreviewAppearancePreferences(private val delegate: SharedPreferenc
 
     override fun getBoolean(key: String, defValue: Boolean): Boolean =
         if (key in defaults) values[key] as? Boolean ?: defValue else delegate.getBoolean(key, defValue)
+
+    override fun getFloat(key: String, defValue: Float): Float =
+        if (key in defaults) values[key] as? Float ?: defValue else delegate.getFloat(key, defValue)
 
     override fun contains(key: String): Boolean = key in defaults || delegate.contains(key)
 
@@ -255,7 +278,9 @@ private class PreviewAppearancePreferences(private val delegate: SharedPreferenc
         }
         override fun putInt(key: String, value: Int): SharedPreferences.Editor = apply { editor.putInt(key, value) }
         override fun putLong(key: String, value: Long): SharedPreferences.Editor = apply { editor.putLong(key, value) }
-        override fun putFloat(key: String, value: Float): SharedPreferences.Editor = apply { editor.putFloat(key, value) }
+        override fun putFloat(key: String, value: Float): SharedPreferences.Editor = apply {
+            if (key in defaults) pending[key] = value else editor.putFloat(key, value)
+        }
         override fun remove(key: String): SharedPreferences.Editor = apply {
             if (key in defaults) pending[key] = defaults.getValue(key) else editor.remove(key)
         }
@@ -285,7 +310,7 @@ private class PreviewAppearancePreferences(private val delegate: SharedPreferenc
 private val mainPages = listOf("today", "schedule", "power", "todo")
 private val previewPages = mainPages + listOf("history", "widgets", "settings", "permission_settings", "profile", "about", "widget_render", "term_import", "identity", "identity_pending", "birthday", "desktop", "learning_result", "schedule_loading", "services", "service_status", "chx_entry", "chx_courses", "notices", "ai", "ai_settings", "login", "surfaces")
 
-/** Intent：material=soft|liquid|frosted|none；主题依次读取 theme、theme_mode、boolean dark，默认 SYSTEM；wallpaper=none|demo（contrast 别名）。 */
+/** Intent：screen/route；material 支持全部 AppMaterialStyle；card_* 光学参数仅驻留隔离内存，主题默认 SYSTEM。 */
 private data class PreviewRequest(
     val screen: String = "today",
     val kind: String = "schedule",
@@ -294,34 +319,54 @@ private data class PreviewRequest(
     val height: Int = 0,
     val section: String? = null,
     val material: AppMaterialStyle = AppMaterialStyle.SOFT,
+    val cardAppearance: CardAppearanceConfig = CardAppearanceConfig(style = material),
     val theme: AppThemeMode = AppThemeMode.SYSTEM,
     val wallpaper: String = "none",
     val revision: Int = 0,
 ) {
     companion object {
-        fun from(intent: Intent) = PreviewRequest(
-            screen = intent.getStringExtra("screen")?.lowercase(Locale.ROOT)
-                ?.let { if (it == "cards") "surfaces" else it }
-                ?.takeIf { it in previewPages } ?: "today",
-            kind = intent.getStringExtra("kind")?.lowercase(Locale.ROOT)
-                ?.takeIf { it in listOf("schedule", "power", "todo") } ?: "schedule",
-            shape = intent.getStringExtra("shape")?.lowercase(Locale.ROOT)
-                ?.takeIf { it in listOf("wide", "medium", "tall", "row") } ?: "wide",
-            width = intent.getIntExtra("width", 0).takeIf { it in 57..420 } ?: 0,
-            height = intent.getIntExtra("height", 0).takeIf { it in 48..600 } ?: 0,
-            section = intent.getStringExtra("section"),
-            material = AppMaterialStyle.fromKey(intent.getStringExtra("material")),
-            theme = (intent.getStringExtra("theme") ?: intent.getStringExtra("theme_mode"))?.let {
-                AppThemeMode.fromKey(it)
-            } ?: if (intent.hasExtra("dark")) {
-                if (intent.getBooleanExtra("dark", false)) AppThemeMode.DARK else AppThemeMode.LIGHT
-            } else AppThemeMode.SYSTEM,
-            wallpaper = when (intent.getStringExtra("wallpaper")?.lowercase(Locale.ROOT)) {
-                "demo", "contrast" -> "demo"
-                "calm" -> "calm"
-                else -> "none"
-            },
-        )
+        fun from(intent: Intent): PreviewRequest {
+            val route = (intent.getStringExtra("screen") ?: intent.getStringExtra("route"))?.lowercase(Locale.ROOT)
+            val material = AppMaterialStyle.fromKey(intent.getStringExtra("material"))
+            fun boundedFloat(key: String, default: Float, min: Float, max: Float): Float =
+                intent.getFloatExtra(key, default).takeIf { it.isFinite() }?.coerceIn(min, max) ?: default
+            return PreviewRequest(
+                screen = when (route) {
+                    "cards" -> "surfaces"
+                    "appearance_editor" -> "settings"
+                    else -> route?.takeIf { it in previewPages } ?: "today"
+                },
+                kind = intent.getStringExtra("kind")?.lowercase(Locale.ROOT)
+                    ?.takeIf { it in listOf("schedule", "power", "todo") } ?: "schedule",
+                shape = intent.getStringExtra("shape")?.lowercase(Locale.ROOT)
+                    ?.takeIf { it in listOf("wide", "medium", "tall", "row") } ?: "wide",
+                width = intent.getIntExtra("width", 0).takeIf { it in 57..420 } ?: 0,
+                height = intent.getIntExtra("height", 0).takeIf { it in 48..600 } ?: 0,
+                section = if (route == "appearance_editor") "material"
+                    else intent.getStringExtra("open_section") ?: intent.getStringExtra("section"),
+                material = material,
+                cardAppearance = CardAppearanceConfig(
+                    style = material,
+                    refraction = CardRefractionLevel.fromKey(intent.getStringExtra("card_refraction")),
+                    edgeRim = intent.getBooleanExtra("card_edge_rim", true),
+                    cardBlurPx = boundedFloat("card_blur_px", CardAppearanceConfig.DEFAULT_CARD_BLUR_PX,
+                        CardAppearanceConfig.MIN_CARD_BLUR_PX, CardAppearanceConfig.MAX_CARD_BLUR_PX),
+                    cardSurfaceAlpha = boundedFloat("card_surface_alpha", CardAppearanceConfig.DEFAULT_CARD_SURFACE_ALPHA,
+                        CardAppearanceConfig.MIN_CARD_SURFACE_ALPHA, CardAppearanceConfig.MAX_CARD_SURFACE_ALPHA),
+                    courseTextColor = CardTextColorMode.fromKey(intent.getStringExtra("card_text_color")),
+                ),
+                theme = (intent.getStringExtra("theme") ?: intent.getStringExtra("theme_mode"))?.let {
+                    AppThemeMode.fromKey(it)
+                } ?: if (intent.hasExtra("dark")) {
+                    if (intent.getBooleanExtra("dark", false)) AppThemeMode.DARK else AppThemeMode.LIGHT
+                } else AppThemeMode.SYSTEM,
+                wallpaper = when (intent.getStringExtra("wallpaper")?.lowercase(Locale.ROOT)) {
+                    "demo", "contrast" -> "demo"
+                    "calm" -> "calm"
+                    else -> "none"
+                },
+            )
+        }
     }
 }
 
@@ -374,8 +419,13 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
         mutableStateOf(mainPages.indexOf(request.screen).coerceAtLeast(0))
     }
     val openSection = rememberSaveable(request.revision, request.section) { mutableStateOf(request.section) }
-    val settingsCategory = rememberSaveable(request.revision, request.screen) {
-        mutableStateOf<String?>(if (request.screen == "service_status") "账号与服务" else null)
+    val settingsCategory = rememberSaveable(request.revision, request.screen, request.section) {
+        mutableStateOf<String?>(when {
+            request.screen == "service_status" -> "账号与服务"
+            // SettingsScreen 已接收展开键；离线模式是否开放画廊仍由生产页面决定。
+            request.screen == "settings" && request.section == "material" -> "外观与数据"
+            else -> null
+        })
     }
     var aiMessages by remember { mutableStateOf<List<AiChatLine>>(emptyList()) }
     var chatInputFocused by remember { mutableStateOf(false) }
@@ -596,6 +646,7 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
 @Composable
 private fun OfflineCardPreview(request: PreviewRequest, onBack: () -> Unit) {
     val ds = LocalDs.current
+    val appearance = LocalCardAppearance.current
     var clicks by rememberSaveable { mutableStateOf(0) }
     NexioPageScaffold(title = "离线卡片预览", onBack = onBack) { contentPadding, _, _ ->
         Column(
@@ -607,7 +658,9 @@ private fun OfflineCardPreview(request: PreviewRequest, onBack: () -> Unit) {
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "${request.material.key} · ${if (ds.isDark) "DARK" else "LIGHT"} · ${request.wallpaper}",
+                "${appearance.style.key} · ${if (ds.isDark) "DARK" else "LIGHT"} · ${request.wallpaper}\n" +
+                    "折射 ${appearance.refraction.key} · 边光 ${appearance.edgeRim} · 模糊 ${appearance.cardBlurPx}px\n" +
+                    "底衬 ${appearance.cardSurfaceAlpha} · 文字 ${appearance.courseTextColor.key}",
                 fontSize = 13.sp,
                 color = ds.sub,
                 modifier = Modifier.background(ds.bg).padding(8.dp),

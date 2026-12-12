@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +35,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -63,7 +75,15 @@ import com.menglimi.gdust.v2.data.Todo
 import com.menglimi.gdust.v2.data.TodoKind
 import com.menglimi.gdust.v2.data.classifyNotificationTodo
 import com.menglimi.gdust.v2.data.groupTodos
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.ui.AppCard
+import com.menglimi.gdust.v2.ui.AppMaterialStyle
+import com.menglimi.gdust.v2.ui.LocalCardAppearance
+import com.menglimi.gdust.v2.ui.LocalWallpaperState
+import com.menglimi.gdust.v2.ui.appCardMaterialAlpha
+import com.menglimi.gdust.v2.ui.readableWallpaperSurfaceAlpha
+import com.menglimi.gdust.v2.ui.textContrast
+import com.menglimi.gdust.v2.ui.wallpaperBackgrounds
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
@@ -236,7 +256,7 @@ fun TodoScreen(
             verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
         ) {
             item(key = "todo-heading") {
-                AppCard(Modifier.fillMaxWidth()) {
+                TodoAppearanceCard(LocalDs.current.accent, emphasize = false) {
                     SettingOption(title = "待完成 ${groups.pendingCount}", subtitle = "已完成 ${groups.completed.size} 项")
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp)) {
                         val density = LocalDensity.current
@@ -406,14 +426,16 @@ private fun TodoGroupHeading(title: String, count: Int, suffix: String = "") {
 private fun TodoItemCard(item: Todo, onToggle: (Boolean) -> Unit, onDelete: () -> Unit, highlighted: Boolean = false) {
     val ds = LocalDs.current
     val haptic = LocalHapticFeedback.current
-    val overdue = !item.done && item.dueAt in 1 until System.currentTimeMillis()
+    val now = System.currentTimeMillis()
+    val overdue = !item.done && item.dueAt in 1 until now
+    val urgent = !item.done && item.dueAt in now..(now + 24 * 60 * 60 * 1_000L)
     val label = when (item.kind) {
         TodoKind.EXAM -> "考试"
         TodoKind.HOMEWORK -> "作业"
         TodoKind.GENERAL -> "事项"
     }
-    AppCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().background(ds.card).padding(AppUiTokens.CardPadding),
+    TodoAppearanceCard(if (overdue) ds.danger else ds.accent, emphasize = overdue || urgent) {
+        Row(Modifier.fillMaxWidth().padding(AppUiTokens.CardPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.weight(1f).heightIn(min = 48.dp)
@@ -457,9 +479,64 @@ private fun TodoItemCard(item: Todo, onToggle: (Boolean) -> Unit, onDelete: () -
                 "${if (overdue) "已逾期 · " else ""}${if (item.kind == TodoKind.EXAM) "考试时间" else "截止"} · ${dueFormat.format(Date(item.dueAt))}",
             fontSize = 14.sp, lineHeight = 21.sp,
             color = if (overdue) ds.danger else ds.sub,
-            modifier = Modifier.fillMaxWidth().background(ds.card)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         )
+    }
+}
+
+@Composable
+private fun TodoAppearanceCard(accent: Color, emphasize: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    AppCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().todoCardAppearance(accent, emphasize), content = content)
+    }
+}
+
+@Composable
+private fun Modifier.todoCardAppearance(accent: Color, emphasize: Boolean): Modifier {
+    val cardConfig = LocalCardAppearance.current
+    if ((cardConfig.style != AppMaterialStyle.PAPER_FLAT || !emphasize) &&
+        cardConfig.style != AppMaterialStyle.TINTED_GLASS &&
+        (cardConfig.style != AppMaterialStyle.CRYSTAL_RIM || !cardConfig.edgeRim)) return this
+    val ds = LocalDs.current
+    val wallpaperDim = LocalWallpaperState.current?.takeIf { it.bitmap != null }?.dim
+    val tintAlpha = remember(cardConfig.style, accent, ds, wallpaperDim) {
+        if (cardConfig.style != AppMaterialStyle.TINTED_GLASS) 0f else {
+            val alpha = wallpaperDim?.let {
+                readableWallpaperSurfaceAlpha(ds.card, ds, appCardMaterialAlpha(ds.isDark), it)
+            } ?: 1f
+            val surfaces = wallpaperDim?.let { dim -> wallpaperBackgrounds(ds.isDark, dim).map {
+                ds.card.copy(alpha = alpha).compositeOver(it)
+            } }.orEmpty() + ds.card
+            val foregrounds = listOf(ds.text, ds.sub, ds.accentText, ds.danger)
+            var strength = 0.06f
+            // 状态色只晕染底面，不降低正文、到期提示和定位文字的可读性。
+            while (strength > 0f && surfaces.any { surface -> foregrounds.any {
+                textContrast(it, accent.copy(alpha = strength).compositeOver(surface)) <
+                    minOf(4.6f, textContrast(it, surface))
+            } }) strength = (strength - 0.005f).coerceAtLeast(0f)
+            strength
+        }
+    }
+    val shape = remember { ContinuousRoundedRectangle(AppUiTokens.CardCorner) }
+    return clip(shape).drawWithContent {
+        if (cardConfig.style == AppMaterialStyle.TINTED_GLASS && tintAlpha > 0f) {
+            drawRect(Brush.linearGradient(listOf(accent.copy(alpha = tintAlpha),
+                accent.copy(alpha = tintAlpha * 0.25f), accent.copy(alpha = 0f)),
+                start = Offset.Zero, end = Offset(size.width, size.height)))
+        }
+        drawContent()
+        if (cardConfig.style == AppMaterialStyle.PAPER_FLAT && emphasize) {
+            val stripHeight = (size.height - 36.dp.toPx()).coerceIn(0f, 72.dp.toPx())
+            drawRoundRect(accent, topLeft = Offset(6.dp.toPx(), 18.dp.toPx()),
+                size = Size(3.5.dp.toPx(), stripHeight), cornerRadius = CornerRadius(1.75.dp.toPx()))
+        } else if (cardConfig.style == AppMaterialStyle.CRYSTAL_RIM) {
+            inset(0.75.dp.toPx()) {
+                drawOutline(shape.createOutline(size, layoutDirection, this),
+                    brush = Brush.linearGradient(listOf(Color.White.copy(alpha = if (ds.isDark) 0.52f else 0.76f),
+                        accent.copy(alpha = 0.20f), Color.Transparent, accent.copy(alpha = 0.28f)),
+                        start = Offset.Zero, end = Offset(size.width, size.height)), style = Stroke(0.75.dp.toPx()))
+            }
+        }
     }
 }
 

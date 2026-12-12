@@ -5,8 +5,11 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.util.TypedValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -36,6 +39,9 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.menglimi.gdust.v2.widget.WidgetStyle.Type
+
+private val LocalWidgetPalette = staticCompositionLocalOf<WidgetPalette?> { null }
+internal enum class WidgetSurface { CARD, LIST, POWER }
 
 /** Nexio 小部件共享容器与文字；生产和应用内预览使用同一套 Glance 布局。 */
 abstract class GdustGlanceWidget : GlanceAppWidget() {
@@ -155,24 +161,42 @@ internal fun textColor(dark: Boolean) = fixedColor(WidgetStyle.text(dark))
 internal fun subColor(dark: Boolean) = fixedColor(WidgetStyle.sub(dark))
 internal fun mutedColor(dark: Boolean) = fixedColor(WidgetStyle.muted(dark))
 internal fun dangerColor() = c(Color(WidgetStyle.dangerText(false)), Color(WidgetStyle.dangerText(true)))
-internal fun itemColor(dark: Boolean) = fixedColor(Color(WidgetStyle.item(dark)))
+@Composable
+internal fun widgetPalette(): WidgetPalette =
+    LocalWidgetPalette.current ?: WidgetStyle.palette(LocalContext.current)
+
+@Composable
+internal fun informationAccent(color: Color): ColorProvider =
+    fixedColor(Color(WidgetStyle.informationAccent(color.toArgb(), widgetPalette())))
+
+@Composable
+internal fun itemColor(dark: Boolean) = fixedColor(Color(
+    LocalWidgetPalette.current?.takeIf { it.dark == dark }?.item ?: WidgetStyle.item(dark),
+))
 
 /** 实底卡容器；整卡进入对应页面，内部待办完成动作保留自己的点击行为。 */
 @Composable
 internal fun SolidCard(
     openTab: Int,
     padding: Dp = widgetLayout().padding,
-    backgroundColor: Int? = null,
+    surface: WidgetSurface = WidgetSurface.CARD,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val size = LocalSize.current
     val density = context.resources.displayMetrics.density
-    val bmp = WidgetStyle.solidCard(
-        backgroundColor ?: WidgetStyle.card(WidgetStyle.isDark(context)),
+    val palette = widgetPalette()
+    val bmp = WidgetStyle.materialCard(
+        palette,
+        when (surface) {
+            WidgetSurface.CARD -> palette.card
+            WidgetSurface.LIST -> palette.background
+            WidgetSurface.POWER -> palette.powerCard
+        },
         (size.width.value * density).toInt(),
         (size.height.value * density).toInt(),
         WidgetStyle.radius.value * density,
+        density,
     )
     Box(modifier = GlanceModifier.fillMaxSize()
         .background(ImageProvider(bmp), ContentScale.FillBounds)
@@ -186,5 +210,8 @@ internal fun SolidCard(
 @Composable
 internal fun RefreshAware(content: @Composable () -> Unit) {
     val refresh = currentState<Preferences>()[WIDGET_REFRESH_VERSION] ?: 0L
-    key(refresh) { content() }
+    key(refresh) {
+        val palette = WidgetStyle.palette(LocalContext.current)
+        CompositionLocalProvider(LocalWidgetPalette provides palette) { content() }
+    }
 }

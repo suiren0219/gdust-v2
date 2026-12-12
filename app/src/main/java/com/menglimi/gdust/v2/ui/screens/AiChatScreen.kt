@@ -40,6 +40,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -76,7 +86,15 @@ import com.menglimi.gdust.v2.data.readIncomingFile
 import com.menglimi.gdust.v2.data.Todo
 import com.menglimi.gdust.v2.data.UniversityKnowledge
 import com.menglimi.gdust.v2.data.buildStudentContext
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.ui.AppCard
+import com.menglimi.gdust.v2.ui.AppMaterialStyle
+import com.menglimi.gdust.v2.ui.LocalCardAppearance
+import com.menglimi.gdust.v2.ui.LocalWallpaperState
+import com.menglimi.gdust.v2.ui.appCardMaterialAlpha
+import com.menglimi.gdust.v2.ui.readableWallpaperSurfaceAlpha
+import com.menglimi.gdust.v2.ui.textContrast
+import com.menglimi.gdust.v2.ui.wallpaperBackgrounds
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
@@ -560,7 +578,58 @@ private fun historyTime(time: Long): String =
 
 @Composable
 private fun AiInfoCard(title: String, summary: String? = null) {
-    AppCard(Modifier.fillMaxWidth()) { SettingOption(title, summary) }
+    AppCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().aiCardAppearance()) { SettingOption(title, summary) }
+    }
+}
+
+@Composable
+private fun Modifier.aiCardAppearance(): Modifier {
+    val cardConfig = LocalCardAppearance.current
+    if (cardConfig.style != AppMaterialStyle.PAPER_FLAT && cardConfig.style != AppMaterialStyle.TINTED_GLASS &&
+        (cardConfig.style != AppMaterialStyle.CRYSTAL_RIM || !cardConfig.edgeRim)) return this
+    val ds = LocalDs.current
+    val accent = if (cardConfig.style == AppMaterialStyle.TINTED_GLASS) SettingsAccents.Purple else ds.accent
+    val wallpaperDim = LocalWallpaperState.current?.takeIf { it.bitmap != null }?.dim
+    val tintAlpha = remember(cardConfig.style, accent, ds, wallpaperDim) {
+        if (cardConfig.style != AppMaterialStyle.TINTED_GLASS) 0f else {
+            val alpha = wallpaperDim?.let {
+                readableWallpaperSurfaceAlpha(ds.card, ds, appCardMaterialAlpha(ds.isDark), it)
+            } ?: 1f
+            val surfaces = wallpaperDim?.let { dim -> wallpaperBackgrounds(ds.isDark, dim).map {
+                ds.card.copy(alpha = alpha).compositeOver(it)
+            } }.orEmpty() + ds.card
+            val foregrounds = listOf(ds.text, ds.sub)
+            var strength = 0.06f
+            // 色晕位于文字下层，并按深浅色壁纸包络收敛到可读强度。
+            while (strength > 0f && surfaces.any { surface -> foregrounds.any {
+                textContrast(it, accent.copy(alpha = strength).compositeOver(surface)) <
+                    minOf(4.6f, textContrast(it, surface))
+            } }) strength = (strength - 0.005f).coerceAtLeast(0f)
+            strength
+        }
+    }
+    val shape = remember { ContinuousRoundedRectangle(AppUiTokens.CardCorner) }
+    return clip(shape).drawWithContent {
+        if (cardConfig.style == AppMaterialStyle.TINTED_GLASS && tintAlpha > 0f) {
+            drawRect(Brush.linearGradient(listOf(accent.copy(alpha = tintAlpha),
+                accent.copy(alpha = tintAlpha * 0.25f), accent.copy(alpha = 0f)),
+                start = Offset.Zero, end = Offset(size.width, size.height)))
+        }
+        drawContent()
+        if (cardConfig.style == AppMaterialStyle.PAPER_FLAT) {
+            val stripHeight = (size.height - 36.dp.toPx()).coerceIn(0f, 72.dp.toPx())
+            drawRoundRect(accent, topLeft = Offset(6.dp.toPx(), 18.dp.toPx()),
+                size = Size(3.5.dp.toPx(), stripHeight), cornerRadius = CornerRadius(1.75.dp.toPx()))
+        } else if (cardConfig.style == AppMaterialStyle.CRYSTAL_RIM) {
+            inset(0.75.dp.toPx()) {
+                drawOutline(shape.createOutline(size, layoutDirection, this),
+                    brush = Brush.linearGradient(listOf(Color.White.copy(alpha = if (ds.isDark) 0.52f else 0.76f),
+                        accent.copy(alpha = 0.20f), Color.Transparent, accent.copy(alpha = 0.28f)),
+                        start = Offset.Zero, end = Offset(size.width, size.height)), style = Stroke(0.75.dp.toPx()))
+            }
+        }
+    }
 }
 
 @Composable
@@ -572,24 +641,26 @@ private fun AiMessageBubble(line: AiChatLine) {
     val foreground = if (mine) Color.White else ds.text
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         AppCard(Modifier.fillMaxWidth(if (mine) 0.9f else 1f).widthIn(max = 620.dp)) {
-            Column(Modifier.fillMaxWidth().background(if (mine) ds.primaryAction else ds.card)
-                .padding(AppUiTokens.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (mine) "我" else "AI 助手", fontSize = AppUiTokens.CaptionSize,
-                    fontWeight = FontWeight.Medium, color = foreground)
-                SelectionContainer {
-                    Text(display.text, fontSize = 17.sp, lineHeight = 25.sp, color = foreground)
+            Column(Modifier.fillMaxWidth().then(if (mine) Modifier else Modifier.aiCardAppearance())) {
+                Column(Modifier.fillMaxWidth().then(if (mine) Modifier.background(ds.primaryAction) else Modifier)
+                    .padding(AppUiTokens.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (mine) "我" else "AI 助手", fontSize = AppUiTokens.CaptionSize,
+                        fontWeight = FontWeight.Medium, color = foreground)
+                    SelectionContainer {
+                        Text(display.text, fontSize = 17.sp, lineHeight = 25.sp, color = foreground)
+                    }
                 }
-            }
-            display.attachment?.let { name ->
-                Column(Modifier.fillMaxWidth().background(ds.card)) {
-                    SettingOption("引用附件", name, detail = if (expanded) "收起" else "查看",
-                        onClick = { expanded = !expanded })
-                    CardExpand(expanded) {
-                        SelectionContainer {
-                            Text(display.reference.ifBlank { "历史仅保存附件摘要。" },
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)
-                                    .verticalScroll(rememberScrollState()).padding(16.dp),
-                                fontSize = 14.sp, lineHeight = 21.sp, color = ds.text)
+                display.attachment?.let { name ->
+                    Column(Modifier.fillMaxWidth().then(if (mine) Modifier.background(ds.card) else Modifier)) {
+                        SettingOption("引用附件", name, detail = if (expanded) "收起" else "查看",
+                            onClick = { expanded = !expanded })
+                        CardExpand(expanded) {
+                            SelectionContainer {
+                                Text(display.reference.ifBlank { "历史仅保存附件摘要。" },
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)
+                                        .verticalScroll(rememberScrollState()).padding(16.dp),
+                                    fontSize = 14.sp, lineHeight = 21.sp, color = ds.text)
+                            }
                         }
                     }
                 }

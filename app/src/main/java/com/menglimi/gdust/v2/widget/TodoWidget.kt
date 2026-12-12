@@ -44,9 +44,9 @@ class TodoWidget : GdustGlanceWidget() {
     }
 }
 
-private fun todoTypeBar(todo: Todo): ColorProvider = c(
-    Color(WidgetStyle.todoType(todo.kind, false)), Color(WidgetStyle.todoType(todo.kind, true)),
-)
+@Composable
+private fun todoTypeBar(todo: Todo): ColorProvider =
+    informationAccent(Color(WidgetStyle.todoType(todo.kind, dark())))
 
 private fun todoDue(item: WidgetPresentation.WidgetTodo): String =
     if (item.overdue && !item.dueLabel.startsWith("逾期")) "逾期 · ${item.dueLabel}" else item.dueLabel
@@ -90,7 +90,7 @@ private fun TodoWide(items: List<WidgetPresentation.WidgetTodo>) {
         TodoFocus(items)
         return
     }
-    SolidCard(openTab = 3, backgroundColor = WidgetStyle.background(dark)) {
+    SolidCard(openTab = 3, surface = WidgetSurface.LIST) {
         Column(GlanceModifier.fillMaxSize()) {
             TodoHeader(items, measure)
             Spacer(GlanceModifier.height(8.dp))

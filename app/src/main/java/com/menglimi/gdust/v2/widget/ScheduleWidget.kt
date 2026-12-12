@@ -156,7 +156,7 @@ private fun ScheduleList(data: WidgetData) {
         return
     }
     val slots = plan.count
-    SolidCard(openTab = 1, backgroundColor = WidgetStyle.background(isDark)) {
+    SolidCard(openTab = 1, surface = WidgetSurface.LIST) {
         Column(GlanceModifier.fillMaxSize()) {
             ScheduleHeader(heading, measure)
             Spacer(GlanceModifier.height(8.dp))
@@ -191,7 +191,7 @@ private fun ScheduleCourseCard(data: WidgetData, lesson: CourseBlock, measure: W
         val maxName = ((height - timeHeight - 7f - if (showRoom) measure.line(Type.label) * room.lines().size else 0f) /
             measure.line(Type.body)).toInt().coerceAtLeast(1)
         Column(modifier.padding(horizontal = layout.padding.dp, vertical = 2.dp)) {
-            Box(GlanceModifier.width(16.dp).height(3.dp).cornerRadius(2.dp).background(fixedColor(CourseColors.tint(lesson.name)))) {}
+            Box(GlanceModifier.width(16.dp).height(3.dp).cornerRadius(2.dp).background(informationAccent(CourseColors.tint(lesson.name)))) {}
             WText(measure.wrap(times.first, Type.label, layout.textWidth), Type.label.sp, false, subColor(isDark),
                 maxLines = measure.lines(times.first, Type.label, layout.textWidth))
             if (times.second.isNotEmpty()) WText(measure.wrap(times.second, Type.label, layout.textWidth), Type.label.sp, false, subColor(isDark),
@@ -221,7 +221,7 @@ private fun RowScope.ScheduleLesson(data: WidgetData, lesson: CourseBlock, measu
         Spacer(GlanceModifier.width(8.dp))
     }
     Box(GlanceModifier.width(4.dp).height(minOf(height, 32f).coerceAtLeast(1f).dp).cornerRadius(2.dp)
-        .background(fixedColor(CourseColors.tint(lesson.name)))) {}
+        .background(informationAccent(CourseColors.tint(lesson.name)))) {}
     Spacer(GlanceModifier.width(8.dp))
     val availableText = width - 12f - if (showTime) timeWidth + 8f else 0f
     val countdown = WidgetPresentation.nextCountdown(data.scope, lesson, data.now.toLocalTime())

@@ -55,6 +55,33 @@ internal fun wallpaperReadableForeground(
 internal fun appCardMaterialAlpha(isDark: Boolean): Float =
     NexioMaterial.glassSurfaceAlpha(if (isDark) 0.50f else 0.68f, isLight = !isDark)
 
+/** 样卡只依赖传入配置，不读取全局材质档；透明度滑杆在各玻璃档连续生效。 */
+internal fun appCardMaterialAlpha(isDark: Boolean, config: CardAppearanceConfig): Float {
+    val alpha = config.cardSurfaceAlpha.coerceIn(0f, 1f)
+    return when (config.style) {
+        AppMaterialStyle.CRYSTAL_RIM -> alpha * 0.62f
+        AppMaterialStyle.LIQUID -> alpha * 0.78f
+        AppMaterialStyle.SOFT, AppMaterialStyle.TINTED_GLASS -> alpha
+        AppMaterialStyle.FROSTED -> alpha + if (isDark) 0.12f else 0.16f
+        AppMaterialStyle.PAPER_FLAT, AppMaterialStyle.NONE -> 1f
+    }.coerceIn(0f, 1f)
+}
+
+internal fun appCardSurfaceAlpha(
+    base: Color,
+    ds: Ds,
+    config: CardAppearanceConfig,
+    wallpaperDim: Float?,
+    protectWallpaperText: Boolean = true,
+    canSampleGlass: Boolean,
+): Float = when {
+    wallpaperDim == null || !canSampleGlass || !config.style.usesBackdropBlur -> 1f
+    !protectWallpaperText -> appCardMaterialAlpha(ds.isDark, config)
+    else -> readableWallpaperSurfaceAlpha(
+        base, ds, appCardMaterialAlpha(ds.isDark, config), wallpaperDim, config,
+    )
+}
+
 internal fun appCardSurfaceAlpha(
     base: Color,
     ds: Ds,
@@ -81,6 +108,22 @@ internal fun readableWallpaperSurfaceAlpha(
     base, listOf(ds.text, ds.sub, ds.accentText, ds.successText, ds.danger),
     wallpaperBackgrounds(ds.isDark, dim), requestedAlpha,
 )
+
+/** 实时 shader 会改变采样亮度；玻璃按完整黑白包络保护，不依赖壁纸遮罩或光学调色。 */
+internal fun readableWallpaperSurfaceAlpha(
+    base: Color,
+    ds: Ds,
+    requestedAlpha: Float,
+    dim: Float,
+    config: CardAppearanceConfig,
+): Float {
+    if (!config.style.usesBackdropBlur) return 1f
+    val backgrounds = if (config.style.usesGlassShader) WallpaperExtremes else wallpaperBackgrounds(ds.isDark, dim)
+    return readableSurfaceAlpha(
+        base, listOf(ds.text, ds.sub, ds.accentText, ds.successText, ds.danger),
+        backgrounds, requestedAlpha,
+    )
+}
 
 /** 顶栏还会采到正文，按未遮罩的完整明暗范围保护标题和圆钮。 */
 internal fun wallpaperTopBarSurfaceAlpha(ds: Ds): Float =

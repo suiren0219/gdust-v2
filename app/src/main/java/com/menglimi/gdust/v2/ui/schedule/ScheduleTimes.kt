@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.menglimi.gdust.v2.data.CourseBlock
+import com.menglimi.gdust.v2.ui.AppMaterialStyle
+import com.menglimi.gdust.v2.ui.CardTextColorMode
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -146,6 +148,11 @@ object CourseColors {
         return lerp(tint(name), neutral, if (onWallpaper) 0.36f else 0.2f)
     }
 
+    internal fun watercolor(name: String, isDark: Boolean, isPast: Boolean): Color {
+        val pigment = lerp(tint(name), if (isDark) Color.White else Color.Gray, if (isPast) 0.75f else 0.25f)
+        return pigment.copy(alpha = if (isPast) 0.03f else if (isDark) 0.10f else 0.08f)
+    }
+
     data class Surface(val background: Color, val text: Color) {
         fun overlayAlpha(materialAlpha: Float): Float {
             val alpha = background.copy(alpha = materialAlpha.coerceIn(0f, 1f)).alpha
@@ -156,13 +163,56 @@ object CourseColors {
     }
 
     /** 原版 12% 课程色；壁纸上保留透色，同时以黑白端点约束整块文字的对比度。 */
-    fun surface(name: String, isDark: Boolean, base: Color, onWallpaper: Boolean, isPast: Boolean = false): Surface {
+    fun surface(name: String, isDark: Boolean, base: Color, onWallpaper: Boolean, isPast: Boolean = false): Surface =
+        surface(name, isDark, base, onWallpaper, isPast, AppMaterialStyle.SOFT, CardTextColorMode.COLORFUL)
+
+    /**
+     * 按课表卡片外观分流底色与前景；旧重载保留给既有调用方和历史数据测试。
+     * 所有分支最后仍通过黑白极端背景做 4.5:1 对比度护栏。
+     */
+    fun surface(
+        name: String,
+        isDark: Boolean,
+        base: Color,
+        onWallpaper: Boolean,
+        isPast: Boolean = false,
+        style: AppMaterialStyle = AppMaterialStyle.SOFT,
+        textColorMode: CardTextColorMode = CardTextColorMode.COLORFUL,
+    ): Surface {
         val neutral = if (isDark) Color.White else Color.Black
-        val tint = if (isPast) neutral.copy(alpha = 0.06f) else bg(name, isDark)
-        val fill = tint.compositeOver(base.copy(alpha = 1f))
-        val preferred = text(name, isDark, onWallpaper, monochrome = isPast).copy(alpha = 1f)
-        var alpha = if (onWallpaper) 0.78f else 1f
-        fun backgrounds() = listOf(Color.Black, Color.White).map { fill.copy(alpha = alpha).compositeOver(it) }
+        val courseTint = tint(name)
+        val tintAlpha = when (style) {
+            AppMaterialStyle.TINTED_GLASS -> 0.18f
+            AppMaterialStyle.CRYSTAL_RIM -> 0.10f
+            AppMaterialStyle.PAPER_FLAT -> if (isDark) 0.10f else 0.08f
+            else -> 0.12f
+        }
+        val tintColor = if (isPast) neutral.copy(alpha = 0.06f) else courseTint.copy(alpha = tintAlpha)
+        val fill = if (style == AppMaterialStyle.PAPER_FLAT) {
+            val paper = if (isDark) Color(0xFF292725) else Color(0xFFFFFBF3)
+            tintColor.compositeOver(paper)
+        } else {
+            tintColor.compositeOver(base.copy(alpha = 1f))
+        }
+        val preferred = if (textColorMode == CardTextColorMode.SOLID || isPast) {
+            neutral.copy(alpha = 1f)
+        } else {
+            text(name, isDark, onWallpaper, monochrome = false).copy(alpha = 1f)
+        }
+        var alpha = when (style) {
+            AppMaterialStyle.PAPER_FLAT -> 1f
+            AppMaterialStyle.CRYSTAL_RIM -> if (onWallpaper) 0.74f else 1f
+            else -> if (onWallpaper) 0.78f else 1f
+        }
+        val watercolor = watercolor(name, isDark, isPast)
+        fun backgrounds(): List<Color> {
+            val surfaces = listOf(Color.Black, Color.White).map { fill.copy(alpha = alpha).compositeOver(it) }
+            // 彩玻正文下的渐变从透明到最浓晕染，连同完全实底的降级路径一起保护。
+            return if (style == AppMaterialStyle.TINTED_GLASS) {
+                val bases = surfaces + fill
+                bases + bases.map { watercolor.compositeOver(it) }
+            } else surfaces
+        }
         // 极端自定义底色也有同一可读前景，不能只对主题底色做一次检查。
         while (backgrounds().any { contrast(neutral, it) < 4.5f } && alpha < 1f) {
             alpha = (alpha + 0.02f).coerceAtMost(1f)
