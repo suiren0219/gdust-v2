@@ -316,6 +316,7 @@ fun AiChatScreen(
     BackHandler(enabled = !historyScreen && selectedHistory == null) { onBack() }
     LaunchedEffect(active, chatMessages.size, busy, error, historyScreen, selectedHistoryId) {
         if (!active || historyScreen || selectedHistory != null) return@LaunchedEffect
+        if (chatMessages.isEmpty() && !busy && error.isBlank()) return@LaunchedEffect
         val introItems = 1 + if (chatMessages.isEmpty()) 2 else 0
         val extraItems = (if (busy) 1 else 0) + (if (error.isNotBlank()) 1 else 0)
         val last = introItems + chatMessages.size + extraItems - 1
@@ -382,21 +383,23 @@ fun AiChatScreen(
                     verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
                 ) {
                     item(key = "ai-context") {
-                        if (readOnlyHistory) {
-                            FootnoteText(selectedHistory?.let { "${historyTime(it.updatedAt)} · 只读历史" }
-                                ?: "当前对话已保留。旧会话仅在本机加密保存，点击可只读回看。")
-                        } else {
-                            if (preview) FootnoteText("离线预览 · 网络发送已禁用。", Modifier.padding(bottom = 8.dp))
-                            AppCard(Modifier.fillMaxWidth()) {
-                                SettingOption("附加课表与待办",
-                                    "$term · ${latestTodos.count { !it.done }} 项待办\n" +
-                                        if (includeContext) "发送时附加摘要，不含登录凭据。" else "已关闭，不附加本地课程与待办。",
-                                    switch = includeContext, onSwitch = { includeContext = it })
-                            }
-                            if (!configured && !preview) {
-                                AppCard(Modifier.fillMaxWidth().padding(top = AppUiTokens.CardGap)) {
-                                    SettingOption("先连接 AI 服务", "填写服务地址、密钥与模型后即可发送。",
-                                        detail = "去配置", onClick = onSettings)
+                        Column(Modifier.fillMaxWidth()) {
+                            if (readOnlyHistory) {
+                                FootnoteText(selectedHistory?.let { "${historyTime(it.updatedAt)} · 只读历史" }
+                                    ?: "当前对话已保留。旧会话仅在本机加密保存，点击可只读回看。")
+                            } else {
+                                if (preview) FootnoteText("离线预览 · 网络发送已禁用。", Modifier.padding(bottom = 8.dp))
+                                AppCard(Modifier.fillMaxWidth()) {
+                                    SettingOption("附加课表与待办",
+                                        "$term · ${latestTodos.count { !it.done }} 项待办\n" +
+                                            if (includeContext) "发送时附加摘要，不含登录凭据。" else "已关闭，不附加本地课程与待办。",
+                                        switch = includeContext, onSwitch = { includeContext = it })
+                                }
+                                if (!configured && !preview) {
+                                    AppCard(Modifier.fillMaxWidth().padding(top = AppUiTokens.CardGap)) {
+                                        SettingOption("先连接 AI 服务", "填写服务地址、密钥与模型后即可发送。",
+                                            detail = "去配置", onClick = onSettings)
+                                    }
                                 }
                             }
                         }
