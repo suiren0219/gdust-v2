@@ -287,4 +287,35 @@ class CZeroContrastTest {
             NexioMaterial.level = previous
         }
     }
+
+    @Test
+    fun lightMonetKeepsCardsBrighterThanCanvasAcrossAllSeeds() {
+        themes.filter { !it.dark && it.seed != null }.forEach { theme ->
+            assertTrue(
+                "light card must float brighter than background (${theme.description}): " +
+                    "card=${theme.ds.card.luminance()} bg=${theme.ds.bg.luminance()}",
+                theme.ds.card.luminance() > theme.ds.bg.luminance(),
+            )
+            assertTrue(
+                "light card must be brighter than inset (${theme.description}): " +
+                    "card=${theme.ds.card.luminance()} inset=${theme.ds.inset.luminance()}",
+                theme.ds.card.luminance() > theme.ds.inset.luminance(),
+            )
+        }
+    }
+
+    @Test
+    fun wallpaperSeedExtractorPicksVibrantHueAndIgnoresGrayscale() {
+        val grayscale = intArrayOf(0xFF000000.toInt(), 0xFF444444.toInt(), 0xFFAAAAAA.toInt(), 0xFFFFFFFF.toInt())
+        assertEquals(null, extractWallpaperSeedArgb(grayscale))
+
+        val aurora = intArrayOf(
+            0xFF3482FF.toInt(), 0xFF4DA3FF.toInt(), 0xFF5A9BFF.toInt(),
+            0xFF101014.toInt(), 0xFF8C80DA.toInt(),
+        )
+        val extracted = extractWallpaperSeedArgb(aurora)
+        assertTrue("expected non-null vibrant seed", extracted != null)
+        val hue = Hct.fromInt(extracted!!).hue
+        assertTrue("expected blue/indigo hue in 210..300, was $hue", hue in 210.0..300.0)
+    }
 }

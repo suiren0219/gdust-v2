@@ -62,4 +62,15 @@ class TodoModelTest {
         assertEquals(TodoKind.HOMEWORK, kind)
         assertTrue(course.isNotBlank())
     }
+
+    @Test
+    fun urgencySortingPlacesUndatedExamsAfterDatedExams() {
+        val undatedOlder = Todo(1L, "未定时间考试旧", false, TodoKind.EXAM, "物理", dueAt = 0L)
+        val undatedNewer = Todo(5L, "未定时间考试新", false, TodoKind.EXAM, "化学", dueAt = 0L)
+        val later = Todo(2L, "后天考试", false, TodoKind.EXAM, "英语", dueAt = now + 2 * day)
+        val sooner = Todo(3L, "明天考试", false, TodoKind.EXAM, "高数", dueAt = now + day)
+
+        val sorted = sortTodosByUrgency(listOf(undatedOlder, later, undatedNewer, sooner))
+        assertEquals(listOf(3L, 2L, 5L, 1L), sorted.map { it.id })
+    }
 }

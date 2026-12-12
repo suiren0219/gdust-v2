@@ -67,15 +67,17 @@ internal object PowerHistory {
 
     fun group(samples: List<Store.Sample>): Map<LocalDate, DayStat> {
         val zone = ZoneId.systemDefault()
-        return samples.filter { it.odd > 0 }
+        return samples.filter { it.odd.isFinite() }
             .groupBy { Instant.ofEpochMilli(it.time).atZone(zone).toLocalDate() }
             .mapValues { (date, list) ->
                 val sorted = list.sortedBy { it.time }
+                val rawLast = sorted.last().odd
+                val rawChange = rawLast - sorted.first().odd
                 DayStat(
                     date = date,
                     samples = sorted,
-                    lastOdd = sorted.last().odd,
-                    dayChange = sorted.last().odd - sorted.first().odd,
+                    lastOdd = if (rawLast == 0.0) 0.0 else rawLast,
+                    dayChange = if (rawChange == 0.0) 0.0 else rawChange,
                 )
             }
     }
@@ -85,69 +87,137 @@ private val monthTitle = DateTimeFormatter.ofPattern("yyyy 年 M 月", Locale.CH
 private val timeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
 
 @Composable
-fun PowerHistoryScreen(repo: Repository, onBack: () -> Unit) {
+fun PowerHistoryScreen(repo: Repository, onBack: () -> Unit, hasBottomBar: Boolean = false) {
     val ds = LocalDs.current
+    val zone = remember { ZoneId.systemDefault() }
     val samples = remember(repo) { repo.store.loadSamples() }
     val byDay = remember(samples) { PowerHistory.group(samples) }
-    var selected by remember { mutableStateOf(byDay.keys.maxOrNull() ?: LocalDate.now()) }
-    var month by remember { mutableStateOf(YearMonth.from(selected)) }
-    val today = LocalDate.now()
+    val today = remember { LocalDate.now() }
+    var selected by remember(byDay) { mutableStateOf(byDay.keys.maxOrNull() ?: today) }
+    var month by remember(byDay) { mutableStateOf(YearMonth.from(selected)) }
 
-    SettingSubPage("电量历史", "本机采样按天汇总 · 最多保留 30 天", onBack) {
+    SettingSubPage("电量历史", "本机采样按天汇总 · 最多保留 30 天", onBack, hasBottomBar = hasBottomBar) {
         if (byDay.isEmpty()) {
-            AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                Text("暂无采样记录", fontSize = AppUiTokens.StatusSize, fontWeight = FontWeight.SemiBold, color = ds.text)
-                Text("绑定宿舍并查询电量后，可在这里按日历查看本机采样。", fontSize = 14.sp,
-                    lineHeight = 21.sp, color = ds.sub, modifier = Modifier.padding(top = 8.dp))
-                SettingActionText("返回电量页", onClick = onBack, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-            }
+            NexioStateCard(
+                title = "暂无采样记录",
+                message = "绑定宿舍并查询电量后，可在这里按日历查看本机采样。",
+                actionText = "返回电量页",
+                onAction = onBack,
+            )
         } else {
             AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     MonthArrow("上个月") { month = month.minusMonths(1) }
-                    Text(month.format(monthTitle), fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold,
-                        color = ds.text, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() })
+                    Text(
+                        month.format(monthTitle),
+                        fontSize = AppUiTokens.CardTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ds.text,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                    )
                     MonthArrow("下个月", enabled = month < YearMonth.now()) { month = month.plusMonths(1) }
                 }
                 CalendarGrid(month, today, selected, byDay, onSelect = { selected = it })
-                Text("日期下方为当日末次电量（度）· 圆点表示有采样", fontSize = AppUiTokens.CaptionSize,
-                    lineHeight = 19.sp, color = ds.sub, modifier = Modifier.padding(top = 8.dp))
+                Text(
+                    "日期下方为当日末次电量（度）· 圆点表示有采样",
+                    fontSize = AppUiTokens.CaptionSize,
+                    lineHeight = 19.sp,
+                    color = ds.sub,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
             Spacer(Modifier.height(AppUiTokens.CardGap))
             AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                Text("${selected.monthValue} 月 ${selected.dayOfMonth} 日", fontSize = AppUiTokens.CardTitleSize,
-                    fontWeight = FontWeight.SemiBold, color = ds.text, modifier = Modifier.semantics { heading() })
                 val stat = byDay[selected]
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "${selected.monthValue} 月 ${selected.dayOfMonth} 日",
+                        fontSize = AppUiTokens.CardTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ds.text,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                    )
+                    if (stat != null) {
+                        Text(
+                            "${stat.samples.size} 个采样点",
+                            fontSize = AppUiTokens.CaptionSize,
+                            color = ds.sub,
+                        )
+                    }
+                }
                 if (stat == null) {
-                    Text("这一天没有本机采样记录，可选择带圆点的日期。", fontSize = 14.sp, lineHeight = 21.sp,
-                        color = ds.sub, modifier = Modifier.padding(top = 8.dp))
+                    Text(
+                        "这一天没有本机采样记录，可选择带圆点的日期。",
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp,
+                        color = ds.sub,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 } else {
-                    Text("末次剩余电量", fontSize = AppUiTokens.CaptionSize, color = ds.sub, modifier = Modifier.padding(top = 12.dp))
-                    PowerReading("%.1f".format(stat.lastOdd), "度", prominent = true, modifier = Modifier.padding(vertical = 8.dp))
-                    Text("当日变化 %+.1f 度 · %d 个采样点".format(stat.dayChange, stat.samples.size),
-                        fontSize = AppUiTokens.CaptionSize, lineHeight = 19.sp, color = ds.sub)
-                    Text("余额增加可能是充值；变化量不等同于实际用电。", fontSize = AppUiTokens.CaptionSize,
-                        lineHeight = 19.sp, color = ds.sub, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                    Text("末次剩余电量", fontSize = AppUiTokens.CaptionSize, color = ds.sub, modifier = Modifier.padding(top = 10.dp))
+                    PowerReading(
+                        "%.1f".format(stat.lastOdd),
+                        "度",
+                        prominent = true,
+                        warning = stat.lastOdd <= 0.0,
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
+                    Text(
+                        "当日变化 %+.1f 度 · 余额增加可能是充值，变化量不等同于实际用电。".format(stat.dayChange),
+                        fontSize = AppUiTokens.CaptionSize,
+                        lineHeight = 19.sp,
+                        color = ds.sub,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
                     val visibleSamples = stat.samples.takeLast(40)
                     visibleSamples.forEachIndexed { index, sample ->
-                        val delta = visibleSamples.getOrNull(index - 1)?.let { sample.odd - it.odd }
+                        val cleanOdd = if (sample.odd == 0.0) 0.0 else sample.odd
+                        val delta = visibleSamples.getOrNull(index - 1)?.let {
+                            val d = cleanOdd - it.odd
+                            if (d == 0.0) 0.0 else d
+                        }
                         HorizontalDivider(thickness = 0.5.dp, color = NexioTheme.colorScheme.dividerLine.copy(alpha = 0.65f))
-                        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).semantics(mergeDescendants = true) {},
-                            verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {},
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Column(Modifier.weight(1f)) {
-                                Text(Instant.ofEpochMilli(sample.time).atZone(ZoneId.systemDefault()).toLocalTime().format(timeFormat),
-                                    fontSize = 14.sp, color = ds.text)
-                                Text(delta?.let { "较上次 %+.1f 度".format(it) } ?: "本段首条记录",
-                                    fontSize = AppUiTokens.CaptionSize, color = ds.sub, modifier = Modifier.padding(top = 4.dp))
+                                Text(
+                                    Instant.ofEpochMilli(sample.time).atZone(zone).toLocalTime().format(timeFormat),
+                                    fontSize = 14.sp,
+                                    color = ds.text,
+                                )
+                                Text(
+                                    delta?.let { "较上次 %+.1f 度".format(it) } ?: "本段首条记录",
+                                    fontSize = AppUiTokens.CaptionSize,
+                                    color = ds.sub,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
                             }
-                            Text("%.1f 度".format(sample.odd), fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.Medium,
-                                color = ds.text, textAlign = TextAlign.End, maxLines = 1, softWrap = false,
-                                modifier = Modifier.weight(1f).padding(start = 8.dp).horizontalScroll(rememberScrollState()))
+                            Text(
+                                "%.1f 度".format(cleanOdd),
+                                fontSize = AppUiTokens.CardTitleSize,
+                                fontWeight = FontWeight.Medium,
+                                color = if (cleanOdd <= 0.0) ds.danger else ds.text,
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.weight(1f).padding(start = 8.dp).horizontalScroll(rememberScrollState()),
+                            )
                         }
                     }
                     if (stat.samples.size > visibleSamples.size) {
-                        Text("仅展开当天最近 ${visibleSamples.size} 条记录", fontSize = AppUiTokens.CaptionSize,
-                            color = ds.sub, modifier = Modifier.padding(top = 8.dp))
+                        Text(
+                            "仅展开当天最近 ${visibleSamples.size} 条记录",
+                            fontSize = AppUiTokens.CaptionSize,
+                            color = ds.sub,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
                     }
                 }
             }
@@ -172,9 +242,11 @@ private fun CalendarGrid(
     val rows = (firstOffset + days + 6) / 7
     val labelStyle = NexioTheme.textStyles.main.copy(fontSize = AppUiTokens.FootnoteSize)
     val textMeasurer = rememberTextMeasurer()
-    val labelWidth = (1..days).maxOf { day ->
-        val label = stats[month.atDay(day)]?.lastOdd?.let { "%.0f".format(it) } ?: "—"
-        textMeasurer.measure(label, labelStyle, maxLines = 1, softWrap = false).size.width
+    val labelWidth = remember(month, stats, labelStyle, textMeasurer) {
+        (1..days).maxOf { day ->
+            val label = stats[month.atDay(day)]?.lastOdd?.let { "%.0f".format(if (it == 0.0) 0.0 else it) } ?: "—"
+            textMeasurer.measure(label, labelStyle, maxLines = 1, softWrap = false).size.width
+        }
     }
     val cellWidth = maxOf(44.dp * density.fontScale.coerceAtLeast(1f), with(density) { labelWidth.toDp() } + 12.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
@@ -216,6 +288,7 @@ private fun DayCell(
     modifier: Modifier = Modifier,
 ) {
     val ds = LocalDs.current
+    val cleanOdd = odd?.let { if (it == 0.0) 0.0 else it }
     val shape = remember { ContinuousRoundedRectangle(AppUiTokens.ItemCorner) }
     Column(
         modifier.heightIn(min = 60.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)).clip(shape)
@@ -224,7 +297,7 @@ private fun DayCell(
             .semantics(mergeDescendants = true) {
                 selected = isSelected
                 contentDescription = "${date.monthValue}月${date.dayOfMonth}日" + (if (isToday) "，今天" else "") +
-                    (odd?.let { "，%.1f 度".format(it) } ?: "，无采样")
+                    (cleanOdd?.let { "，%.1f 度".format(it) } ?: "，无采样")
             },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
@@ -232,9 +305,18 @@ private fun DayCell(
         Text("${date.dayOfMonth}", fontSize = AppUiTokens.CaptionSize,
             fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
             color = if (isToday || isSelected) ds.accentText else ds.text)
-        Text(odd?.let { "%.0f".format(it) } ?: "—", fontSize = AppUiTokens.FootnoteSize,
-            color = ds.sub, maxLines = 1, softWrap = false)
-        Box(Modifier.size(4.dp).background(if (odd != null) ds.accent else Color.Transparent, CircleShape))
+        Text(cleanOdd?.let { "%.0f".format(it) } ?: "—", fontSize = AppUiTokens.FootnoteSize,
+            color = if (cleanOdd != null && cleanOdd <= 0.0) ds.danger else ds.sub, maxLines = 1, softWrap = false)
+        Box(
+            Modifier.size(4.dp).background(
+                when {
+                    cleanOdd == null -> Color.Transparent
+                    cleanOdd <= 0.0 -> ds.danger
+                    else -> ds.accent
+                },
+                CircleShape,
+            ),
+        )
     }
 }
 

@@ -56,7 +56,7 @@ data class Ds(
 
     internal fun readableText(color: Color): Color = readableSemanticText(
         color, listOf(bg, card, inset, breakBar, accentSoft, successTint),
-        preferredSurface = card, preferredRatio = 6f,
+        preferredSurface = card, preferredRatio = 6.5f,
     )
     /** 主操作按钮统一按白字对比度解析，不再区分固定蓝与 Monet。 */
     val primaryAction: Color by lazy { readablePrimaryAction(accent) }
@@ -87,14 +87,51 @@ fun nexioColors(dark: Boolean, seedColor: Color? = null): NexioColorScheme {
         val roleColor: (com.materialkolor.dynamiccolor.DynamicColor) -> Color = { role ->
             Color(role.getArgb(scheme))
         }
+        // 莫奈下收敛背景与容器的彩度并固定浅色「卡亮于画布」层级，避免泥浊底色与玻璃/课表配色打架。
+        val bgColor = if (dark) {
+            restrainSurfaceChroma(roleColor(roles.background), maxChroma = 5.0)
+        } else {
+            androidx.compose.ui.graphics.lerp(
+                restrainSurfaceChroma(roleColor(roles.surfaceContainerLow), maxChroma = 7.0),
+                Color(0xFFF3F4F6),
+                0.28f,
+            )
+        }
+        val cardColor = if (dark) {
+            restrainSurfaceChroma(roleColor(roles.surfaceContainer), maxChroma = 7.0)
+        } else {
+            androidx.compose.ui.graphics.lerp(
+                roleColor(roles.surfaceContainerLowest),
+                roleColor(roles.primaryContainer),
+                0.06f,
+            ).copy(alpha = 1f)
+        }
+        val insetColor = if (dark) {
+            restrainSurfaceChroma(roleColor(roles.surfaceContainerHigh), maxChroma = 8.0)
+        } else {
+            androidx.compose.ui.graphics.lerp(
+                restrainSurfaceChroma(roleColor(roles.surfaceContainer), maxChroma = 8.0),
+                Color(0xFFECEEF2),
+                0.30f,
+            )
+        }
+        val breakColor = if (dark) {
+            restrainSurfaceChroma(roleColor(roles.surfaceContainerHighest), maxChroma = 8.0)
+        } else {
+            androidx.compose.ui.graphics.lerp(
+                restrainSurfaceChroma(roleColor(roles.surfaceContainerHigh), maxChroma = 8.0),
+                Color(0xFFE5E8EE),
+                0.30f,
+            )
+        }
         base.copy(
             primary = roleColor(roles.primary),
             onPrimary = roleColor(roles.onPrimary),
-            background = roleColor(roles.background),
+            background = bgColor,
             onBackground = roleColor(roles.onBackground),
-            surface = roleColor(roles.surface),
+            surface = bgColor,
             onSurface = roleColor(roles.onSurface),
-            surfaceVariant = roleColor(roles.surfaceVariant),
+            surfaceVariant = insetColor,
             onSurfaceVariant = roleColor(roles.onSurfaceVariant),
             onSurfaceVariantSummary = roleColor(roles.onSurfaceVariant),
             onSurfaceVariantActions = roleColor(roles.outline),
@@ -103,27 +140,27 @@ fun nexioColors(dark: Boolean, seedColor: Color? = null): NexioColorScheme {
             secondary = roleColor(roles.secondary),
             onSecondary = roleColor(roles.onSecondary),
             onSecondaryVariant = roleColor(roles.onSurfaceVariant),
-            disabledSecondaryVariant = roleColor(roles.surfaceContainerHigh),
+            disabledSecondaryVariant = insetColor,
             secondaryContainer = roleColor(roles.secondaryContainer),
             onSecondaryContainer = roleColor(roles.onSecondaryContainer),
             tertiaryContainer = roleColor(roles.tertiaryContainer),
             onTertiaryContainer = roleColor(roles.onTertiaryContainer),
-            secondaryVariant = roleColor(roles.surfaceContainerHigh),
+            secondaryVariant = insetColor,
             onSurfaceSecondary = roleColor(roles.onSurfaceVariant),
-            surfaceContainer = roleColor(roles.surfaceContainerLow),
+            surfaceContainer = cardColor,
             onSurfaceContainer = roleColor(roles.onSurface),
             onSurfaceContainerHigh = roleColor(roles.onSurfaceVariant),
             onSurfaceContainerHighest = roleColor(roles.onSurface),
-            surfaceContainerHigh = roleColor(roles.surfaceContainerHigh),
-            surfaceContainerHighest = roleColor(roles.surfaceContainerHighest),
+            surfaceContainerHigh = insetColor,
+            surfaceContainerHighest = breakColor,
             disabledPrimarySlider = roleColor(roles.primaryContainer),
             disabledPrimaryButton = roleColor(roles.primaryContainer),
             disabledOnPrimaryButton = roleColor(roles.onPrimaryContainer),
-            disabledSecondary = roleColor(roles.surfaceContainerHigh),
+            disabledSecondary = insetColor,
             disabledOnPrimary = roleColor(roles.onSurfaceVariant),
             disabledOnSurface = roleColor(roles.onSurfaceVariant).copy(alpha = 0.65f),
             disabledOnSecondaryVariant = roleColor(roles.onSurfaceVariant).copy(alpha = 0.65f),
-            sliderBackground = roleColor(roles.surfaceContainerHigh).copy(alpha = 0.35f),
+            sliderBackground = insetColor.copy(alpha = 0.42f),
             sliderKeyPoint = roleColor(roles.outlineVariant).copy(alpha = 0.5f),
             sliderKeyPointForeground = roleColor(roles.primaryContainer),
         )
@@ -133,12 +170,18 @@ fun nexioColors(dark: Boolean, seedColor: Color? = null): NexioColorScheme {
     }.withReadableContent(dark)
 }
 
+private fun restrainSurfaceChroma(color: Color, maxChroma: Double): Color {
+    val hct = Hct.fromInt(color.toArgb())
+    return if (hct.chroma <= maxChroma) color else Color(Hct.from(hct.hue, maxChroma, hct.tone).toInt())
+}
+
 private fun NexioColorScheme.withReadableContent(dark: Boolean): NexioColorScheme {
     val tint = primary.copy(alpha = if (dark) 0.20f else 0.10f).compositeOver(surfaceContainer)
     val surfaces = listOf(background, surface, surfaceVariant, surfaceContainer,
         surfaceContainerHigh, surfaceContainerHighest, tint, successSurface(surfaceContainer, dark))
     val body = readableSemanticText(onSurfaceContainer, surfaces, minRatio = 7f)
-    val summary = readableSemanticText(onSurfaceVariantSummary, surfaces, preferredSurface = surfaceContainer)
+    val summary = readableSemanticText(onSurfaceVariantSummary, surfaces, minRatio = 4.6f,
+        preferredSurface = surfaceContainer, preferredRatio = 6.0f)
     return copy(
         onPrimary = readableSemanticText(onPrimary, listOf(primary)),
         primaryContainer = tint,

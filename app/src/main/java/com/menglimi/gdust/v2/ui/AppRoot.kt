@@ -33,12 +33,14 @@ import com.menglimi.gdust.v2.data.CourseBlock
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.AuthFailed
 import com.menglimi.gdust.v2.data.SchoolService
+import com.menglimi.gdust.v2.data.ServiceAuthStatus
 import com.menglimi.gdust.v2.data.TeachingSyncFailure
 import com.menglimi.gdust.v2.data.isNetworkDown
 import com.menglimi.gdust.v2.data.syncFailureMessage
 import com.menglimi.gdust.v2.ui.schedule.ScheduleScreen
 import com.menglimi.gdust.v2.ui.screens.LoginScreen
 import com.menglimi.gdust.v2.ui.screens.InfoDialog
+import com.menglimi.gdust.v2.ui.screens.PowerHistoryScreen
 import com.menglimi.gdust.v2.ui.screens.PowerScreen
 import com.menglimi.gdust.v2.ui.screens.SettingsScreen
 import com.menglimi.gdust.v2.ui.screens.McpSettingsScreen
@@ -72,14 +74,24 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
-import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.scaffold.Scaffold as NexioScaffold
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.menglimi.gdust.v2.ui.screens.NexioConfirmDialog
+import com.menglimi.gdust.v2.ui.screens.NexioDialog
 import com.menglimi.gdust.v2.data.AppActivityLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+private class SyncOutcome(val data: Pair<CalendarInfo, List<CourseBlock>>?)
+
+private data class AccountSecureSnapshot(
+    val jobNumber: String = "",
+    val realName: String = "",
+    val hasPortalSession: Boolean = false,
+    val hasPortalOrTicket: Boolean = false,
+    val hasChx: Boolean = false,
+)
 
 /** 首次使用须知：说明本机直连与数据边界，确认一次即可。 */
 private const val DISCLAIMER_TEXT =
@@ -103,12 +115,12 @@ fun AppRoot(
     fileOpenState: FileOpenState = FileOpenState(),
     onFileConsumed: () -> Unit = {},
     onOpenFile: (android.net.Uri) -> Unit = {},
+    wallpaperState: WallpaperState? = null,
 ) {
     if (BuildConfig.PREVIEW_TARGET) return
     val scope = rememberCoroutineScope()
-    val wallpaperState = rememberWallpaperState(repo.store)
+    val activeWallpaperState = wallpaperState ?: rememberWallpaperState(repo.store)
     val rootBackdrop = rememberAppBackdrop(LocalDs.current.bg)
-    LaunchedEffect(repo) { applyNexioMaterial(repo.store.uiStyle) }
     // 登录与启动状态由 MainActivity 保存，配置重建后保留。
 
     var calendar by remember { mutableStateOf<CalendarInfo?>(repo.store.loadCalendar()) }
@@ -132,6 +144,7 @@ fun AppRoot(
     var showGrades by remember { mutableStateOf(false) }
     var showChxCourses by remember { mutableStateOf(false) }
     var showWidgets by remember { mutableStateOf(false) }
+    var showPowerHistory by remember { mutableStateOf(false) }
     var showAiSettings by remember { mutableStateOf(false) }
     var showMcpSettings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showSchedules by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -139,18 +152,47 @@ fun AppRoot(
     val settingsPageState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val sessionVersion by repo.sessionVersion.collectAsState()
     val connections by repo.serviceConnections.collectAsState()
-    val chatAccount = repo.store.jobNumber
-    var aiMessagesState by remember(repo, chatAccount) {
-        mutableStateOf(com.menglimi.gdust.v2.ui.screens.restoreAiChat(repo.store.loadAiChatJson()))
+    var accountSnapshot by remember(repo) { mutableStateOf(AccountSecureSnapshot()) }
+    var accountLoaded by remember(repo) { mutableStateOf(false) }
+    var hostAccountResetVersion by remember(repo) { mutableIntStateOf(0) }
+    val chatAccount = accountSnapshot.jobNumber
+    var aiMessagesState by remember(repo) { mutableStateOf(aiMessages.value) }
+    val onAiMessagesChange: (List<AiChatLine>) -> Unit = remember(repo, chatAccount, sessionVersion) {
+        val expectedAccount = chatAccount
+        val expectedVersion = sessionVersion
+        return@remember { updated ->
+            val encoded = com.menglimi.gdust.v2.ui.screens.encodeAiChat(updated)
+            if (repo.enqueueAiChatSave(expectedVersion, expectedAccount, encoded)) {
+                aiMessagesState = updated
+                aiMessages.value = updated
+            }
+        }
     }
     var webReturnVersion by remember { mutableIntStateOf(0) }
     var schoolLoginMessage by remember { mutableStateOf<String?>(null) }
     val publicNotices = remember(repo) { com.menglimi.gdust.v2.data.SchoolNoticeApi() }
-    val noticeAccount = repo.store.jobNumber
+    val noticeAccount = accountSnapshot.jobNumber
     val noticeFeed = remember(repo, noticeAccount, sessionVersion) {
-        NoticeFeed(repo::portalSession, repo::notices, publicNotices::notices,
-            loadSnapshot = repo::loadNoticeSnapshot, saveSnapshot = repo::saveNoticeSnapshot)
-            .also { it.restoreInitial() }
+        val expectedVersion = sessionVersion
+        val expectedAccount = noticeAccount
+        NoticeFeed(
+            repo::portalSession,
+            repo::notices,
+            publicNotices::notices,
+            loadSnapshot = repo::loadNoticeSnapshot,
+            ioDispatcher = Dispatchers.IO,
+            commitSnapshot = { _, source, snapshot ->
+                repo.withCurrentSession(expectedVersion) {
+                    if (repo.store.jobNumber != expectedAccount) {
+                        throw CancellationException("通知所属账号已变更")
+                    }
+                    repo.saveNoticeSnapshot(source, snapshot)
+                }
+            },
+        )
+    }
+    LaunchedEffect(noticeFeed) {
+        noticeFeed.restoreInitialAsync()
     }
     val noticeState by noticeFeed.state.collectAsState()
     val notices = noticeState.notices
@@ -217,15 +259,24 @@ fun AppRoot(
         serviceWeb.launch(android.content.Intent(context, ChxWebActivity::class.java)
             .putExtra(ChxWebActivity.EXTRA_URL, url))
     }
+    var exportReport by remember { mutableStateOf<String?>(null) }
+    var termSwitchNotice by remember { mutableStateOf<String?>(null) }
     val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                runCatching {
-                    context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
-                        it.write(repo.store.exportBackup())
-                    } ?: error("无法写入所选位置")
+                exportReport = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val payload = repo.store.exportBackup()
+                        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                            it.write(payload)
+                        } ?: error("无法写入所选位置")
+                    }
+                    "备份已导出到所选位置。"
+                }.getOrElse { error ->
+                    if (error is CancellationException) throw error
+                    "备份导出失败：${error.message ?: "请检查存储位置后重试"}"
                 }
             }
         }
@@ -255,9 +306,9 @@ fun AppRoot(
         syncingCalendar = true
         val calendarSnapshot = calendar
         val blockSnapshot = blocks.toList()
-        val todoSnapshot = repo.store.loadTodos()
         scope.launch {
             try {
+                val todoSnapshot = withContext(Dispatchers.IO) { repo.store.loadTodos() }
                 calendarReport = when (val result = CalendarScheduleSync.sync(
                     context, calendarSnapshot, blockSnapshot, todoSnapshot, repo.store.reminderLead,
                 )) {
@@ -341,6 +392,7 @@ fun AppRoot(
         showGrades = false
         showChxCourses = false
         showWidgets = false
+        showPowerHistory = false
         showAiSettings = false
         showMcpSettings = false
         showSchedules = false
@@ -353,7 +405,10 @@ fun AppRoot(
     }
     // 设置页当前展开的编辑区（切风格重建时收起即可，不影响页面栈）
     val openSection = remember { mutableStateOf<String?>(null) }
-    val hasAccount = repo.store.hasSession || repo.store.casTicket.isNotBlank() || repo.hasTeachingSession()
+    // 组合期不调用 repo.hasTeachingSession() 或加密存储，避免冷启动唤醒 CookieManager / Keystore。
+    val hasSavedTeaching = connections[SchoolService.TEACHING].auth != ServiceAuthStatus.NOT_CONNECTED ||
+        repo.store.loadWebImportPage().isNotBlank()
+    val hasAccount = connections.hasRestorableSession || accountSnapshot.hasPortalOrTicket || hasSavedTeaching
 
     fun loadNotices(source: com.menglimi.gdust.v2.data.NoticeSource = noticeFeed.state.value.source) {
         noticeFeed.refresh(scope, source)
@@ -388,54 +443,63 @@ fun AppRoot(
 
     fun sync(preferred: SchoolService? = null, silentIfDue: Boolean = false, targetSemester: String? = null,
         userInitiated: Boolean = !silentIfDue) {
-        if (syncing) {
+        if (syncing || syncJob?.isActive == true) {
             if (!userInitiated || syncUserInitiated) return
             syncJob?.cancel()
             syncJob = null
             syncing = false
+            syncInBackground = false
             activeSyncService = null
         }
         if (!userInitiated && !repo.store.autoSyncEnabled) return
-        syncUserInitiated = userInitiated
-        if (targetSemester != null && !repo.hasTeachingSession()) {
-            syncError = "切换学期需要连接教务网页，原学期课表已保留。"
-            return
-        }
         if (silentIfDue && (repo.nextAutomaticSyncAt() ?: Long.MAX_VALUE) > System.currentTimeMillis()) return
-        val service = selectScheduleService(
-            if (targetSemester != null) SchoolService.TEACHING else preferred,
-            repo.serviceConnections.value, repo.store.hasSession, repo.hasTeachingSession(),
-        )
-        if (service == null) {
-            if (silentIfDue) return
-            syncFailureService = preferred ?: SchoolService.TEACHING
-            syncNeedsAuthentication = true
-            syncNetworkFailure = false
-            syncError = "请先连接${syncFailureService!!.label}；其他已连接服务和本地数据仍可使用。"
-            return
-        }
-        syncing = true
-        syncInBackground = !userInitiated
-        activeSyncService = service
-        AppActivityLog.record("SYNC", if (userInitiated) "MANUAL" else "AUTOMATIC", "STARTED")
-        syncError = null
-        syncFailureService = null
-        syncNeedsAuthentication = false
-        syncNetworkFailure = false
+        syncUserInitiated = userInitiated
         val version = repo.sessionVersion.value
         syncJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            var didStartSync = false
+            var selectedService: SchoolService? = null
             try {
-                val result = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
-                    when {
+                val (portalSaved, teachingSaved) = withContext(Dispatchers.IO) {
+                    repo.store.hasSession to repo.hasTeachingSession()
+                }
+                if (syncJob !== coroutineContext[Job] || !repo.isCurrentSession(version)) return@launch
+                if (targetSemester != null && !teachingSaved) {
+                    syncError = "切换学期需要连接教务网页，原学期课表已保留。"
+                    return@launch
+                }
+                val service = selectScheduleService(
+                    if (targetSemester != null) SchoolService.TEACHING else preferred,
+                    repo.serviceConnections.value, portalSaved, teachingSaved,
+                )
+                if (service == null) {
+                    if (silentIfDue) return@launch
+                    syncFailureService = preferred ?: SchoolService.TEACHING
+                    syncNeedsAuthentication = true
+                    syncNetworkFailure = false
+                    syncError = "请先连接${syncFailureService!!.label}；其他已连接服务和本地数据仍可使用。"
+                    return@launch
+                }
+                selectedService = service
+                didStartSync = true
+                syncing = true
+                syncInBackground = !userInitiated
+                activeSyncService = service
+                AppActivityLog.record("SYNC", if (userInitiated) "MANUAL" else "AUTOMATIC", "STARTED")
+                syncError = null
+                syncFailureService = null
+                syncNeedsAuthentication = false
+                syncNetworkFailure = false
+                // 用 SyncOutcome 区分静默同步“未到期返回 null”与 60 秒超时（超时应记 FAILED 而非 SKIPPED）。
+                val outcome = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+                    val data = when {
                         targetSemester != null -> repo.syncTermWithCookies(semester = targetSemester)
                         silentIfDue -> repo.syncTermSilentlyIfDue()
                         service == SchoolService.TEACHING -> repo.syncTermWithCookies()
                         else -> repo.syncSchedule()
                     }
-                }
-                if (!silentIfDue && result == null) {
-                    throw java.net.SocketTimeoutException("读取课表超过 60 秒，已停止等待。")
-                }
+                    SyncOutcome(data)
+                } ?: throw java.net.SocketTimeoutException("读取课表超过 60 秒，已停止等待。")
+                val result = outcome.data
                 AppActivityLog.record("SYNC", if (userInitiated) "MANUAL" else "AUTOMATIC",
                     if (result != null) "SUCCESS" else "SKIPPED")
                 if (syncJob === coroutineContext[Job] && repo.isCurrentSession(version) && result != null) {
@@ -443,15 +507,17 @@ fun AppRoot(
                     blocks = repo.store.loadBlocks()
                 }
             } catch (cancelled: CancellationException) {
-                AppActivityLog.record("SYNC", if (userInitiated) "MANUAL" else "AUTOMATIC", "CANCELLED")
+                if (didStartSync) {
+                    AppActivityLog.record("SYNC", if (userInitiated) "MANUAL" else "AUTOMATIC", "CANCELLED")
+                }
                 throw cancelled
             } catch (error: Exception) {
                 AppActivityLog.failure("SYNC", if (userInitiated) "MANUAL" else "AUTOMATIC", error)
                 if (syncJob === coroutineContext[Job] && repo.isCurrentSession(version)) {
-                    syncFailureService = service
+                    syncFailureService = selectedService
                     syncNeedsAuthentication = error is AuthFailed
                     syncNetworkFailure = error.isNetworkDown()
-                    val sourcedError = if (service == SchoolService.TEACHING &&
+                    val sourcedError = if (selectedService == SchoolService.TEACHING &&
                         error is java.net.SocketTimeoutException) TeachingSyncFailure(error) else error
                     syncError = syncFailureMessage(
                         sourcedError, java.time.LocalTime.now(), repo.store.maintenanceStartMin,
@@ -459,15 +525,15 @@ fun AppRoot(
                     )
                 }
             } finally {
-                // 已取消的旧任务不能收起新任务的进度。
+                // 已取消的旧任务不能收起新任务的进度，也不重复重排后台调度链。
                 if (syncJob === coroutineContext[Job]) {
                     syncing = false
+                    syncInBackground = false
                     activeSyncService = null
                     syncJob = null
-                }
-                // 前台同步改变成功/重试期限后，只协调一次后台链；旧账号任务不能重排新会话。
-                if (repo.isCurrentSession(version)) {
-                    com.menglimi.gdust.v2.work.ScheduleSyncWorker.schedule(context)
+                    if (didStartSync && repo.isCurrentSession(version)) {
+                        com.menglimi.gdust.v2.work.ScheduleSyncWorker.schedule(context)
+                    }
                 }
             }
         }
@@ -539,7 +605,11 @@ fun AppRoot(
             result.scheduleService?.takeIf { automaticSchoolMaintenance }?.let { service ->
                 sync(service, userInitiated = false)
             }
-            if (result.teaching && repo.store.birthdayMonthDay.isBlank()) scope.launch { repo.refreshTeachingBirthday() }
+            if (result.teaching) {
+                scope.launch(Dispatchers.IO) {
+                    if (repo.store.birthdayMonthDay.isBlank()) repo.refreshTeachingBirthday()
+                }
+            }
         }
         schoolLoginMessage = result.message
     }
@@ -550,7 +620,9 @@ fun AppRoot(
         logoutFailed = false
         noticeFeed.clear()
         syncJob?.cancel()
+        syncJob = null
         syncing = false
+        syncInBackground = false
         blocks = emptyList()
         calendar = null
         syncError = null
@@ -562,14 +634,20 @@ fun AppRoot(
         schoolLogin.consume()
         webImportReport = null
         importReport = null
+        exportReport = null
+        termSwitchNotice = null
         showNotices = false
         showWebImport = false
+        accountSnapshot = AccountSecureSnapshot()
+        accountLoaded = true
+        hostAccountResetVersion++
         aiMessagesState = emptyList()
         aiMessages.value = emptyList()
         showChxEntry = false
         showGrades = false
         showChxCourses = false
         showProfile = false
+        showPowerHistory = false
         showAiSettings = false
         showMcpSettings = false
         showSchedules = false
@@ -591,15 +669,58 @@ fun AppRoot(
         }
     }
 
-    LaunchedEffect(sessionVersion, chatAccount) {
-        aiMessagesState = com.menglimi.gdust.v2.ui.screens.restoreAiChat(repo.store.loadAiChatJson())
-        aiMessages.value = aiMessagesState
-        if (sessionVersion != 0L && !repo.store.hasSession) {
+    LaunchedEffect(repo, sessionVersion) {
+        if (sessionVersion == 0L) return@LaunchedEffect
+        val (snapshot, restoredChat) = withContext(Dispatchers.IO) {
+            val sec = AccountSecureSnapshot(
+                jobNumber = repo.store.jobNumber,
+                realName = repo.store.realName,
+                hasPortalSession = repo.store.hasSession,
+                hasPortalOrTicket = repo.store.hasSession || repo.store.casTicket.isNotBlank(),
+                hasChx = repo.store.hasChxSession,
+            )
+            val chat = com.menglimi.gdust.v2.ui.screens.restoreAiChat(repo.store.loadAiChatJson())
+            sec to chat
+        }
+        val previousJob = accountSnapshot.jobNumber
+        accountSnapshot = snapshot
+        if (accountLoaded && snapshot.jobNumber != previousJob) hostAccountResetVersion++
+        accountLoaded = true
+        aiMessagesState = restoredChat
+        aiMessages.value = restoredChat
+        if (!snapshot.hasPortalSession) {
             noticeFeed.clear()
             syncJob?.cancel()
+            syncJob = null
             syncing = false
+            syncInBackground = false
             calendar = repo.store.loadCalendar()
             blocks = repo.store.loadBlocks()
+        }
+    }
+
+    LaunchedEffect(repo, webReturnVersion) {
+        if (webReturnVersion == 0) return@LaunchedEffect
+        val previousJob = accountSnapshot.jobNumber
+        val (snapshot, restoredChat) = withContext(Dispatchers.IO) {
+            val sec = AccountSecureSnapshot(
+                jobNumber = repo.store.jobNumber,
+                realName = repo.store.realName,
+                hasPortalSession = repo.store.hasSession,
+                hasPortalOrTicket = repo.store.hasSession || repo.store.casTicket.isNotBlank(),
+                hasChx = repo.store.hasChxSession,
+            )
+            val chat = if (sec.jobNumber != previousJob) {
+                com.menglimi.gdust.v2.ui.screens.restoreAiChat(repo.store.loadAiChatJson())
+            } else null
+            sec to chat
+        }
+        accountSnapshot = snapshot
+        if (accountLoaded && snapshot.jobNumber != previousJob) hostAccountResetVersion++
+        accountLoaded = true
+        if (restoredChat != null) {
+            aiMessagesState = restoredChat
+            aiMessages.value = restoredChat
         }
     }
 
@@ -608,14 +729,33 @@ fun AppRoot(
         runCatching {
             com.menglimi.gdust.v2.widget.WidgetRefresher.refreshAll(context)
         }
-        // 先恢复本机会话和缓存页面，网络校验在后；超时不让启动卡在空白页。
+        // 先恢复本机会话和缓存页面，网络校验在后；超时不让启动卡在空白页；加密存储读盘全部置于 IO。
         val offlineSchedule = blocks.isNotEmpty()
+        val (snapshot, hasTeaching, restoredChat) = withContext(Dispatchers.IO) {
+            val sec = AccountSecureSnapshot(
+                jobNumber = repo.store.jobNumber,
+                realName = repo.store.realName,
+                hasPortalSession = repo.store.hasSession,
+                hasPortalOrTicket = repo.store.hasSession || repo.store.casTicket.isNotBlank(),
+                hasChx = repo.store.hasChxSession,
+            )
+            val teaching = repo.store.loadWebImportPage().isNotBlank() || repo.hasTeachingSession()
+            val chat = com.menglimi.gdust.v2.ui.screens.restoreAiChat(repo.store.loadAiChatJson())
+            Triple(sec, teaching, chat)
+        }
+        val previousJob = accountSnapshot.jobNumber
+        accountSnapshot = snapshot
+        if (accountLoaded && snapshot.jobNumber != previousJob) hostAccountResetVersion++
+        accountLoaded = true
+        if (aiMessagesState.isEmpty() && restoredChat.isNotEmpty()) {
+            aiMessagesState = restoredChat
+            aiMessages.value = restoredChat
+        }
         val available = repo.serviceConnections.value.hasRestorableSession ||
-            repo.store.hasSession || repo.hasTeachingSession() || repo.store.hasChxSession
+            snapshot.hasPortalSession || hasTeaching || snapshot.hasChx
         loggedIn.value = loggedIn.value || available || offlineSchedule
         checked.value = true
         // 三服务探活及静默恢复由前台维护统一去重，避免旧门户探活遮蔽新凭据。
-
     }
 
     CompositionLocalProvider(
@@ -626,7 +766,7 @@ fun AppRoot(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) {
-            AppWallpaperBackground(wallpaperState, Modifier.layerBackdrop(rootBackdrop)) {
+            AppWallpaperBackground(activeWallpaperState, Modifier.layerBackdrop(rootBackdrop)) {
                 ContinuousPageHost(
                     retainedKeys = buildSet {
                         if (loggedIn.value || tab.intValue == 4) add("main")
@@ -634,7 +774,7 @@ fun AppRoot(
                         if (showPermissionSettings) add("permission_settings")
                         if (showChxEntry) add("chx_entry")
                     },
-                    resetKey = chatAccount,
+                    resetKey = sessionVersion to hostAccountResetVersion,
                     backgroundColor = Color.Transparent,
                     targetState = when {
                         !checked.value -> "loading"
@@ -651,6 +791,7 @@ fun AppRoot(
                         showProfile -> "profile"
                         showAbout -> "about"
                         showWidgets -> "widgets"
+                        showPowerHistory -> "power_history"
                         showAiSettings -> "ai_settings"
                         showMcpSettings -> "mcp_settings"
                         showSchedules -> "schedule_library"
@@ -741,6 +882,10 @@ fun AppRoot(
                             androidx.activity.compose.BackHandler { showWidgets = false }
                             WidgetPreviewScreen(onBack = { showWidgets = false })
                         }
+                        "power_history" -> {
+                            androidx.activity.compose.BackHandler { showPowerHistory = false }
+                            PowerHistoryScreen(repo = repo, onBack = { showPowerHistory = false })
+                        }
                         "ai_settings" -> {
                             AiServiceSettingsScreen(
                                 repo = repo,
@@ -764,7 +909,7 @@ fun AppRoot(
                         )
                         "services" -> CampusServicesScreen(
                             signedIn = hasAccount,
-                            accountName = repo.store.realName,
+                            accountName = accountSnapshot.realName,
                             onLogin = { showServices = false; showSettings.value = false; loggedIn.value = false },
                             onOpen = ::openCampusService,
                             onBack = { showServices = false },
@@ -808,8 +953,8 @@ fun AppRoot(
                             category = settingsCategory,
                             onSchedules = { showSchedules = true },
                             onShareSchedule = { showMcpSettings = true },
-                            loggedIn = connections.hasRestorableSession || repo.store.hasSession ||
-                                repo.hasTeachingSession() || repo.store.hasChxSession,
+                            loggedIn = connections.hasRestorableSession || accountSnapshot.hasPortalSession ||
+                                hasSavedTeaching || accountSnapshot.hasChx,
                             chxSessionSaved = chxSessionSaved,
                             openSection = openSection,
                             syncing = syncing && syncUserInitiated,
@@ -822,6 +967,7 @@ fun AppRoot(
                         ) }
                         "main" -> MainScaffold(
                             repo = repo,
+                            accountResetVersion = hostAccountResetVersion,
                             tab = tab.intValue,
                             onTab = { tab.intValue = it },
                             onSettings = { openSettings() },
@@ -831,6 +977,7 @@ fun AppRoot(
                             onOpenServices = { showServices = true },
                             onService = ::openCampusService,
                             onOpenAiService = { showAiSettings = true },
+                            onOpenPowerHistory = { showPowerHistory = true },
                             settingsSelected = showSettings.value,
                             onOpenNotices = { showNotices = true; loadNotices() },
                             unreadCount = notices.count { it.readId !in readNoticeIds },
@@ -841,17 +988,19 @@ fun AppRoot(
                             aiMessages = aiMessagesState,
                             initialAttachment = aiAttachment,
                             onAttachmentConsumed = { aiAttachment = null },
-                            onAiMessagesChange = {
-                                if (repo.store.jobNumber == chatAccount && repo.isCurrentSession(sessionVersion)) {
-                                    aiMessagesState = it
-                                    aiMessages.value = it
-                                    repo.store.saveAiChatJson(com.menglimi.gdust.v2.ui.screens.encodeAiChat(it))
-                                }
-                            },
+                            onAiMessagesChange = onAiMessagesChange,
                             onSwitchTerm = { sem ->
                                 val cal = calendar
-                                if (!repo.store.isIndependentSchedule && cal != null && sem != cal.semester) {
-                                    sync(targetSemester = sem)
+                                when {
+                                    repo.store.isIndependentSchedule -> {
+                                        termSwitchNotice = "当前正在查看独立导入课表，请先在「课表管理」切回学校课表后再切换学期。"
+                                    }
+                                    cal == null -> {
+                                        termSwitchNotice = "尚未获取到校历信息，请先同步或网页导入一次课表后再切换学期。"
+                                    }
+                                    sem != cal.semester -> {
+                                        sync(targetSemester = sem)
+                                    }
                                 }
                             },
                         )
@@ -910,7 +1059,7 @@ fun AppRoot(
                 onConfirm = { logoutFailed = false; logout() },
                 onDismiss = { logoutFailed = false },
             )
-            OverlayDialog(
+            NexioDialog(
                 show = shouldShowSyncLoadingDialog(
                     syncing = syncing,
                     syncInBackground = syncInBackground,
@@ -919,19 +1068,26 @@ fun AppRoot(
                     schoolLoginMessage = schoolLoginMessage,
                     loginVisible = !loggedIn.value,
                 ),
-                onDismissRequest = { syncInBackground = true },
+                onDismiss = { syncInBackground = true },
             ) {
                 com.menglimi.gdust.v2.ui.screens.ScheduleLoadingCard(
                     title = "正在同步课表",
                     detail = if (activeSyncService == SchoolService.TEACHING) "正在读取教务课程与周次，原课表会保留到读取成功。"
                         else "正在读取学校门户课表，原课表会保留到读取成功。",
-                    onCancel = { syncJob?.cancel(); syncJob = null; syncing = false; activeSyncService = null },
+                    onCancel = {
+                        syncJob?.cancel()
+                        syncJob = null
+                        syncing = false
+                        syncInBackground = false
+                        activeSyncService = null
+                    },
                     onContinue = { syncInBackground = true },
                 )
             }
             com.menglimi.gdust.v2.ui.screens.BirthdayCelebration(repo,
                 enabled = loggedIn.value && !loggingOut && !disclaimerShown && !showBackgroundGuide && schoolLoginMessage == null &&
-                    webImportReport == null && importReport == null && syncError == null && !showWebImport)
+                    webImportReport == null && importReport == null && exportReport == null && termSwitchNotice == null &&
+                    syncError == null && !showWebImport)
             NexioConfirmDialog(
                 show = schoolLoginMessage != null && !showBackgroundGuide && !disclaimerShown,
                 title = "学校服务连接",
@@ -951,6 +1107,8 @@ fun AppRoot(
             if (importReport != null) {
                 InfoDialog("文件导入结果", importReport!!, onDismiss = { importReport = null })
             }
+            exportReport?.let { InfoDialog("备份导出", it, onDismiss = { exportReport = null }) }
+            termSwitchNotice?.let { InfoDialog("切换学期", it, onDismiss = { termSwitchNotice = null }) }
             if (disclaimerShown) {
                 InfoDialog(
                     title = "使用须知与免责声明",
@@ -1006,6 +1164,7 @@ private val MainTabKeys = (0..4).toSet()
 @Composable
 private fun MainScaffold(
     repo: Repository,
+    accountResetVersion: Int,
     tab: Int,
     aiMessages: List<AiChatLine>,
     onAiMessagesChange: (List<AiChatLine>) -> Unit,
@@ -1016,6 +1175,7 @@ private fun MainScaffold(
     onServiceConnections: () -> Unit,
     onService: (CampusService) -> Unit,
     onOpenAiService: () -> Unit,
+    onOpenPowerHistory: () -> Unit = {},
     settingsSelected: Boolean,
     onOpenNotices: () -> Unit = {},
     unreadCount: Int = 0,
@@ -1028,6 +1188,11 @@ private fun MainScaffold(
     onAttachmentConsumed: () -> Unit = {},
 ) {
     val chatSessionVersion by repo.sessionVersion.collectAsState()
+    var todos by remember(repo) { mutableStateOf(repo.store.loadTodos()) }
+    DisposableEffect(repo) {
+        val stop = repo.store.observeTodos { todos = repo.store.loadTodos() }
+        onDispose { stop() }
+    }
     var chatInputFocused by remember { mutableStateOf(false) }
     var openAiHistory by remember { mutableStateOf(false) }
     val keyboardVisible = androidx.compose.foundation.layout.WindowInsets.ime
@@ -1038,7 +1203,7 @@ private fun MainScaffold(
         ContinuousPageHost(
             targetState = tab,
             retainedKeys = MainTabKeys,
-            resetKey = chatSessionVersion to repo.store.jobNumber,
+            resetKey = chatSessionVersion to accountResetVersion,
             backgroundColor = Color.Transparent,
         ) { page ->
             when (page) {
@@ -1068,18 +1233,18 @@ private fun MainScaffold(
                     fullTermImported = repo.store.scheduleSource in setOf("zf_term", "cloud_import"),
                     onImport = onImport,
                 )
-                2 -> PowerScreen(repo)
+                2 -> PowerScreen(repo, onOpenHistory = onOpenPowerHistory)
                 3 -> TodoScreen(
                     repo,
                     onOpenAi = { onTab(4) },
                     onOpenAiHistory = { openAiHistory = true; onTab(4) },
                 )
-                4 -> androidx.compose.runtime.key(chatSessionVersion, repo.store.jobNumber) {
+                4 -> androidx.compose.runtime.key(chatSessionVersion, accountResetVersion) {
                     AiChatScreen(
                         repo = repo,
                         calendar = calendar,
                         blocks = blocks,
-                        todos = repo.store.loadTodos(),
+                        todos = todos,
                         messages = aiMessages,
                         onMessagesChange = onAiMessagesChange,
                         onInputFocusChanged = { chatInputFocused = it },

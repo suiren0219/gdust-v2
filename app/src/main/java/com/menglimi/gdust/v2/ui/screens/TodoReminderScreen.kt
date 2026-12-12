@@ -34,9 +34,10 @@ import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.work.LessonReminderAlarms
 import com.menglimi.gdust.v2.work.TodoReminder
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
+private val testTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 
 /** 待办提醒独立调度；权限从系统设置返回时重新读取。 */
 @Composable
@@ -56,7 +57,11 @@ fun TodoReminderScreen(repo: Repository, onBack: () -> Unit) {
     fun save(block: () -> Unit) {
         block()
         LessonReminderAlarms.rescheduleTodo(ctx, store)
-        if (store.todoReminderEnabled) LessonReminderAlarms.scheduleFallback(ctx)
+        if (store.todoReminderEnabled) {
+            LessonReminderAlarms.scheduleFallback(ctx)
+        } else if (!store.reminderEnabled) {
+            LessonReminderAlarms.cancelFallback(ctx)
+        }
         revision++
     }
     val exact = remember(revision) { LessonReminderAlarms.canScheduleExact(ctx) }
@@ -118,8 +123,8 @@ fun TodoReminderScreen(repo: Repository, onBack: () -> Unit) {
             })
             SettingDivider()
             SettingOption("测试提醒", "发一条示例待办通知", onClick = {
-                testMsg = if (TodoReminder.sendTest(ctx, store)) {
-                    "已发出 · ${SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(Date())}；没收到请检查勿扰与通知渠道。"
+                testMsg = if (TodoReminder.sendTest(ctx)) {
+                    "已发出 · ${LocalTime.now().format(testTimeFormatter)}；没收到请检查勿扰与通知渠道。"
                 } else "通知权限未授权，请在上方「通知权限」允许后重试。"
             })
             CardExpand(testMsg.isNotBlank()) {

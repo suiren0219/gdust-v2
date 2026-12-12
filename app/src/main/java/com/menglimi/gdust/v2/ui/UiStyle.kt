@@ -91,6 +91,19 @@ data class CardAppearanceConfig(
     val cardSurfaceAlpha: Float = DEFAULT_CARD_SURFACE_ALPHA,
     val courseTextColor: CardTextColorMode = CardTextColorMode.COLORFUL,
 ) {
+    /** 仅判断 4 项光学参数是否处于当前预设的推荐档，跨预设共享的课表文字配色不计入偏离。 */
+    fun isPresetDefault(): Boolean {
+        val base = presetDefaults(style)
+        return refraction == base.refraction &&
+            edgeRim == base.edgeRim &&
+            kotlin.math.abs(cardBlurPx - base.cardBlurPx) < 0.01f &&
+            kotlin.math.abs(cardSurfaceAlpha - base.cardSurfaceAlpha) < 0.005f
+    }
+
+    /** 切换外观方案时自动套用目标预设的推荐光学配置，并保留用户的课表文字配色选择。 */
+    fun switchingStyle(target: AppMaterialStyle): CardAppearanceConfig =
+        presetDefaults(target).copy(courseTextColor = courseTextColor)
+
     companion object {
         const val MIN_CARD_BLUR_PX = 0f
         const val MAX_CARD_BLUR_PX = 24f
@@ -98,7 +111,75 @@ data class CardAppearanceConfig(
         const val MIN_CARD_SURFACE_ALPHA = 0.12f
         const val MAX_CARD_SURFACE_ALPHA = 0.92f
         const val DEFAULT_CARD_SURFACE_ALPHA = 0.34f
+
+        /** 7 套外观各自独立的推荐光学档案，切预设不串味；SOFT 与默认构造值完全一致。 */
+        fun presetDefaults(style: AppMaterialStyle): CardAppearanceConfig = when (style) {
+            AppMaterialStyle.SOFT -> CardAppearanceConfig(
+                style = AppMaterialStyle.SOFT,
+                refraction = CardRefractionLevel.DEFAULT,
+                edgeRim = true,
+                cardBlurPx = DEFAULT_CARD_BLUR_PX,
+                cardSurfaceAlpha = DEFAULT_CARD_SURFACE_ALPHA,
+            )
+            AppMaterialStyle.LIQUID -> CardAppearanceConfig(
+                style = AppMaterialStyle.LIQUID,
+                refraction = CardRefractionLevel.STRONG,
+                edgeRim = true,
+                cardBlurPx = 10f,
+                cardSurfaceAlpha = 0.28f,
+            )
+            AppMaterialStyle.FROSTED -> CardAppearanceConfig(
+                style = AppMaterialStyle.FROSTED,
+                refraction = CardRefractionLevel.OFF,
+                edgeRim = false,
+                cardBlurPx = 18f,
+                cardSurfaceAlpha = 0.44f,
+            )
+            AppMaterialStyle.TINTED_GLASS -> CardAppearanceConfig(
+                style = AppMaterialStyle.TINTED_GLASS,
+                refraction = CardRefractionLevel.DEFAULT,
+                edgeRim = true,
+                cardBlurPx = 14f,
+                cardSurfaceAlpha = 0.36f,
+            )
+            AppMaterialStyle.CRYSTAL_RIM -> CardAppearanceConfig(
+                style = AppMaterialStyle.CRYSTAL_RIM,
+                refraction = CardRefractionLevel.STRONG,
+                edgeRim = true,
+                cardBlurPx = 8f,
+                cardSurfaceAlpha = 0.24f,
+            )
+            AppMaterialStyle.PAPER_FLAT -> CardAppearanceConfig(
+                style = AppMaterialStyle.PAPER_FLAT,
+                refraction = CardRefractionLevel.OFF,
+                edgeRim = false,
+                cardBlurPx = 0f,
+                cardSurfaceAlpha = MAX_CARD_SURFACE_ALPHA,
+            )
+            AppMaterialStyle.NONE -> CardAppearanceConfig(
+                style = AppMaterialStyle.NONE,
+                refraction = CardRefractionLevel.OFF,
+                edgeRim = false,
+                cardBlurPx = 0f,
+                cardSurfaceAlpha = MAX_CARD_SURFACE_ALPHA,
+            )
+        }
     }
+}
+
+/** 实装卡片与工坊预览共用的模糊半径计算源，消除各预设模糊分叉与磨砂低段死区。 */
+internal fun effectiveCardBlurSigma(config: CardAppearanceConfig): Float {
+    if (!config.style.usesBackdropBlur) return 0f
+    val raw = config.cardBlurPx.coerceIn(
+        CardAppearanceConfig.MIN_CARD_BLUR_PX,
+        CardAppearanceConfig.MAX_CARD_BLUR_PX,
+    )
+    return when (config.style) {
+        AppMaterialStyle.CRYSTAL_RIM -> raw * 0.55f
+        AppMaterialStyle.LIQUID -> raw * 0.65f
+        AppMaterialStyle.FROSTED -> raw * 1.25f
+        else -> raw
+    }.coerceIn(0f, 30f)
 }
 
 val LocalCardAppearance = staticCompositionLocalOf { CardAppearanceConfig() }

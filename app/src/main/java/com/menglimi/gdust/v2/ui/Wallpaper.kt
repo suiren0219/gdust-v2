@@ -38,9 +38,6 @@ import com.haooz.nexioui.theme.LocalNexioColorScheme
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
-import com.haooz.softglass.glass.SoftGlassBackdrop
-import com.haooz.softglass.glass.prepareSoftGlassBackdrop
-import com.haooz.softglass.platform.isSoftGlassShaderAvailable
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.data.Store
 import kotlinx.coroutines.CancellationException
@@ -54,45 +51,70 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
+private data class PickedWallpaper(
+    val image: ImageBitmap,
+    val seedArgb: Int?,
+)
+
 /** 全屏共享壁纸状态；图片复制到应用私有目录，避免系统 photo picker URI 权限过期。 */
 @Composable
 fun rememberWallpaperState(store: Store): WallpaperState {
     val context = LocalContext.current
-    var revision by remember(store) { mutableStateOf(0) }
     var bitmap by remember(store) { mutableStateOf<ImageBitmap?>(null) }
     var loadError by remember(store) { mutableStateOf<String?>(null) }
     var blur by remember(store) { mutableFloatStateOf(store.wallpaperBlur) }
     var dim by remember(store) { mutableFloatStateOf(store.wallpaperDim) }
+    val scope = rememberCoroutineScope()
+    val writeMutex = remember(store) { Mutex() }
+    val requestGeneration = remember(store) { AtomicLong(0) }
 
-    LaunchedEffect(store, revision) {
+    LaunchedEffect(store) {
+        val generation = requestGeneration.get()
         val path = store.wallpaperPath
+        if (path.isBlank()) {
+            bitmap = null
+            loadError = null
+            return@LaunchedEffect
+        }
         try {
-            val loaded = if (path.isBlank()) null else withContext(Dispatchers.IO) {
+            val loaded = withContext(Dispatchers.IO) {
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, options)
-                options.inSampleSize = calculateSampleSize(options.outWidth, options.outHeight,
-                    context.resources.displayMetrics.widthPixels * 2, context.resources.displayMetrics.heightPixels * 2)
+                if (options.outWidth <= 0 || options.outHeight <= 0) return@withContext null
+                options.inSampleSize = calculateSampleSize(
+                    options.outWidth,
+                    options.outHeight,
+                    context.resources.displayMetrics.widthPixels * 2,
+                    context.resources.displayMetrics.heightPixels * 2,
+                )
                 options.inJustDecodeBounds = false
-                BitmapFactory.decodeFile(path, options)?.asImageBitmap()
+                BitmapFactory.decodeFile(path, options)?.let { raw ->
+                    PickedWallpaper(raw.asImageBitmap(), sampleWallpaperSeedArgb(raw))
+                }
             }
             currentCoroutineContext().ensureActive()
-            if (store.wallpaperPath == path) {
-                bitmap = loaded
-                loadError = if (path.isNotBlank() && loaded == null) "壁纸文件无法读取，重新选择一张图片即可。" else null
+            if (requestGeneration.get() == generation && store.wallpaperPath == path) {
+                if (loaded != null) {
+                    bitmap = loaded.image
+                    persistAppWallpaperSeed(context, loaded.seedArgb)
+                    loadError = null
+                } else {
+                    bitmap = null
+                    persistAppWallpaper(context, "", null)
+                    loadError = "壁纸文件无法读取，重新选择一张图片即可。"
+                }
             }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            if (store.wallpaperPath == path) {
+            if (requestGeneration.get() == generation && store.wallpaperPath == path) {
                 bitmap = null
+                persistAppWallpaper(context, "", null)
                 loadError = "壁纸文件无法读取，重新选择一张图片即可。"
             }
         }
     }
 
-    val scope = rememberCoroutineScope()
-    val writeMutex = remember(store) { Mutex() }
-    val requestGeneration = remember(store) { AtomicLong(0) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             val generation = requestGeneration.incrementAndGet()
@@ -102,6 +124,8 @@ fun rememberWallpaperState(store: Store): WallpaperState {
                     writeMutex.withLock {
                         withContext(Dispatchers.IO) {
                             val candidate = File.createTempFile("wallpaper-", ".image", context.cacheDir)
+                            var decoded: android.graphics.Bitmap? = null
+                            var handoff = false
                             try {
                                 context.contentResolver.openInputStream(uri)?.use { input ->
                                     candidate.outputStream().use(input::copyTo)
@@ -117,9 +141,11 @@ fun rememberWallpaperState(store: Store): WallpaperState {
                                         context.resources.displayMetrics.heightPixels * 2,
                                     )
                                 }
-                                val decoded = BitmapFactory.decodeFile(candidate.absolutePath, options)
+                                val bitmapDecoded = BitmapFactory.decodeFile(candidate.absolutePath, options)
                                     ?: error("所选图片无法解码")
-                                decoded.recycle()
+                                decoded = bitmapDecoded
+                                val seedArgb = sampleWallpaperSeedArgb(bitmapDecoded)
+                                val imageBitmap = bitmapDecoded.asImageBitmap()
                                 currentCoroutineContext().ensureActive()
                                 check(requestGeneration.get() == generation) { "选择已取消" }
                                 val file = AtomicFile(target)
@@ -133,7 +159,10 @@ fun rememberWallpaperState(store: Store): WallpaperState {
                                     file.failWrite(output)
                                     throw error
                                 }
+                                handoff = true
+                                PickedWallpaper(imageBitmap, seedArgb)
                             } finally {
+                                if (!handoff) decoded?.recycle()
                                 candidate.delete()
                             }
                         }
@@ -142,10 +171,11 @@ fun rememberWallpaperState(store: Store): WallpaperState {
                     if (error is CancellationException) throw error
                 }
                 if (requestGeneration.get() == generation) {
-                    result.onSuccess {
-                        store.wallpaperPath = target.absolutePath
+                    result.onSuccess { picked ->
+                        // 单 Editor 原子写入路径与主色，直接更新内存态跳过二次解码与“新图旧色”中间帧。
+                        persistAppWallpaper(context, target.absolutePath, picked.seedArgb)
+                        bitmap = picked.image
                         loadError = null
-                        revision++
                     }.onFailure {
                         loadError = it.message ?: "无法保存壁纸"
                     }
@@ -154,7 +184,7 @@ fun rememberWallpaperState(store: Store): WallpaperState {
         }
     }
 
-    return remember(store, bitmap, loadError, revision, blur, dim) {
+    return remember(store, bitmap, loadError, blur, dim) {
         WallpaperState(
             bitmap = bitmap,
             blur = blur,
@@ -162,19 +192,20 @@ fun rememberWallpaperState(store: Store): WallpaperState {
             error = loadError,
             choose = { picker.launch("image/*") },
             clear = {
-                requestGeneration.incrementAndGet()
+                val generation = requestGeneration.incrementAndGet()
+                persistAppWallpaper(context, "", null)
+                bitmap = null
+                loadError = null
                 scope.launch {
                     writeMutex.withLock {
-                        withContext(Dispatchers.IO) {
-                            val file = AtomicFile(File(context.filesDir, WALLPAPER_FILE))
-                            file.delete()
-                            file.baseFile.delete()
-                            File(context.filesDir, "$WALLPAPER_FILE.bak").delete()
+                        if (requestGeneration.get() == generation) {
+                            withContext(Dispatchers.IO) {
+                                val file = AtomicFile(File(context.filesDir, WALLPAPER_FILE))
+                                file.delete()
+                                file.baseFile.delete()
+                                File(context.filesDir, "$WALLPAPER_FILE.bak").delete()
+                            }
                         }
-                        store.wallpaperPath = ""
-                        bitmap = null
-                        loadError = null
-                        revision++
                     }
                 }
             },
@@ -199,10 +230,6 @@ val LocalWallpaperState = androidx.compose.runtime.staticCompositionLocalOf<Wall
 
 /** 只记录壁纸的独立兄弟图层，卡片采样不会再包含卡片自身。 */
 internal val LocalWallpaperBackdrop = androidx.compose.runtime.staticCompositionLocalOf<GlassBackdrop?> { null }
-
-/** 壁纸金字塔按图片共享，供静态玻璃面板复用；实时卡片仍采独立壁纸图层。 */
-internal val LocalWallpaperSoftGlassBackdrop =
-    androidx.compose.runtime.staticCompositionLocalOf<SoftGlassBackdrop?> { null }
 
 /** 仅绘制主题底色与自定义壁纸图层，便于在单页 SoftGlass 采样层内复用，避免顶栏渐进模糊丢失壁纸背景。 */
 @Composable
@@ -255,21 +282,11 @@ fun AppWallpaperBackground(
         ) else materialColors
     }
     val wallpaperBackdrop = rememberAppBackdrop(ds.bg)
-    val cardConfig = LocalCardAppearance.current
-    val bitmap = state.bitmap
-    // lazy 保留已烘焙结果：切回玻璃或拖动滑杆都不重建，非玻璃档首次进入也不白烘焙。
-    val preparedGlassBackdrop = remember(bitmap) {
-        lazy(LazyThreadSafetyMode.NONE) { bitmap?.let(::prepareSoftGlassBackdrop) }
-    }
-    val softGlassBackdrop = if (bitmap != null && cardConfig.style.usesGlassShader &&
-        isSoftGlassShaderAvailable()
-    ) preparedGlassBackdrop.value else null
     CompositionLocalProvider(
         LocalDs provides readableDs,
         LocalNexioColorScheme provides readableColors,
         LocalWallpaperState provides state,
         LocalWallpaperBackdrop provides wallpaperBackdrop,
-        LocalWallpaperSoftGlassBackdrop provides softGlassBackdrop,
         LocalContentColor provides readableDs.text,
     ) {
         MaterialTheme(colorScheme = readableMaterialColors) {
@@ -329,6 +346,64 @@ fun Modifier.wallpaperRegionSurface(cornerRadius: Dp = AppUiTokens.CardCorner): 
 fun pageBackground(): Color = Color.Transparent
 
 private const val WALLPAPER_FILE = "app_wallpaper_image"
+
+private fun sampleWallpaperSeedArgb(bitmap: android.graphics.Bitmap): Int? {
+    val width = bitmap.width
+    val height = bitmap.height
+    if (width <= 0 || height <= 0) return null
+    val cols = minOf(24, width)
+    val rows = minOf(24, height)
+    val samples = IntArray(cols * rows)
+    var index = 0
+    for (row in 0 until rows) {
+        val y = ((row + 0.5f) * height / rows).toInt().coerceIn(0, height - 1)
+        for (col in 0 until cols) {
+            val x = ((col + 0.5f) * width / cols).toInt().coerceIn(0, width - 1)
+            samples[index++] = bitmap.getPixel(x, y)
+        }
+    }
+    return extractWallpaperSeedArgb(samples)
+}
+
+/** 从壁纸采样像素中提取纯净、可配色的主色调种子（全黑白灰壁纸返回 null，以便回退系统取色）。 */
+internal fun extractWallpaperSeedArgb(argbPixels: IntArray): Int? {
+    if (argbPixels.isEmpty()) return null
+    val bucketCount = 24
+    val bucketSize = 360.0 / bucketCount
+    val bucketWeight = DoubleArray(bucketCount)
+    val bucketHueSum = DoubleArray(bucketCount)
+    val bucketChromaSum = DoubleArray(bucketCount)
+    for (pixel in argbPixels) {
+        val alpha = (pixel ushr 24) and 0xFF
+        if (alpha < 128) continue
+        val hct = com.materialkolor.hct.Hct.fromInt(pixel)
+        if (hct.chroma < 14.0 || hct.tone < 12.0 || hct.tone > 94.0) continue
+        val bucket = ((hct.hue / bucketSize).toInt()).coerceIn(0, bucketCount - 1)
+        val toneFitness = 1.0 - kotlin.math.abs(hct.tone - 55.0) / 80.0
+        val weight = hct.chroma * toneFitness.coerceAtLeast(0.25)
+        bucketWeight[bucket] += weight
+        bucketHueSum[bucket] += hct.hue * weight
+        bucketChromaSum[bucket] += hct.chroma * weight
+    }
+    var bestBucket = -1
+    var bestScore = 0.0
+    for (i in 0 until bucketCount) {
+        // 邻域平滑避免双色壁纸主色因跨 15° 桶边界被拆分。
+        val prev = (i - 1 + bucketCount) % bucketCount
+        val next = (i + 1) % bucketCount
+        val score = bucketWeight[i] + 0.35 * (bucketWeight[prev] + bucketWeight[next])
+        if (score > bestScore && bucketWeight[i] > 0.0) {
+            bestScore = score
+            bestBucket = i
+        }
+    }
+    if (bestBucket < 0) return null
+    val weight = bucketWeight[bestBucket]
+    if (weight <= 0.0) return null
+    val hue = (bucketHueSum[bestBucket] / weight).coerceIn(0.0, 360.0)
+    val chroma = (bucketChromaSum[bestBucket] / weight).coerceIn(32.0, 64.0)
+    return com.materialkolor.hct.Hct.from(hue, chroma, 50.0).toInt()
+}
 
 private fun calculateSampleSize(width: Int, height: Int, targetWidth: Int, targetHeight: Int): Int {
     if (width <= 0 || height <= 0) return 1

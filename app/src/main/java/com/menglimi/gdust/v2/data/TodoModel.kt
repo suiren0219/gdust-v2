@@ -41,12 +41,12 @@ fun groupTodos(items: List<Todo>, nowMillis: Long): TodoGroups {
     val later = mutableListOf<Todo>()
     val noDue = mutableListOf<Todo>()
     val done = mutableListOf<Todo>()
-    // 以本地日历日 midnight 为界（设备时区由调用方传入的 nowMillis 隐含）
+    // 以本地日历日 midnight 为界，用 LocalDate 步进避免夏令时切换日偏差 1 小时。
     val zone = java.time.ZoneId.systemDefault()
-    val startOfToday = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone)
-        .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
-    val startOfWeekEnd = startOfToday + 7L * 24 * 3600 * 1000
-    val endOfToday = startOfToday + 24L * 3600 * 1000
+    val todayDate = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val startOfToday = todayDate.atStartOfDay(zone).toInstant().toEpochMilli()
+    val endOfToday = todayDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    val startOfWeekEnd = todayDate.plusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
     for (t in items) {
         when {
             t.done -> done += t
@@ -66,6 +66,10 @@ fun groupTodos(items: List<Todo>, nowMillis: Long): TodoGroups {
         completed = done.sortedByDescending { it.id },
     )
 }
+
+/** 紧急度排序：有截止时间按到期先后排前，无截止时间排后（同档按新建倒序）。 */
+fun sortTodosByUrgency(items: List<Todo>): List<Todo> =
+    items.sortedWith(compareBy<Todo>({ it.dueAt <= 0L }, { if (it.dueAt > 0L) it.dueAt else Long.MAX_VALUE }, { -it.id }))
 
 /** 从学习通通知文本推断类型与课程名：不做复杂 NLP，只取最稳的信号。 */
 fun classifyNotificationTodo(text: String): Pair<TodoKind, String> {
