@@ -3,6 +3,7 @@ package com.menglimi.gdust.v2.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -97,30 +98,32 @@ internal fun AccountIdentityContent(
                         !hasIdentity -> "未登录"
                         revealed -> name.ifBlank { "个人信息" }
                         else -> "*****"
-                    }, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
+                    }, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = ds.text)
                     Text(if (hasIdentity) "广东科技学院 · " + if (revealed) account.ifBlank { "—" } else "*****"
-                        else "广东科技学院 · 本机数据与偏好", fontSize = 13.sp, color = ds.sub)
-                    if (hasIdentity) Text(if (revealed) "点按隐藏姓名与学号" else "点按展开姓名与学号", fontSize = 12.sp, color = ds.sub)
+                        else "广东科技学院 · 本机数据与偏好", fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub)
+                    if (hasIdentity) Text(if (revealed) "点按隐藏姓名与学号" else "点按展开姓名与学号",
+                        fontSize = 12.sp, lineHeight = 18.sp, color = ds.sub)
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(state.label, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                color = if (state == AccountLoginState.EXPIRED) ds.danger else ds.text,
-                modifier = Modifier.weight(1f))
-            if (canVerify) SettingActionText(
-                text = "验证登录",
-                enabled = state != AccountLoginState.CHECKING,
-                onClick = onVerify,
-                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-            )
-            if (revealed && onOpenProfile != null) SettingActionText(
-                text = "个人信息",
-                onClick = onOpenProfile,
-                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-            )
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(state.label, fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
+                color = if (state == AccountLoginState.EXPIRED) ds.danger else ds.text)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (canVerify) SettingActionText(
+                    text = "验证登录",
+                    enabled = state != AccountLoginState.CHECKING,
+                    onClick = onVerify,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                )
+                if (revealed && onOpenProfile != null) SettingActionText(
+                    text = "个人信息",
+                    onClick = onOpenProfile,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
         }
     }
     Spacer(Modifier.height(AppUiTokens.CardGap))

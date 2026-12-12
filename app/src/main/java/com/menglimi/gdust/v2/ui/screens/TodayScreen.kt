@@ -51,10 +51,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,6 +88,7 @@ import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import com.menglimi.gdust.v2.ui.dateContentSlideOffset
 import com.menglimi.gdust.v2.ui.dateSwipe
 import com.menglimi.gdust.v2.ui.hasActiveWallpaper
+import com.menglimi.gdust.v2.ui.wallpaperTextSurface
 import com.menglimi.gdust.v2.ui.todayEndedCourseExpansionKey
 import com.menglimi.gdust.v2.ui.DateCourseStatus as TodayCourseStatus
 import com.menglimi.gdust.v2.ui.schedule.ScheduleTimes
@@ -309,7 +310,7 @@ private fun TodayDateNavigation(
     AppCard(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onToggle)
             .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
-            .padding(horizontal = AppUiTokens.CardPadding), verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = AppUiTokens.CardPadding, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(weekText, fontSize = AppUiTokens.CaptionSize, color = ds.sub, modifier = Modifier.weight(1f))
             Text(if (isToday) "今天" else "切换日期", fontSize = AppUiTokens.CaptionSize, color = ds.accentText)
@@ -362,15 +363,18 @@ private fun TodayAgendaContent(
                 onAction = if (missing || notImported) onImport else onOpenSchedule,
             )
         } else {
-            SectionHeader(agenda.summary.title)
-            FootnoteText(agenda.hint ?: agenda.summary.trailing)
+            TodaySectionHeader(agenda.summary.title)
+            Text(agenda.hint ?: agenda.summary.trailing,
+                fontSize = AppUiTokens.CaptionSize, lineHeight = 20.sp, color = LocalDs.current.sub,
+                modifier = Modifier.padding(horizontal = AppUiTokens.TextInset)
+                    .wallpaperTextSurface().padding(horizontal = 8.dp, vertical = 6.dp))
             val expansionKey = todayEndedCourseExpansionKey(calendar?.year, calendar?.semester, calendar?.startDate, date)
             var endedExpanded by rememberSaveable(expansionKey) { mutableStateOf(preferences.getBoolean(expansionKey, true)) }
             TodayCourseTimeline(if (endedExpanded) agenda.courses else agenda.groups.notEnded, now, date, showTeacher, onOpenSchedule)
             AppCard(Modifier.fillMaxWidth()) {
                 if (agenda.groups.ended.isNotEmpty()) {
                     SettingOption(
-                        title = "已结束课程 · ${agenda.groups.ended.size} 门", detail = if (endedExpanded) "收起" else "展开",
+                        title = "已结束课程 · ${agenda.groups.ended.size} 门",
                         switch = endedExpanded, onSwitch = {
                             endedExpanded = it
                             preferences.edit().putBoolean(expansionKey, it).apply()
@@ -404,6 +408,15 @@ private fun TodayNextCourse(course: TodayCourse, now: LocalDateTime, date: Local
 }
 
 @Composable
+private fun TodaySectionHeader(text: String) {
+    Text(text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
+        color = LocalDs.current.sub,
+        modifier = Modifier.padding(start = AppUiTokens.TextInset, top = 6.dp, bottom = 6.dp)
+            .semantics { heading() }.wallpaperTextSurface()
+            .padding(horizontal = 8.dp, vertical = 6.dp))
+}
+
+@Composable
 private fun TodayCourseTimeline(courses: List<TodayCourse>, now: LocalDateTime, date: LocalDate, showTeacher: Boolean, onOpenSchedule: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
         courses.groupBy { when (it.block.startSection) {
@@ -412,7 +425,7 @@ private fun TodayCourseTimeline(courses: List<TodayCourse>, now: LocalDateTime, 
             in 9..Int.MAX_VALUE -> "晚上课程"
             else -> "节次待确认"
         } }.forEach { (label, periodCourses) ->
-            SectionHeader(label)
+            TodaySectionHeader(label)
             periodCourses.forEach { TodayTimelineCard(it, now, date, showTeacher, onOpenSchedule) }
         }
     }
@@ -435,7 +448,7 @@ private fun TodayTimelineCard(course: TodayCourse, now: LocalDateTime, date: Loc
                 Text(status.label, fontSize = AppUiTokens.CaptionSize, lineHeight = 20.sp, color = statusColor)
             }
             Text(course.sectionLabel + " · " + course.metadata(showTeacher), fontSize = AppUiTokens.CaptionSize, lineHeight = 20.sp,
-                color = ds.sub, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                color = ds.sub)
         }
     }
 }

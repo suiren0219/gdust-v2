@@ -29,12 +29,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.menglimi.gdust.v2.data.AuthFailed
 import com.menglimi.gdust.v2.data.GradeLoadException
-import com.menglimi.gdust.v2.data.GradeReport
 import com.menglimi.gdust.v2.data.GradeSource
 import com.menglimi.gdust.v2.data.SchoolService
 import com.menglimi.gdust.v2.data.Repository
@@ -194,9 +192,18 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, source: GradeSo
             val totalCredits = if (credits.all { it != null }) credits.filterNotNull()
                 .fold(java.math.BigDecimal.ZERO, java.math.BigDecimal::add).stripTrailingZeros().toPlainString() else "—"
             AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    GradeMetric("平均学分绩点", visibleReport.averageGradePoint.orEmpty(), Modifier.weight(1f))
-                    GradeMetric("课程学分合计", totalCredits, Modifier.weight(1f))
+                CampusAdaptiveContent { stacked ->
+                    if (stacked) {
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            GradeMetric("平均学分绩点", visibleReport.averageGradePoint.orEmpty())
+                            GradeMetric("课程学分合计", totalCredits)
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            GradeMetric("平均学分绩点", visibleReport.averageGradePoint.orEmpty(), Modifier.weight(1f))
+                            GradeMetric("课程学分合计", totalCredits, Modifier.weight(1f))
+                        }
+                    }
                 }
                 Text("GPA 按学校返回值展示；学分为本页课程相加，不代表已获学分，缺值时不估算。",
                     fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub, modifier = Modifier.padding(top = 12.dp))
@@ -221,22 +228,35 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, source: GradeSo
 @Composable
 private fun GradeCourseRow(grade: TeachingGrade, onClick: () -> Unit) {
     val ds = LocalDs.current
-    BasicComponent(
-        onClick = onClick, role = androidx.compose.ui.semantics.Role.Button,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        endActions = {
-            Column(Modifier.widthIn(min = 72.dp, max = 112.dp), horizontalAlignment = Alignment.End) {
-                Text("成绩", color = ds.sub, fontSize = 13.sp)
-                Text(grade.score.gradeText(), color = ds.text, fontSize = AppUiTokens.StatusSize,
-                    lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End)
+    CampusAdaptiveContent { stacked ->
+        BasicComponent(
+            onClick = onClick, role = androidx.compose.ui.semantics.Role.Button,
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            endActions = if (stacked) null else {
+                {
+                    Column(Modifier.widthIn(max = 112.dp), horizontalAlignment = Alignment.End) {
+                        GradeCourseScore(grade, TextAlign.End)
+                    }
+                }
+            },
+        ) {
+            Text(grade.courseName.gradeText(), color = ds.text, fontSize = 17.sp,
+                lineHeight = 24.sp, fontWeight = FontWeight.Medium)
+            if (stacked) {
+                Column(Modifier.padding(top = 12.dp)) { GradeCourseScore(grade) }
             }
-        },
-    ) {
-        Text(grade.courseName.gradeText(), color = ds.text, fontSize = 17.sp,
-            lineHeight = 24.sp, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        Text("学分 ${grade.credits.gradeText()} · 绩点 ${grade.gradePoint.gradeText()}",
-            color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 6.dp))
+            Text("学分 ${grade.credits.gradeText()} · 绩点 ${grade.gradePoint.gradeText()}",
+                color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 6.dp))
+        }
     }
+}
+
+@Composable
+private fun GradeCourseScore(grade: TeachingGrade, textAlign: TextAlign = TextAlign.Start) {
+    val ds = LocalDs.current
+    Text("成绩", color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp, textAlign = textAlign)
+    Text(grade.score.gradeText(), color = ds.text, fontSize = AppUiTokens.StatusSize,
+        lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, textAlign = textAlign)
 }
 
 @Composable
@@ -247,14 +267,16 @@ private fun GradeDetails(grade: TeachingGrade, onBack: () -> Unit) {
             "成绩" to grade.score, "学分" to grade.credits,
             "绩点" to grade.gradePoint, "学分绩点" to grade.creditGradePoint,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
-            metrics.chunked(2).forEach { row ->
-                Row(
-                    Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
-                ) {
-                    row.forEach { (label, value) ->
-                        GradeMetricCard(label, value, Modifier.weight(1f).fillMaxHeight())
+        CampusAdaptiveContent { stacked ->
+            Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
+                metrics.chunked(if (stacked) 1 else 2).forEach { row ->
+                    Row(
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
+                    ) {
+                        row.forEach { (label, value) ->
+                            GradeMetricCard(label, value, Modifier.weight(1f).fillMaxHeight())
+                        }
                     }
                 }
             }

@@ -119,22 +119,22 @@ object WidgetPresentation {
 
     /** 只对核心数字做适配，保留完整小数与符号；不把 19.9 度悄悄取整成 20 度。 */
     fun metric(value: String, layout: Layout): Metric {
-        val units = value.sumOf {
-            when (it) {
-                '.', ',' -> 0.30
-                in '0'..'9' -> 0.62
-                '-', '—' -> 0.65
-                else -> 1.0
-            }
-        }.toFloat().coerceAtLeast(1f)
         val height = when (layout.shape) {
             Shape.TALL -> layout.contentHeight - layout.line(WidgetStyle.Type.label)
             Shape.ROW -> layout.contentHeight
             else -> layout.contentHeight - layout.headerHeight - WidgetStyle.Space.smallGap
         }
-        val fitWidth = layout.contentWidth / (units * layout.fontScale)
-        val fitHeight = height / (1.3f * layout.fontScale)
-        return Metric(value, minOf(layout.numberSp, fitWidth, fitHeight).coerceAtLeast(WidgetStyle.Type.caption))
+        val measure = WidgetMeasure(layout.contentWidth, height, layout.fontScale) { text, sp, _ ->
+            text.sumOf {
+                when (it) {
+                    '.', ',' -> 0.30
+                    in '0'..'9' -> 0.62
+                    '-', '—' -> 0.65
+                    else -> 1.0
+                }
+            }.toFloat() * sp * layout.fontScale
+        }
+        return measure.number(value, layout.contentWidth, height)
     }
 
     // ── 课表口径：以"堂"计数，标题随展示日期 ─────────────────────────────────

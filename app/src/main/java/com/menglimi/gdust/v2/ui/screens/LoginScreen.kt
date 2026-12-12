@@ -4,17 +4,17 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -116,22 +116,22 @@ fun LoginScreen(
                     Column {
                         SettingDivider()
                         SettingEditor {
-                            NexioField(account, { account = it }, "学号", KeyboardType.Number, enabled = !loginState.submitting)
+                            SettingsField(account, { account = it }, "学号", KeyboardType.Number, enabled = !loginState.submitting)
                             SettingDivider()
-                            NexioField(password, { password = it }, "密码", visual = PasswordVisualTransformation(), enabled = !loginState.submitting)
+                            SettingsField(password, { password = it }, "密码", visual = PasswordVisualTransformation(), enabled = !loginState.submitting)
                             SettingDivider()
-                            NexioField(loginState.code, login::changeCode, "验证码",
+                            SettingsField(loginState.code, login::changeCode, "验证码",
                                 enabled = !loginState.submitting && !loginState.loadingCaptcha && captcha != null)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Text("点按图片刷新", fontSize = 13.sp, color = ds.sub)
-                                Box(Modifier.width(112.dp).height(48.dp).clip(insetShape).background(ds.inset)
-                                    .clickable(enabled = !loginState.submitting && !loginState.loadingCaptcha,
-                                        role = Role.Button, onClickLabel = "刷新验证码") { login.refreshCaptcha() },
-                                    contentAlignment = Alignment.Center) {
-                                    captcha?.let { Image(it, "验证码", contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize()) }
-                                        ?: Text(if (loginState.loadingCaptcha) "加载中…" else "点击重试", fontSize = 13.sp, color = ds.sub)
-                                }
+                            Text("点按图片刷新", fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub)
+                            Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(insetShape).background(ds.inset)
+                                .clickable(enabled = !loginState.submitting && !loginState.loadingCaptcha,
+                                    role = Role.Button, onClickLabel = "刷新验证码") { login.refreshCaptcha() },
+                                contentAlignment = Alignment.Center) {
+                                captcha?.let { Image(it, "验证码", contentScale = ContentScale.Fit,
+                                    modifier = Modifier.width(112.dp).height(48.dp)) }
+                                    ?: Text(if (loginState.loadingCaptcha) "加载中…" else "点击重试",
+                                        fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub,
+                                        modifier = Modifier.padding(8.dp))
                             }
                             loginState.loginError?.let { Text(it, fontSize = 13.sp, lineHeight = 20.sp, color = ds.danger) }
                             loginState.captchaError?.let { Text(it, fontSize = 13.sp, lineHeight = 20.sp, color = ds.danger) }
@@ -303,7 +303,7 @@ private fun QrCodeImage(content: String, size: androidx.compose.ui.unit.Dp) {
         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
         filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
         modifier = Modifier
-            .size(size)
+            .widthIn(max = size).fillMaxWidth().aspectRatio(1f)
             // 二维码底必须保持纯白才能被扫描，只统一为连续圆角。
             .background(Color.White, remember { ContinuousRoundedRectangle(AppUiTokens.ItemCorner) })
             .padding(8.dp),

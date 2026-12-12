@@ -3,8 +3,6 @@ package com.menglimi.gdust.v2.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -177,13 +175,13 @@ fun ActivityLogScreen(onBack: () -> Unit, offlinePreview: Boolean = false) {
                     "只保留必要的诊断元数据、崩溃类型与有界脱敏堆栈，不记录凭据或通知正文，不自动上传。原生崩溃和系统杀进程不保证捕获。",
                     fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingsActions { actionModifier ->
                     SettingActionText(
-                        text = "刷新", enabled = canAct, modifier = Modifier.weight(1f),
+                        text = "刷新", enabled = canAct, modifier = actionModifier,
                         onClick = { if (canAct) scope.launch { updateLog("已刷新最近记录。") } },
                     )
                     NexioActionButton(
-                        text = "导出 TXT", enabled = canAct, modifier = Modifier.weight(1f),
+                        text = "导出 TXT", enabled = canAct, modifier = actionModifier,
                         onClick = {
                             if (canAct) {
                                 exportPending = true

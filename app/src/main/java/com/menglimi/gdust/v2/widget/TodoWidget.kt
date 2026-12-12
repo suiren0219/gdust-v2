@@ -62,7 +62,8 @@ private fun TodoHeader(items: List<WidgetPresentation.WidgetTodo>, measure: Widg
     val count = if (measure.textWidth(full, Type.label, true) + measure.textWidth("待办", Type.title, true) + 8f <= measure.width)
         full else "${items.size} 项"
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        WText("待办", Type.title.sp, true, subColor(dark), modifier = GlanceModifier.defaultWeight())
+        WText(measure.wrap("待办", Type.title, bold = true), Type.title.sp, true, subColor(dark),
+            maxLines = measure.lines("待办", Type.title, bold = true), modifier = GlanceModifier.defaultWeight())
         if (measure.textWidth(count, Type.label, true) + measure.textWidth("待办", Type.title, true) + 8f <= measure.width)
             WText(count, Type.label.sp, true, if (overdue > 0) dangerColor() else subColor(dark), align = TextAlign.End)
     }
@@ -85,6 +86,10 @@ private fun TodoWide(items: List<WidgetPresentation.WidgetTodo>) {
         val next = used + height + if (used > 0f) 8f else 0f
         (next <= available).also { if (it) used = next }
     }.size
+    if (items.isNotEmpty() && count == 0) {
+        TodoFocus(items)
+        return
+    }
     SolidCard(openTab = 3, backgroundColor = WidgetStyle.background(dark)) {
         Column(GlanceModifier.fillMaxSize()) {
             TodoHeader(items, measure)
@@ -137,8 +142,9 @@ internal fun todoFocusPlan(item: WidgetPresentation.WidgetTodo?, measure: Widget
     val dueHeight = if (item != null) measure.line(Type.label) * due.lines().size + 2f else 0f
     val showDue = item != null && measure.height >= minimumName + dueHeight
     val detail = if (showDue) dueHeight else 0f
-    val showHeader = measure.height >= minimumName + detail + measure.line(Type.title) + 8f
-    val header = if (showHeader) measure.line(Type.title) + 8f else 0f
+    val headerHeight = measure.line(Type.title) * measure.lines("待办", Type.title, bold = true)
+    val showHeader = measure.height >= minimumName + detail + headerHeight + 8f
+    val header = if (showHeader) headerHeight + 8f else 0f
     val showCheckbox = item != null && measure.width >= 40f && measure.height >= header + detail + minimumName + 44f
     val checkbox = if (showCheckbox) 44f else 0f
     val course = item?.todo?.course?.let { measure.wrap(it, Type.label) }.orEmpty()
@@ -182,28 +188,40 @@ private fun TodoFocus(items: List<WidgetPresentation.WidgetTodo>) {
     }
 }
 
+internal data class TodoRowPlan(
+    val showCheckbox: Boolean, val textWidth: Float, val name: String, val nameLines: Int,
+    val due: String, val showDue: Boolean, val usedHeight: Float,
+)
+
+internal fun todoRowPlan(nearest: WidgetPresentation.WidgetTodo?, measure: WidgetMeasure): TodoRowPlan {
+    val showCheckbox = nearest != null && measure.height >= 40f && measure.width >= 120f * measure.scale
+    val textWidth = measure.width - if (showCheckbox) 44f else 0f
+    val name = measure.wrap(nearest?.todo?.text ?: "暂无待办，安心休息", Type.body, textWidth, nearest != null)
+    val due = nearest?.let { measure.wrap(todoDue(it), Type.caption, textWidth, it.overdue) }.orEmpty()
+    val showDue = nearest != null && measure.height >= measure.line(Type.body) + measure.line(Type.caption) * due.lines().size
+    val detail = if (showDue) measure.line(Type.caption) * due.lines().size else 0f
+    val nameLines = minOf(name.lines().size, ((measure.height - detail) / measure.line(Type.body)).toInt().coerceAtLeast(1))
+    return TodoRowPlan(showCheckbox, textWidth, name, nameLines, due, showDue,
+        maxOf(measure.line(Type.body) * nameLines + detail, if (showCheckbox) 40f else 0f))
+}
+
 @Composable
 private fun TodoRow(items: List<WidgetPresentation.WidgetTodo>) {
     val context = LocalContext.current
     val dark = dark()
     val measure = widgetMeasure()
     val nearest = items.firstOrNull()
-    val showCheckbox = nearest != null && measure.height >= 40f && measure.width >= 120f * measure.scale
-    val textWidth = measure.width - if (showCheckbox) 44f else 0f
-    val due = nearest?.let { measure.wrap(todoDue(it), Type.caption, textWidth, it.overdue) }.orEmpty()
-    val showDue = nearest != null && measure.height >= measure.line(Type.body) + measure.line(Type.caption) * due.lines().size
-    val maxName = ((measure.height - if (showDue) measure.line(Type.caption) * due.lines().size else 0f) /
-        measure.line(Type.body)).toInt().coerceAtLeast(1)
+    val plan = todoRowPlan(nearest, measure)
     SolidCard(openTab = 3) {
         Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            if (showCheckbox) {
-                TodoCheckbox(context, nearest.todo.id)
+            if (plan.showCheckbox) {
+                TodoCheckbox(context, nearest?.todo?.id)
                 Spacer(GlanceModifier.width(4.dp))
             }
             Column(GlanceModifier.defaultWeight().clickable(widgetOpenAction(context, 3, nearest?.todo?.id))) {
-                WText(measure.wrap(nearest?.todo?.text ?: "暂无待办，安心休息", Type.body, textWidth, nearest != null),
-                    Type.body.sp, nearest != null, textColor(dark), maxLines = maxName)
-                if (showDue) WText(due, Type.caption.sp, nearest.overdue, todoStatusColor(nearest, dark), maxLines = due.lines().size)
+                WText(plan.name, Type.body.sp, nearest != null, textColor(dark), maxLines = plan.nameLines)
+                if (plan.showDue && nearest != null) WText(plan.due, Type.caption.sp, nearest.overdue, todoStatusColor(nearest, dark),
+                    maxLines = plan.due.lines().size)
             }
         }
     }

@@ -4,6 +4,14 @@ import android.app.Activity
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.haooz.nexioui.text.NexioText as Text
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
@@ -313,10 +321,10 @@ fun TermImportScreen(
             SectionHeader("学期设置")
             SettingGroup {
                 SettingEditor {
-                    NexioField(year, { year = it }, "起始学年", KeyboardType.Number, hint = "如 2026")
+                    TermImportNumberField(year, { year = it }, "起始学年", hint = "如 2026")
                     SegmentedChoice(listOf("3" to "第一学期", "12" to "第二学期"), semester, { semester = it })
                     TermDateField(value = start, onValueChange = { start = it })
-                    NexioField(weeks, { weeks = it }, "学期总周数", KeyboardType.Number)
+                    TermImportNumberField(weeks, { weeks = it }, "学期总周数")
                 }
             }
             if (candidate && !needsLogin) {
@@ -353,5 +361,26 @@ fun TermImportScreen(
             )
         }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun TermImportNumberField(value: String, onValueChange: (String) -> Unit, label: String, hint: String = "请输入") {
+    val ds = LocalDs.current
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = ds.sub)
+        BasicTextField(
+            value = value, onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).semantics { contentDescription = label },
+            textStyle = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = ds.text),
+            singleLine = true, cursorBrush = SolidColor(ds.accent),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    if (value.isEmpty()) Text(hint, fontSize = 17.sp, lineHeight = 24.sp, color = ds.sub)
+                    inner()
+                }
+            },
+        )
     }
 }

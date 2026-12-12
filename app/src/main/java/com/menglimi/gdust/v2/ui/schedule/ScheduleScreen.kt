@@ -13,6 +13,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -359,12 +363,29 @@ private fun WeekGrid(
     }
     val currentPosition = remember(time) { ScheduleTimes.sectionPosition(time) }
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val systemFontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val sectionWidth = (if (LocalConfiguration.current.screenWidthDp >= 600) 56.dp else ScheduleLayout.SectionWidth) * systemFontScale
-    val dateHeight = ScheduleLayout.DateHeight * systemFontScale
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val sectionWidth = with(density) {
+        maxOf(if (LocalConfiguration.current.screenWidthDp >= 600) 56.dp else ScheduleLayout.SectionWidth,
+            measurer.measure("00:00", TextStyle(fontSize = 10.sp, lineHeight = 13.sp)).size.width.toDp() + 8.dp)
+    }
+    val dateHeight = with(density) {
+        maxOf(ScheduleLayout.DateHeight,
+            measurer.measure("周一", TextStyle(fontSize = 13.sp, lineHeight = 17.sp)).size.height.toDp() +
+                measurer.measure("12/31", TextStyle(fontSize = 11.sp, lineHeight = 15.sp)).size.height.toDp() + 8.dp)
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val dayWidth = (maxWidth - sectionWidth - 8.dp) / days.size
-        if (dayWidth < 44.dp * systemFontScale) {
+        val minimumDayWidth = with(density) {
+            maxOf(44.dp * density.fontScale.coerceAtLeast(1f),
+                measurer.measure("12/31", TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium)).size.width.toDp() + 12.dp)
+        }
+        val narrowOverlap = blocks.groupBy { it.day }.values.any { dayBlocks ->
+            groupOverlappingLessons(dayBlocks).any { group ->
+                dayWidth / lessonLanes(group).size < minimumDayWidth
+            }
+        }
+        if (dayWidth < minimumDayWidth * maxOf(1f, textScale) || narrowOverlap) {
             CompactWeekAgenda(week, days, dates, blocks, termStart, now, textScale, showTeacher, showClassroom,
                 bottomInset, emptyTitle, emptyMessage, onImport, onLessonClick)
             return@BoxWithConstraints
@@ -518,7 +539,7 @@ private fun CompactWeekAgenda(
                 val picked = day == selectedDay
                 val isToday = dates[day] == now.toLocalDate()
                 Column(
-                    modifier = Modifier
+                    modifier = Modifier.widthIn(min = 44.dp).heightIn(min = 44.dp)
                         .background(if (picked) ds.accentSoft else Color.Transparent, ContinuousRoundedRectangle(10.dp))
                         .selectable(selected = picked, onClick = { selectedDay = day })
                         .padding(horizontal = 14.dp, vertical = 10.dp),

@@ -3,6 +3,7 @@ package com.menglimi.gdust.v2.widget
 import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.util.TypedValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.Color
@@ -63,10 +64,9 @@ internal class WidgetMeasure(
     private companion object {
         fun textMeasurer(context: Context): (String, Float, Boolean) -> Float {
             val density = context.resources.displayMetrics.density
-            val scale = WidgetPresentation.fontScale(context.resources.configuration.fontScale)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             return { text, sp, bold ->
-                paint.textSize = sp * scale * density
+                paint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, context.resources.displayMetrics)
                 paint.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 paint.measureText(text) / density
             }
@@ -79,8 +79,12 @@ internal class WidgetMeasure(
     fun wrap(text: String, sp: Float, available: Float = width, bold: Boolean = false): String {
         var current = ""
         return buildString {
-            text.forEach { char ->
-                if (char == '\n') current = ""
+            var index = 0
+            while (index < text.length) {
+                val codePoint = text.codePointAt(index)
+                val char = String(Character.toChars(codePoint))
+                index += Character.charCount(codePoint)
+                if (char == "\n") current = ""
                 else {
                     if (current.isNotEmpty() && textWidth(current + char, sp, bold) > available.coerceAtLeast(1f)) {
                         append('\n')
@@ -94,11 +98,21 @@ internal class WidgetMeasure(
     }
 
     fun number(value: String, availableWidth: Float, availableHeight: Float): WidgetPresentation.Metric {
-        val width = availableWidth.coerceAtLeast(1f)
-        val ratio = minOf(1f, width / textWidth(value, Type.number, true).coerceAtLeast(1f),
-            availableHeight.coerceAtLeast(1f) / line(Type.number))
-        val size = (Type.number * ratio).coerceAtLeast(Type.caption)
-        return WidgetPresentation.Metric(wrap(value, size, width, true), size)
+        val width = (availableWidth - 1f).coerceAtLeast(1f)
+        fun metric(sp: Float) = WidgetPresentation.Metric(wrap(value, sp, width, true), sp)
+        val singleLine = textWidth(value, Type.caption, true) <= width
+        fun fits(metric: WidgetPresentation.Metric): Boolean =
+            (!singleLine || metric.text.lines().size == 1) &&
+                line(metric.sizeSp) * metric.text.lines().size <= availableHeight &&
+                metric.text.lines().all { textWidth(it, metric.sizeSp, true) <= width }
+        var low = Type.caption
+        var high = Type.number
+        // 每次重新测量，兼容 Android 14+ 非线性字号缩放与窄卡的完整数字换行。
+        repeat(16) {
+            val middle = (low + high) / 2f
+            if (fits(metric(middle))) low = middle else high = middle
+        }
+        return metric(low)
     }
 }
 

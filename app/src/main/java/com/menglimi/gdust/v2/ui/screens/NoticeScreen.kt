@@ -7,13 +7,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -151,27 +151,32 @@ fun NoticeScreen(
                             summary = listOfNotNull(error.takeIf { !loading }, updatedLabel?.let {
                                 if (loading || error != null) "保留上次结果 · $it 更新" else "上次更新 $it"
                             }).joinToString("\n").ifBlank { null },
-                            endActions = {
+                            bottomAction = {
                                 SettingActionText(if (loading) "更新中…" else "刷新", enabled = !preview && !loading,
-                                    onClick = { if (!preview) onRefresh() })
+                                    modifier = Modifier.fillMaxWidth(), onClick = { if (!preview) onRefresh() })
                             },
                         )
                     }
                 }
                 item {
                     Column {
-                        SectionHeader("AI 总结", trailing = "当前来源 · ${notices.size} 条标题")
+                        SectionHeader("AI 总结")
                         AppCard(Modifier.fillMaxWidth()) {
                             // 长摘要共用一层静态主题底衬，避免壁纸纹理穿透正文。
                             Column(Modifier.fillMaxWidth().background(wallpaperSurfaceColor())
                                 .padding(AppUiTokens.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("当前来源 · ${notices.size} 条标题", fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub)
                                 Text(
                                     if (preview) "离线预览 · AI 请求、配置读取与摘要读取均已禁用。"
                                     else if (store.hasLlm) "将当前来源的公告标题发送给你配置的模型。"
                                     else "配置 AI 服务后，可总结当前来源的公告标题。",
                                     fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub,
                                 )
-                                summary?.let { Text(it, fontSize = 15.sp, lineHeight = 23.sp, color = ds.text) }
+                                summary?.let { text ->
+                                    SelectionContainer {
+                                        Text(text, modifier = Modifier.fillMaxWidth(), fontSize = 15.sp, lineHeight = 23.sp, color = ds.text)
+                                    }
+                                }
                                 CardExpand(visible = summaryError.isNotEmpty()) {
                                     Text(summaryError, fontSize = 13.sp, lineHeight = 20.sp, color = ds.danger)
                                 }
@@ -216,9 +221,10 @@ fun NoticeScreen(
                     Column {
                         SectionHeader(label, trailing = "${visibleNotices.size} 条")
                         if (visibleNotices.isNotEmpty()) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                FootnoteText("打开浏览器后仅标记本机已读，不代表原文已加载或阅读。", Modifier.weight(1f))
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FootnoteText("打开浏览器后仅标记本机已读，不代表原文已加载或阅读。", Modifier.fillMaxWidth())
                                 if (unreadCount > 0) SettingActionText("全部已读", enabled = !preview,
+                                    modifier = Modifier.align(Alignment.End),
                                     onClick = { if (!preview) onMarkRead(notices) })
                             }
                         } else {

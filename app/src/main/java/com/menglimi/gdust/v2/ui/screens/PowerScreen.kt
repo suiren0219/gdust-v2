@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
@@ -30,8 +33,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -59,7 +66,8 @@ import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
-import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
+import com.haooz.nexioui.iconbutton.IconButton
+import com.haooz.softglass.glass.CustomizeFill
 import com.menglimi.gdust.v2.work.PowerWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -143,7 +151,10 @@ fun PowerScreen(repo: Repository) {
         hasBottomBar = true,
         endAction = if (hasBinding && !editingBinding) {
             { backdrop, bAlpha, sAlpha ->
-                NexioTopBarGlassIconButton(
+                IconButton(
+                    buttonHeight = 48.dp,
+                    containerColor = ds.card,
+                    fill = CustomizeFill(ds.card),
                     icon = NexioIcons.Refresh,
                     contentDescription = "刷新电量",
                     onClick = { refresh() },
@@ -151,7 +162,7 @@ fun PowerScreen(repo: Repository) {
                     backdropAlpha = bAlpha,
                     shadowAlpha = sAlpha,
                     enabled = !busy,
-                    iconTint = ds.accent,
+                    iconTint = ds.accentText,
                 )
             }
         } else null,
@@ -218,7 +229,7 @@ fun PowerScreen(repo: Repository) {
                         val metrics: @Composable (Modifier) -> Unit = { modifier ->
                             PowerMetric("今日用电", detail?.todayUse?.let { "%.1f".format(it) } ?: "—", "度", modifier)
                             PowerMetric("粗估可用", estimate.daysLeft?.let { "约 %.1f".format(it) } ?: "—", "天", modifier,
-                                warning = estimate.daysLeft?.let { it < 3 } == true, explanation = estimate.state.explanation)
+                                warning = estimate.daysLeft?.let { it < 3 } == true)
                         }
                         if (maxWidth < 360.dp || LocalDensity.current.fontScale > 1.2f) {
                             Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
@@ -230,6 +241,7 @@ fun PowerScreen(repo: Repository) {
                             }
                         }
                     }
+                    FootnoteText("粗估可用：${estimate.state.explanation}")
                     if (weekUsage.days.isNotEmpty()) PowerWeekUsageCard(weekUsage)
 
                     SectionHeader("查询与采样")
@@ -262,18 +274,19 @@ fun PowerScreen(repo: Repository) {
                         }
                         Text(
                             (queryPlan.intervalMinutes?.let { "当前约每 $it 分钟采样" } ?: "仅手动刷新时采样") +
-                                " · 保留最近 30 天\n${queryPlan.reason}",
-                            fontSize = AppUiTokens.CaptionSize, lineHeight = 19.sp, color = ds.sub,
+                                "\n保留最近 30 天\n${queryPlan.reason}",
+                            fontSize = AppUiTokens.CaptionSize, lineHeight = 21.sp, color = ds.sub,
                             modifier = Modifier.padding(top = 8.dp),
                         )
                         Text(
                             "后台仅在 07:30–22:05 查询，实际执行可能受系统省电影响；随时可手动刷新。" +
                                 "低电量和掉电预警保留，同类提醒间隔 12 小时。",
-                            fontSize = AppUiTokens.CaptionSize, lineHeight = 19.sp, color = ds.sub,
+                            fontSize = AppUiTokens.CaptionSize, lineHeight = 21.sp, color = ds.sub,
                             modifier = Modifier.padding(top = 8.dp),
                         )
                         if (intervalSaved) {
-                            Text("已保存", fontSize = AppUiTokens.CaptionSize, color = ds.accentText, modifier = Modifier.padding(top = 8.dp))
+                            Text("已保存", fontSize = AppUiTokens.CaptionSize, color = ds.accentText,
+                                modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
                         }
                     }
                     AppCard(Modifier.fillMaxWidth()) {
@@ -289,9 +302,9 @@ fun PowerScreen(repo: Repository) {
                         }
                         Text("使用完美校园水电账号查询，选定房间后保存到本机。", fontSize = 14.sp, lineHeight = 20.sp,
                             color = ds.sub, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
-                        NexioField(account, { account = it; rooms = emptyList() }, "水电账号（完美校园 outid）")
+                        PowerBindingField(account, { account = it; rooms = emptyList() }, "水电账号（完美校园 outid）")
                         Spacer(Modifier.height(8.dp))
-                        NexioField(code, { code = it; rooms = emptyList() }, "学校代码（广科 1000145）", KeyboardType.Number)
+                        PowerBindingField(code, { code = it; rooms = emptyList() }, "学校代码（广科 1000145）", KeyboardType.Number)
                         NexioActionButton(
                             if (busy) "正在查询房间" else "查询我的房间",
                             enabled = !busy && account.isNotBlank() && (code.toIntOrNull() ?: 0) > 0,
@@ -373,22 +386,49 @@ fun PowerScreen(repo: Repository) {
 }
 
 @Composable
+private fun PowerBindingField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    keyboardType: KeyboardType = KeyboardType.Text,
+) {
+    if (LocalDensity.current.fontScale <= 1.2f) {
+        NexioField(value, onValueChange, label, keyboardType)
+    } else {
+        val ds = LocalDs.current
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp, color = ds.text)
+            BasicTextField(
+                value = value, onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = NexioTheme.textStyles.body1.copy(color = ds.text, lineHeight = 24.sp),
+                cursorBrush = SolidColor(ds.accent),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                    .semantics { contentDescription = label },
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                        if (value.isEmpty()) Text("请输入", fontSize = 16.sp, lineHeight = 24.sp, color = ds.sub)
+                        inner()
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
 private fun PowerMetric(
     label: String,
     value: String,
     unit: String,
     modifier: Modifier,
     warning: Boolean = false,
-    explanation: String? = null,
 ) {
     val ds = LocalDs.current
     AppCard(modifier, insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-        Text(label, fontSize = AppUiTokens.CaptionSize, color = ds.sub)
+        Text(label, fontSize = AppUiTokens.CaptionSize, lineHeight = 19.sp, color = ds.sub)
         PowerReading(value, unit, warning = warning, modifier = Modifier.padding(top = 8.dp))
-        if (explanation != null) {
-            Text(explanation, fontSize = AppUiTokens.CaptionSize, lineHeight = 19.sp,
-                color = ds.sub, modifier = Modifier.padding(top = 8.dp))
-        }
     }
 }
 
@@ -407,6 +447,7 @@ internal fun PowerReading(
             value,
             style = NexioTheme.textStyles.main.copy(
                 fontSize = if (prominent) AppUiTokens.MetricSize else AppUiTokens.StatusSize,
+                lineHeight = if (prominent) 42.sp else 30.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (warning) ds.danger else ds.text,
             ),

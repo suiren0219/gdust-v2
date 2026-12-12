@@ -146,66 +146,68 @@ fun BackgroundAccessScreen(onFinish: () -> Unit) {
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    when (currentStep) {
-                        0 -> {
-                            NexioActionButton("开始设置", modifier = Modifier.fillMaxWidth(), onClick = { moveTo(1) })
-                            SettingActionText("稍后设置", modifier = Modifier.fillMaxWidth(), onClick = { moveTo(GUIDE_LAST_STEP) })
+                SettingsGroup {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        when (currentStep) {
+                            0 -> {
+                                NexioActionButton("开始设置", modifier = Modifier.fillMaxWidth(), onClick = { moveTo(1) })
+                                SettingActionText("稍后设置", modifier = Modifier.fillMaxWidth(), onClick = { moveTo(GUIDE_LAST_STEP) })
+                            }
+                            1 -> {
+                                val allowed = status.notifications == NotificationAccess.ALLOWED
+                                NexioActionButton(
+                                    text = when {
+                                        allowed -> "下一步"
+                                        requesting -> "等待系统授权…"
+                                        BackgroundAccessPolicy.shouldRequestNotification(status.notifications, notificationRequested) -> "允许通知"
+                                        else -> "打开通知设置"
+                                    },
+                                    enabled = !requesting,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { if (allowed) moveTo(2) else requestNotifications() },
+                                )
+                                SettingActionText(
+                                    text = if (allowed) "查看通知设置" else "跳过此项",
+                                    enabled = !requesting,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { if (allowed) openSettings(BackgroundSetting.NOTIFICATIONS) else moveTo(2) },
+                                )
+                            }
+                            2 -> {
+                                val ignored = status.ignoresBatteryOptimizations == true
+                                NexioActionButton(
+                                    text = if (ignored) "下一步" else "打开电池优化设置",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { if (ignored) moveTo(3) else openSettings(BackgroundSetting.BATTERY_OPTIMIZATION) },
+                                )
+                                SettingActionText(
+                                    text = if (ignored) "查看电池优化设置" else "跳过此项",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { if (ignored) openSettings(BackgroundSetting.BATTERY_OPTIMIZATION) else moveTo(3) },
+                                )
+                            }
+                            3 -> {
+                                NexioActionButton(
+                                    "打开自启动 / 后台设置",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { openSettings(BackgroundSetting.AUTOSTART) },
+                                )
+                                SettingActionText("继续查看结果", modifier = Modifier.fillMaxWidth(), onClick = { moveTo(GUIDE_LAST_STEP) })
+                                SettingActionText("跳过此项", modifier = Modifier.fillMaxWidth(), onClick = { moveTo(GUIDE_LAST_STEP) })
+                            }
+                            else -> {
+                                NexioActionButton("完成", modifier = Modifier.fillMaxWidth(), onClick = onFinish)
+                                SettingActionText("稍后再设置", modifier = Modifier.fillMaxWidth(), onClick = onFinish)
+                                SettingActionText(
+                                    "重新检查系统状态",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { refresh(); message = "已重新读取可检测状态；厂商自启动仍需手动确认。" },
+                                )
+                            }
                         }
-                        1 -> {
-                            val allowed = status.notifications == NotificationAccess.ALLOWED
-                            NexioActionButton(
-                                text = when {
-                                    allowed -> "下一步"
-                                    requesting -> "等待系统授权…"
-                                    BackgroundAccessPolicy.shouldRequestNotification(status.notifications, notificationRequested) -> "允许通知"
-                                    else -> "打开通知设置"
-                                },
-                                enabled = !requesting,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { if (allowed) moveTo(2) else requestNotifications() },
-                            )
-                            SettingActionText(
-                                text = if (allowed) "查看通知设置" else "跳过此项",
-                                enabled = !requesting,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { if (allowed) openSettings(BackgroundSetting.NOTIFICATIONS) else moveTo(2) },
-                            )
+                        if (currentStep > 0) {
+                            SettingActionText("上一步", modifier = Modifier.fillMaxWidth(), onClick = { moveTo(currentStep - 1) })
                         }
-                        2 -> {
-                            val ignored = status.ignoresBatteryOptimizations == true
-                            NexioActionButton(
-                                text = if (ignored) "下一步" else "打开电池优化设置",
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { if (ignored) moveTo(3) else openSettings(BackgroundSetting.BATTERY_OPTIMIZATION) },
-                            )
-                            SettingActionText(
-                                text = if (ignored) "查看电池优化设置" else "跳过此项",
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { if (ignored) openSettings(BackgroundSetting.BATTERY_OPTIMIZATION) else moveTo(3) },
-                            )
-                        }
-                        3 -> {
-                            NexioActionButton(
-                                "打开自启动 / 后台设置",
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { openSettings(BackgroundSetting.AUTOSTART) },
-                            )
-                            SettingActionText("继续查看结果", modifier = Modifier.fillMaxWidth(), onClick = { moveTo(GUIDE_LAST_STEP) })
-                            SettingActionText("跳过此项", modifier = Modifier.fillMaxWidth(), onClick = { moveTo(GUIDE_LAST_STEP) })
-                        }
-                        else -> {
-                            NexioActionButton("完成", modifier = Modifier.fillMaxWidth(), onClick = onFinish)
-                            SettingActionText("稍后再设置", modifier = Modifier.fillMaxWidth(), onClick = onFinish)
-                            SettingActionText(
-                                "重新检查系统状态",
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { refresh(); message = "已重新读取可检测状态；厂商自启动仍需手动确认。" },
-                            )
-                        }
-                    }
-                    if (currentStep > 0) {
-                        SettingActionText("上一步", modifier = Modifier.fillMaxWidth(), onClick = { moveTo(currentStep - 1) })
                     }
                 }
             }

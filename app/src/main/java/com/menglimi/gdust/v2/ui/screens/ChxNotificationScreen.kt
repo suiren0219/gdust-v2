@@ -4,7 +4,11 @@ import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
+import com.haooz.nexioui.switchpreference.SwitchPreference
+import com.haooz.nexioui.text.NexioText as Text
 import com.haooz.nexioui.cardexpand.CardExpand
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -14,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -50,16 +55,20 @@ fun ChxNotificationScreen(repo: Repository, onBack: () -> Unit) {
             else -> "已开启"
         })
         SettingGroup {
-            SettingOption(
+            SwitchPreference(
                 title = "将通知加入待办",
-                subtitle = "只接收学习通明确提示的新作业、待提交任务或考试；不读取账号密码",
-                switch = enabled,
-                onSwitch = { enabled = it; repo.store.chxNotificationsEnabled = it },
+                titleColor = BasicComponentDefaults.titleColor(color = ds.text),
+                checked = enabled,
+                onCheckedChange = { enabled = it; repo.store.chxNotificationsEnabled = it },
+                bottomAction = {
+                    Text("只接收学习通明确提示的新作业、待提交任务或考试；不读取账号密码",
+                        fontSize = 14.sp, lineHeight = 21.sp, color = ds.sub, modifier = Modifier.fillMaxWidth())
+                },
             )
             SettingDivider()
-            SettingOption(
+            ServiceActionRow(
                 title = "通知使用权",
-                subtitle = "Android 授权会允许本应用接收设备通知；本功能只处理学习通通知",
+                description = "Android 授权会允许本应用接收设备通知；本功能只处理学习通通知",
                 detail = if (granted) "已授权" else "未授权",
                 onClick = {
                     error = !runCatching {

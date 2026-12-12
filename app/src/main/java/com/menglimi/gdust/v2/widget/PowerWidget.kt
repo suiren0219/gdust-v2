@@ -127,15 +127,18 @@ internal data class PowerVerticalPlan(
 internal fun powerVerticalPlan(content: PowerContent, measure: WidgetMeasure, pill: PowerPill): PowerVerticalPlan {
     val title = if (measure.width >= 120f * measure.scale) "宿舍电量" else "电量"
     val inlineHeader = measure.textWidth(title, Type.title, true) + pill.width + 8f <= measure.width
-    val fullHeader = if (inlineHeader) maxOf(measure.line(Type.title), pill.height) else measure.line(Type.title) + 4f + pill.height
+    val titleHeight = measure.line(Type.title) * measure.lines(title, Type.title, bold = true)
+    val fullHeader = if (inlineHeader) maxOf(titleHeight, pill.height) else titleHeight + 4f + pill.height
     val inlineUnit = measure.width >= measure.textWidth(content.value, Type.number, true) + measure.textWidth("度", Type.label) + 4f
     val unitWidth = if (inlineUnit) measure.textWidth("度", Type.label) + 4f else 0f
     val unitHeight = if (inlineUnit) 0f else measure.line(Type.label)
     val valueWidth = measure.width - unitWidth
-    val minimumNumber = measure.wrap(content.value, Type.caption, valueWidth, true)
-    val minimumCore = measure.line(Type.caption) * minimumNumber.lines().size + unitHeight
+    val minimumNumber = measure.wrap(content.value, Type.caption, valueWidth - 1f, true)
+    fun core(metric: WidgetPresentation.Metric): Float = maxOf(measure.line(metric.sizeSp) * metric.text.lines().size,
+        if (inlineUnit) measure.line(Type.label) + 2f else 0f) + unitHeight
+    val minimumCore = core(WidgetPresentation.Metric(minimumNumber, Type.caption))
     val preferred = measure.number(content.value, valueWidth, measure.height - unitHeight)
-    val preferredCore = measure.line(preferred.sizeSp) * preferred.text.lines().size + unitHeight
+    val preferredCore = core(preferred)
     val showStatus = measure.height >= pill.height + 8f + minimumCore
     val showTitle = showStatus && measure.height >= fullHeader + 8f + preferredCore
     val header = if (showTitle) fullHeader + 8f else if (showStatus) pill.height + 8f else 0f
@@ -148,7 +151,7 @@ internal fun powerVerticalPlan(content: PowerContent, measure: WidgetMeasure, pi
     val detailHeight = (if (showUpdated) updatedHeight else 0f) + (if (showRoom) roomHeight else 0f)
     val metric = measure.number(content.value, valueWidth, measure.height - header - detailHeight - unitHeight)
     return PowerVerticalPlan(title, inlineHeader, inlineUnit, showTitle, showStatus, showUpdated, showRoom,
-        metric, room, updated, header + measure.line(metric.sizeSp) * metric.text.lines().size + unitHeight + detailHeight)
+        metric, room, updated, header + core(metric) + detailHeight)
 }
 
 /** 窄卡优先完整读数与单位，状态、标题和详情仅占用剩余高度。 */
@@ -162,7 +165,8 @@ private fun PowerVertical(content: PowerContent, measure: WidgetMeasure, pill: P
                 PowerStatusPill(content, pill, dark)
             }
         } else if (plan.showStatus) {
-            if (plan.showTitle) WText(plan.title, Type.title.sp, true, subColor(dark), modifier = GlanceModifier.padding(bottom = 4.dp))
+            if (plan.showTitle) WText(measure.wrap(plan.title, Type.title, bold = true), Type.title.sp, true, subColor(dark),
+                maxLines = measure.lines(plan.title, Type.title, bold = true), modifier = GlanceModifier.padding(bottom = 4.dp))
             PowerStatusPill(content, pill, dark)
         }
         if (plan.showStatus) Spacer(GlanceModifier.height(8.dp))
@@ -176,29 +180,50 @@ private fun PowerVertical(content: PowerContent, measure: WidgetMeasure, pill: P
     }
 }
 
+internal data class PowerRowPlan(
+    val showStatus: Boolean, val infoWidth: Float, val numberWidth: Float,
+    val metric: WidgetPresentation.Metric, val updated: String, val showUpdated: Boolean, val usedHeight: Float,
+)
+
+internal fun powerRowPlan(content: PowerContent, measure: WidgetMeasure, pill: PowerPill): PowerRowPlan {
+    val unitWidth = measure.textWidth("度", Type.label) + 4f
+    val minimumValue = measure.textWidth(content.value, Type.caption, true) + 1f
+    val showStatus = pill.height <= measure.height && measure.width >= minimumValue + unitWidth + pill.width + 8f
+    val statusWidth = if (showStatus) pill.width + 8f else 0f
+    val valueWidth = measure.textWidth(content.value, Type.number, true) + unitWidth + 1f
+    val availableInfo = measure.width - valueWidth - statusWidth - 8f
+    val infoWidth = if (availableInfo >= maxOf(100f * measure.scale, measure.textWidth("宿舍电量", Type.title, true)) &&
+        measure.height >= measure.line(Type.title)) availableInfo else 0f
+    val numberWidth = measure.width - statusWidth - unitWidth - if (infoWidth > 0f) infoWidth + 8f else 0f
+    val metric = measure.number(content.value, numberWidth, measure.height)
+    val updated = measure.wrap(content.updated, Type.caption, infoWidth)
+    val showUpdated = infoWidth > 0f && measure.height >= measure.line(Type.title) +
+        measure.line(Type.caption) * updated.lines().size + 2f
+    val infoHeight = if (infoWidth > 0f) measure.line(Type.title) +
+        if (showUpdated) measure.line(Type.caption) * updated.lines().size + 2f else 0f else 0f
+    return PowerRowPlan(showStatus, infoWidth, numberWidth, metric, updated, showUpdated,
+        maxOf(measure.line(metric.sizeSp) * metric.text.lines().size, measure.line(Type.label) + 2f,
+            if (showStatus) pill.height else 0f, infoHeight))
+}
+
 /** 横条共享同一读数和状态胶囊，详情仅在宽度与高度都足够时展示。 */
 @Composable
 private fun PowerRow(content: PowerContent, measure: WidgetMeasure, pill: PowerPill, dark: Boolean) {
-    val unitWidth = measure.textWidth("度", Type.label) + 4f
-    val valueWidth = measure.textWidth(content.value, Type.number, true) + unitWidth + 1f
-    val infoWidth = measure.width - valueWidth - pill.width - 16f
-    val showInfo = infoWidth >= 100f * measure.scale
-    val numberWidth = measure.width - pill.width - 8f - unitWidth - if (showInfo) infoWidth + 8f else 0f
-    val metric = measure.number(content.value, numberWidth, measure.height)
+    val plan = powerRowPlan(content, measure, pill)
     Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-        if (showInfo) {
-            Column(GlanceModifier.width(infoWidth.dp)) {
+        if (plan.infoWidth > 0f) {
+            Column(GlanceModifier.width(plan.infoWidth.dp)) {
                 WText("宿舍电量", Type.title.sp, true, subColor(dark))
-                val updated = measure.wrap(content.updated, Type.caption, infoWidth)
-                if (measure.height >= measure.line(Type.title) + measure.line(Type.caption) * updated.lines().size + 2f)
-                    WText(updated, Type.caption.sp, false, mutedColor(dark), maxLines = updated.lines().size,
-                        modifier = GlanceModifier.padding(top = 2.dp))
+                if (plan.showUpdated) WText(plan.updated, Type.caption.sp, false, mutedColor(dark), maxLines = plan.updated.lines().size,
+                    modifier = GlanceModifier.padding(top = 2.dp))
             }
             Spacer(GlanceModifier.width(8.dp))
         }
-        Box(GlanceModifier.defaultWeight()) { PowerValue(content, metric, dark, inlineUnit = true) }
-        Spacer(GlanceModifier.width(8.dp))
-        PowerStatusPill(content, pill, dark)
+        Box(GlanceModifier.defaultWeight()) { PowerValue(content, plan.metric, dark, inlineUnit = true) }
+        if (plan.showStatus) {
+            Spacer(GlanceModifier.width(8.dp))
+            PowerStatusPill(content, pill, dark)
+        }
     }
 }
 

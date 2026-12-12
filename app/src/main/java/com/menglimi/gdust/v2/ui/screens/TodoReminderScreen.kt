@@ -2,6 +2,11 @@ package com.menglimi.gdust.v2.ui.screens
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -9,12 +14,24 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.menglimi.gdust.v2.data.Repository
+import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.work.LessonReminderAlarms
 import com.menglimi.gdust.v2.work.TodoReminder
 import java.text.SimpleDateFormat
@@ -54,15 +71,32 @@ fun TodoReminderScreen(repo: Repository, onBack: () -> Unit) {
         }
         SectionHeader("提醒规则")
         SettingGroup {
-            SettingOption("提前提醒时间", detail = when (lead) {
+            SettingOption("提前提醒时间", subtitle = when (lead) {
                 0 -> "准时"; 1440 -> "提前 1 天"; else -> "提前 $lead 分钟"
             })
             SettingEditor {
-                SegmentedChoice(
-                    options = listOf(0 to "准时", 10 to "10 分", 30 to "30 分", 60 to "1 小时", 1440 to "1 天"),
-                    selected = lead,
-                    onSelect = { save { store.todoReminderLead = it } },
-                )
+                val options = listOf(0 to "准时", 10 to "10 分", 30 to "30 分", 60 to "1 小时", 1440 to "1 天")
+                if (LocalDensity.current.fontScale > 1.2f) {
+                    val ds = LocalDs.current
+                    FlowRow(Modifier.fillMaxWidth().selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        options.forEach { (minutes, label) ->
+                            SettingActionText(label,
+                                onClick = { save { store.todoReminderLead = minutes } },
+                                modifier = Modifier.semantics { role = Role.RadioButton; selected = lead == minutes },
+                                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.textButtonColors(
+                                    color = if (lead == minutes) ds.primaryAction else ds.inset,
+                                    textColor = if (lead == minutes) Color.White else ds.text,
+                                    alpha = 1f,
+                                ))
+                        }
+                    }
+                } else {
+                    SegmentedChoice(options = options, selected = lead,
+                        onSelect = { save { store.todoReminderLead = it } })
+                }
             }
             SettingDivider()
             SettingOption("只提醒作业与考试", "关闭后，带截止时间的普通事项也会提醒",
@@ -89,7 +123,7 @@ fun TodoReminderScreen(repo: Repository, onBack: () -> Unit) {
                 } else "通知权限未授权，请在上方「通知权限」允许后重试。"
             })
             CardExpand(testMsg.isNotBlank()) {
-                SettingEditor { FootnoteText(testMsg) }
+                SettingEditor { FootnoteText(testMsg, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             }
         }
         FootnoteText("截止时间由作业/考试导入或手动设置；文本中的「作业」「考试」可自动分类。\n" +

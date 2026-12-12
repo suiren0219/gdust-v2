@@ -1,7 +1,8 @@
 package com.menglimi.gdust.v2.ui.screens
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -32,7 +33,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.cardexpand.CardExpand
@@ -152,13 +152,13 @@ fun AiServiceSettingsScreen(
     val canSave = !preview && base.isNotBlank() && key.isNotBlank() && model.isNotBlank()
 
     SettingSubPage("AI 服务", "连接兼容 OpenAI Chat Completions 的模型", { cancelPending(); onBack() }) {
-        SettingGroup {
-            SettingOption(if (configured) "已配置模型服务" else "尚未配置模型服务",
+        SettingsGroup {
+            SettingsPreference(if (configured) "已配置模型服务" else "尚未配置模型服务",
                 "对话与勾选的课表、待办摘要只发往你填写的地址，密钥存本机加密存储。")
             if (preview) SettingEditor { FootnoteText("离线预览 · 网络请求与配置保存已禁用。") }
         }
         SectionHeader("连接参数")
-        SettingGroup {
+        SettingsGroup {
             AiConfigField(base, { inputChanged(true); base = it }, "API 地址",
                 "https://api.example.com/v1", keyboardType = KeyboardType.Uri)
             SettingDivider()
@@ -193,7 +193,7 @@ fun AiServiceSettingsScreen(
             }
         }
         SectionHeader("模型与连接")
-        SettingGroup {
+        SettingsGroup {
             SettingEditor {
                 NexioActionButton(if (busy == "models") "正在获取模型…" else "获取模型列表",
                     enabled = !preview && busy == null && base.isNotBlank() && key.isNotBlank(),
@@ -201,13 +201,13 @@ fun AiServiceSettingsScreen(
                 modelsStatus?.let { FootnoteText(it) }
             }
             if (models.isNotEmpty()) {
-                SettingOption("可选模型", "列表不代表模型一定支持对话，选定后可测试连接。",
+                SettingsPreference("可选模型", "列表不代表模型一定支持对话，选定后可测试连接。",
                     detail = if (showModels) "收起" else "展开 ${models.size} 项",
                     onClick = { showModels = !showModels })
                 CardExpand(showModels) {
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
                         items(models, key = { it }) { item ->
-                            SettingOption(item, detail = if (model.trim() == item) "已选择" else null,
+                            SettingsPreference(item, detail = if (model.trim() == item) "已选择" else null,
                                 onClick = { inputChanged(false); model = item; showModels = false })
                         }
                     }
@@ -235,8 +235,8 @@ fun AiServiceSettingsScreen(
             }
         }
         SectionHeader("相关功能")
-        SettingGroup {
-            SettingOption("公告总结", "对当前获取的公告标题生成简短摘要",
+        SettingsGroup {
+            SettingsPreference("公告总结", "对当前获取的公告标题生成简短摘要",
                 detail = if (configured) "已就绪" else "需配置",
                 onClick = { if (!preview) onOpenNotices() })
         }
@@ -255,15 +255,15 @@ private fun AiConfigField(
 ) {
     val ds = LocalDs.current
     val focus = LocalFocusManager.current
-    Row(
+    Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(label, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
+        Text(label, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = ds.text)
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.weight(1f).padding(start = 16.dp).heightIn(min = 44.dp)
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
                 .semantics { contentDescription = label },
             singleLine = true,
             visualTransformation = visualTransformation,
@@ -277,15 +277,14 @@ private fun AiConfigField(
                 onDone = { focus.clearFocus() },
             ),
             textStyle = TextStyle(
-                color = ds.text, fontSize = 17.sp, fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.End,
+                color = ds.text, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Start,
             ),
             cursorBrush = SolidColor(ds.accent),
             decorationBox = { inner ->
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) Text(
-                        placeholder, fontSize = 14.sp, color = ds.sub,
-                        textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        placeholder, fontSize = 14.sp, lineHeight = 20.sp, color = ds.sub,
                     )
                     inner()
                 }

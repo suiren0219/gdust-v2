@@ -56,6 +56,30 @@ class SettingsNavigationTest {
         assertFalse(SettingsNavigation.showServiceStatus("提醒", "MCP"))
     }
 
+    @Test fun narrowWidthsAndLargeFontsUseStackedLayout() {
+        listOf(256f, 288f, 327f).forEach { width ->
+            assertTrue("width=$width", settingsUseStackedLayout(width, 1f))
+        }
+        listOf(1.3f, 1.4f, 1.5f).forEach { scale ->
+            listOf(288f, 328f, 568f).forEach { width ->
+                assertTrue("width=$width, scale=$scale", settingsUseStackedLayout(width, scale))
+            }
+        }
+        assertFalse(settingsUseStackedLayout(328f, 1f))
+        assertFalse(settingsUseStackedLayout(568f, 1.2f))
+    }
+
+    @Test fun everyCategoryKeepsSearchDirectoryAndExitBackOrder() {
+        SettingsNavigation.categories.forEach { category ->
+            assertEquals(SettingsBack.CLEAR_SEARCH, SettingsNavigation.back(category.title, "权限"))
+            assertEquals(SettingsBack.DIRECTORY, SettingsNavigation.back(category.title, ""))
+            assertEquals(SettingsBack.CLEAR_SEARCH, SettingsNavigation.back(category.title, "  "))
+        }
+        assertEquals(SettingsBack.CLEAR_SEARCH, SettingsNavigation.back(null, "登录"))
+        assertEquals(SettingsBack.CLEAR_SEARCH, SettingsNavigation.back(null, "  "))
+        assertEquals(SettingsBack.EXIT, SettingsNavigation.back(null, ""))
+    }
+
     @Test fun backClearsSearchBeforeReturningToDirectoryThenExits() {
         assertEquals(SettingsBack.CLEAR_SEARCH, SettingsNavigation.back("AI 与 MCP", "MCP"))
         assertEquals(SettingsBack.CLEAR_SEARCH, SettingsNavigation.back(null, "MCP"))

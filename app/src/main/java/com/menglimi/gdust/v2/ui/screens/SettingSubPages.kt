@@ -2,17 +2,26 @@ package com.menglimi.gdust.v2.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,21 +29,36 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
+import com.haooz.nexioui.button.Button
+import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
-import com.haooz.nexioui.switchpreference.SwitchPreference
+import com.haooz.nexioui.switch.Switch
 import com.haooz.nexioui.text.NexioText as Text
 import com.menglimi.gdust.v2.BuildConfig
 import com.menglimi.gdust.v2.data.Repository
@@ -92,7 +116,118 @@ internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     Spacer(Modifier.height(AppUiTokens.CardGap))
 }
 
-/** 所有设置子页共用原生偏好行，禁用态、详情宽度与图标间距保持一致。 */
+/** 窄屏和大字号优先纵向展开，阈值按控件实际可用宽度计算。 */
+internal fun settingsUseStackedLayout(availableWidthDp: Float, fontScale: Float): Boolean =
+    availableWidthDp < 328f || fontScale >= 1.3f
+
+@Composable
+internal fun SettingsAdaptiveLayout(content: @Composable (stacked: Boolean) -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        content(settingsUseStackedLayout(maxWidth.value, fontScale))
+    }
+}
+
+@Composable
+internal fun SettingsActions(content: @Composable (Modifier) -> Unit) {
+    SettingsAdaptiveLayout { stacked ->
+        if (stacked) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                content(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                content(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** 空间充足时保留玻璃分段；窄屏和大字号将全部选项换行展示。 */
+@Composable
+internal fun <T> SettingsChoice(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ds = LocalDs.current
+    val haptic = LocalHapticFeedback.current
+    Box(modifier.fillMaxWidth()) {
+        SettingsAdaptiveLayout { stacked ->
+            if (!stacked) {
+                SegmentedChoice(options, selected, onSelect)
+            } else {
+                FlowRow(Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options.forEach { (value, label) ->
+                        val chosen = value == selected
+                        Button(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                onSelect(value)
+                            },
+                            modifier = Modifier.heightIn(min = 44.dp).semantics {
+                                this.selected = chosen
+                                role = Role.RadioButton
+                            },
+                            minHeight = 44.dp, cornerRadius = 100.dp,
+                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                color = if (chosen) ds.primaryAction else ds.inset,
+                                contentColor = if (chosen) Color.White else ds.text,
+                            ),
+                        ) {
+                            Text(label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 保留常规行内输入；空间不足时让标签和输入各占一行。 */
+@Composable
+internal fun SettingsField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    modifier: Modifier = Modifier,
+    visual: VisualTransformation = VisualTransformation.None,
+    enabled: Boolean = true,
+    hint: String = "请输入",
+) {
+    val ds = LocalDs.current
+    Box(modifier.fillMaxWidth()) {
+        SettingsAdaptiveLayout { stacked ->
+            if (!stacked) {
+                NexioField(value, onValueChange, label, keyboardType, visual = visual, enabled = enabled, hint = hint)
+            } else {
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(label, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium,
+                        color = if (enabled) ds.text else ds.sub)
+                    BasicTextField(
+                        value = value, onValueChange = onValueChange, enabled = enabled,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).semantics { contentDescription = label },
+                        textStyle = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, color = if (enabled) ds.text else ds.sub),
+                        singleLine = true, cursorBrush = SolidColor(ds.accent),
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType), visualTransformation = visual,
+                        decorationBox = { inner ->
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                if (value.isEmpty()) Text(hint, fontSize = 14.sp, lineHeight = 20.sp, color = ds.sub)
+                                inner()
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 所有设置子页共用偏好行；详情在空间不足时完整移到正文下方。 */
 @Composable
 internal fun SettingsPreference(
     title: String,
@@ -108,33 +243,51 @@ internal fun SettingsPreference(
     modifier: Modifier = Modifier,
 ) {
     val ds = LocalDs.current
+    val haptic = LocalHapticFeedback.current
     val titleColor = BasicComponentDefaults.titleColor(color = if (danger) ds.danger else ds.text)
     val summaryColor = BasicComponentDefaults.summaryColor(color = ds.sub)
     val margins = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
     val leading: (@Composable () -> Unit)? = icon?.let { image ->
-        { AppIconTile(image, if (danger) SettingsAccents.Red else accent, Modifier.padding(end = 16.dp)) }
+        { AppIconTile(image, if (danger) SettingsAccents.Red else accent, Modifier.padding(end = 8.dp)) }
     }
-    val trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
-        detail?.let {
-            Text(it, fontSize = 13.sp, color = ds.sub, textAlign = TextAlign.End,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp))
+    val isSwitch = switch != null && onSwitch != null
+    SettingsAdaptiveLayout { stacked ->
+        val inlineDetail = detail?.takeUnless { stacked || it.length > 8 || isSwitch }
+        val belowDetail = detail?.takeUnless { it == inlineDetail }
+        val trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+            inlineDetail?.let {
+                Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub, textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(max = 120.dp))
+            }
         }
-    }
-    when {
-        switch != null && onSwitch != null -> SwitchPreference(
-            modifier = modifier, title = title, summary = subtitle, checked = switch, onCheckedChange = onSwitch,
-            titleColor = titleColor, summaryColor = summaryColor, startAction = leading,
-            endActions = trailing, insideMargin = margins, enabled = enabled,
-        )
-        onClick != null -> ArrowPreference(
-            modifier = modifier, title = title, summary = subtitle, onClick = onClick, titleColor = titleColor,
-            summaryColor = summaryColor, startAction = leading, endActions = trailing,
-            insideMargin = margins, enabled = enabled,
-        )
-        else -> BasicComponent(
-            modifier = modifier, title = title, summary = subtitle, titleColor = titleColor, summaryColor = summaryColor,
-            startAction = leading, endActions = trailing, insideMargin = margins, enabled = enabled,
-        )
+        val summary = listOfNotNull(subtitle, belowDetail).joinToString("\n").takeIf { it.isNotBlank() }
+        when {
+            isSwitch -> BasicComponent(
+                modifier = modifier.toggleable(value = switch == true, enabled = enabled, role = Role.Switch,
+                    onValueChange = {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onSwitch(it)
+                    }),
+                title = title, summary = summary, titleColor = titleColor, summaryColor = summaryColor,
+                startAction = leading.takeUnless { stacked },
+                endActions = {
+                    Box(Modifier.heightIn(min = 44.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                        Switch(checked = switch == true, onCheckedChange = null, enabled = enabled)
+                    }
+                },
+                insideMargin = margins, enabled = enabled,
+            )
+            onClick != null -> ArrowPreference(
+                modifier = modifier, title = title, summary = summary, onClick = onClick, titleColor = titleColor,
+                summaryColor = summaryColor, startAction = leading.takeUnless { stacked }, endActions = trailing,
+                insideMargin = margins, enabled = enabled,
+            )
+            else -> BasicComponent(
+                modifier = modifier, title = title, summary = summary, titleColor = titleColor, summaryColor = summaryColor,
+                startAction = leading.takeUnless { stacked }, endActions = trailing.takeIf { inlineDetail != null },
+                insideMargin = margins, enabled = enabled,
+            )
+        }
     }
 }
 

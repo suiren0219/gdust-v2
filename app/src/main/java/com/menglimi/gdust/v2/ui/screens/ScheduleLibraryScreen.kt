@@ -1,5 +1,8 @@
 package com.menglimi.gdust.v2.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.*
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.text.NexioText as Text
@@ -7,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.menglimi.gdust.v2.data.CalendarInfo
@@ -234,9 +236,9 @@ private fun IndependentScheduleRow(
         )
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            SettingActionText("编辑", enabled = enabled, minHeight = 36.dp,
+            SettingActionText("编辑", enabled = enabled, minHeight = 44.dp,
                 onClick = onEdit)
-            SettingActionText("删除", enabled = enabled, minHeight = 36.dp, onClick = onDelete)
+            SettingActionText("删除", enabled = enabled, minHeight = 44.dp, onClick = onDelete)
         }
     }
 }
@@ -253,16 +255,18 @@ private fun ScheduleEditorDialog(
     onSave: (ScheduleDraft) -> Unit,
 ) {
     OverlayDialog(show = show, title = if (draft?.isEditing == true) "编辑独立课表" else "新建独立课表",
-        summary = "学校课表不会被修改；重名会自动添加后缀。",
         onDismissRequest = onDismiss, onDismissFinished = onDismissFinished) {
         val current = draft ?: return@OverlayDialog
         val nameValid = current.name.isNotBlank() && current.name.length <= 128
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(horizontal = 16.dp)) {
-                NexioField(current.name, onNameChange, "课表名称", hint = "例如：辅修课表", enabled = !busy)
-                SettingDivider()
-                NexioField(current.remarks, onRemarksChange, "备注（可选）", hint = "说明这张课表的用途",
-                    keyboardType = KeyboardType.Text, enabled = !busy)
+        Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.55f).dp)
+            .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("学校课表不会被修改；重名会自动添加后缀。",
+                color = LocalDs.current.sub, fontSize = AppUiTokens.CaptionSize, lineHeight = 19.sp)
+            AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+                NexioInput(current.name, onNameChange, "课表名称", enabled = !busy)
+                Spacer(Modifier.height(12.dp))
+                NexioInput(current.remarks, onRemarksChange, "备注（可选）", enabled = !busy,
+                    singleLine = false, minLines = 2, maxLines = 6)
             }
             Text("${current.remarks.length}/${ScheduleShareCodec.MAX_REMARKS_LENGTH}",
                 color = LocalDs.current.sub, fontSize = 12.sp, modifier = Modifier.align(Alignment.End))

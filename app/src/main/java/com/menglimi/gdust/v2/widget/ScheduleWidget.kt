@@ -67,16 +67,16 @@ private fun scheduleTimes(data: WidgetData, lesson: CourseBlock): Pair<String, S
     else "第${lesson.startSection}节" to if (lesson.endSection > lesson.startSection) "至${lesson.endSection}节" else ""
 }
 
-private data class ScheduleHeading(val title: String, val week: String, val stacked: Boolean, val height: Float)
+internal data class ScheduleHeading(val title: String, val week: String, val stacked: Boolean, val height: Float)
 
-private fun scheduleHeading(data: WidgetData, measure: WidgetMeasure, list: Boolean, showWeek: Boolean = true): ScheduleHeading {
+internal fun scheduleHeading(data: WidgetData, measure: WidgetMeasure, list: Boolean, showWeek: Boolean = true): ScheduleHeading {
     val weekday = ScheduleTimes.dayNames[data.scopeDate.dayOfWeek.value - 1]
     val fullTitle = if (list || data.scopeDate.isAfter(data.now.toLocalDate())) "${scheduleDay(data)} / $weekday" else weekday
     val title = if (measure.textWidth(fullTitle, Type.title, true) <= measure.width) fullTitle else scheduleDay(data)
     val week = if (showWeek) data.week?.let { "第${it}周" }.orEmpty() else ""
     val stacked = measure.textWidth(title, Type.title, true) + measure.textWidth(week, Type.label, true) + 8f > measure.width
-    val height = measure.line(Type.title) + if (stacked && week.isNotEmpty())
-        measure.line(Type.label) * measure.lines(week, Type.label, bold = true) else 0f
+    val height = measure.line(Type.title) * measure.lines(title, Type.title, bold = true) +
+        if (stacked && week.isNotEmpty()) measure.line(Type.label) * measure.lines(week, Type.label, bold = true) else 0f
     return ScheduleHeading(title, week, stacked, height)
 }
 
@@ -85,9 +85,9 @@ private fun ScheduleHeader(heading: ScheduleHeading, measure: WidgetMeasure) {
     val color = subColor(dark())
     if (heading.stacked) {
         Column(GlanceModifier.fillMaxWidth()) {
-            WText(heading.title, Type.title.sp, true, color,
+            WText(measure.wrap(heading.title, Type.title, bold = true), Type.title.sp, true, color,
                 maxLines = measure.lines(heading.title, Type.title, bold = true))
-            if (heading.week.isNotEmpty()) WText(heading.week, Type.label.sp, true, color,
+            if (heading.week.isNotEmpty()) WText(measure.wrap(heading.week, Type.label, bold = true), Type.label.sp, true, color,
                 maxLines = measure.lines(heading.week, Type.label, bold = true))
         }
     } else {
@@ -99,11 +99,11 @@ private fun ScheduleHeader(heading: ScheduleHeading, measure: WidgetMeasure) {
 }
 
 @Composable
-private fun ScheduleEmpty(data: WidgetData, measure: WidgetMeasure, modifier: GlanceModifier) {
+private fun ScheduleEmpty(data: WidgetData, measure: WidgetMeasure, modifier: GlanceModifier, height: Float = measure.height) {
     Box(modifier, contentAlignment = Alignment.Center) {
         val label = WidgetPresentation.scheduleEmpty(data)
-        WText(label, Type.body.sp, false, subColor(dark()),
-            maxLines = minOf(measure.lines(label, Type.body), (measure.height / measure.line(Type.body)).toInt().coerceAtLeast(1)),
+        WText(measure.wrap(label, Type.body), Type.body.sp, false, subColor(dark()),
+            maxLines = minOf(measure.lines(label, Type.body), (height / measure.line(Type.body)).toInt().coerceAtLeast(1)),
             modifier = GlanceModifier.fillMaxWidth(), align = TextAlign.Center)
     }
 }
@@ -135,7 +135,7 @@ internal data class ScheduleListPlan(val count: Int, val rowHeight: Float)
 internal fun scheduleListPlan(measure: WidgetMeasure, header: Float, footer: Float, minimumHeights: List<Float>): ScheduleListPlan {
     val available = (measure.height - header - 8f - footer).coerceAtLeast(0f)
     var count = minOf(minimumHeights.size, if (measure.height >= 329f) 5 else if (measure.height >= 202f) 3 else 2)
-    while (count > 1 && (available - (count - 1) * 8f) / count < minimumHeights.take(count).max()) count--
+    while (count > 0 && (available - (count - 1) * 8f) / count < minimumHeights.take(count).max()) count--
     return ScheduleListPlan(count, ((available - (count - 1).coerceAtLeast(0) * 8f) / count.coerceAtLeast(1)).coerceAtLeast(1f))
 }
 
@@ -148,15 +148,20 @@ private fun ScheduleList(data: WidgetData) {
     val statusLines = measure.lines(status, Type.caption)
     val showStatus = (data.scheduleStale || !data.scheduleImported || data.scheduleLastSyncAt <= 0L) &&
         measure.height >= heading.height + 8f + measure.line(Type.body) + 12f + measure.line(Type.caption) * statusLines + 4f
-    val plan = scheduleListPlan(measure, heading.height,
-        if (showStatus) measure.line(Type.caption) * statusLines + 4f else 0f,
-        data.lessons.map { scheduleCourseLayout(measure, it, scheduleTimes(data, it)).minimumHeight })
+    val footer = if (showStatus) measure.line(Type.caption) * statusLines + 4f else 0f
+    val minimums = data.lessons.map { scheduleCourseLayout(measure, it, scheduleTimes(data, it)).minimumHeight }
+    val plan = scheduleListPlan(measure, heading.height, footer, minimums)
+    if (data.lessons.isNotEmpty() && plan.count == 0) {
+        ScheduleMedium(data)
+        return
+    }
     val slots = plan.count
     SolidCard(openTab = 1, backgroundColor = WidgetStyle.background(isDark)) {
         Column(GlanceModifier.fillMaxSize()) {
             ScheduleHeader(heading, measure)
             Spacer(GlanceModifier.height(8.dp))
-            if (slots == 0) ScheduleEmpty(data, measure, GlanceModifier.fillMaxWidth().defaultWeight())
+            if (slots == 0) ScheduleEmpty(data, measure, GlanceModifier.fillMaxWidth().defaultWeight(),
+                measure.height - heading.height - 8f - footer)
             else data.lessons.take(slots).forEachIndexed { index, lesson ->
                 ScheduleCourseCard(data, lesson, measure, plan.rowHeight)
                 if (index < slots - 1) Spacer(GlanceModifier.height(8.dp))
@@ -240,51 +245,65 @@ private fun RowScope.ScheduleLesson(data: WidgetData, lesson: CourseBlock, measu
     }
 }
 
-@Composable
-private fun ScheduleMedium(data: WidgetData) {
-    val isDark = dark()
-    val measure = widgetMeasure()
+internal data class ScheduleFocusPlan(
+    val heading: ScheduleHeading, val showHeader: Boolean, val titleSize: Float, val name: String, val nameLines: Int,
+    val time: String, val room: String, val footer: String, val bodyHeight: Float, val usedHeight: Float,
+)
+
+internal fun scheduleFocusPlan(data: WidgetData, measure: WidgetMeasure): ScheduleFocusPlan {
     val next = data.lessons.firstOrNull()
     val titleSize = if (measure.width < 90f * measure.scale) Type.body else Type.headline
     val fullHeader = scheduleHeading(data, measure, list = false)
     val heading = scheduleHeading(data, measure, list = false,
         showWeek = measure.height >= fullHeader.height + 8f + measure.line(titleSize) * 2 + measure.line(Type.label))
     val showHeader = measure.height >= heading.height + 8f + measure.line(titleSize) * 2
-    val body = measure.height - if (showHeader) heading.height + 8f else 0f
+    val header = if (showHeader) heading.height + 8f else 0f
+    val body = measure.height - header
+    val name = measure.wrap(next?.name.orEmpty(), titleSize, bold = true)
+    val nameHeight = measure.line(titleSize) * name.lines().size
+    val reservedName = minOf(nameHeight, measure.line(titleSize) * 2)
+    val times = next?.let { scheduleTimes(data, it) } ?: ("" to "")
+    val fullTime = listOf(times.first, times.second).filter { it.isNotEmpty() }.joinToString("–")
+    val fullTimeHeight = measure.line(Type.label) * measure.lines(fullTime, Type.label) + 2f
+    val candidateTime = if (body >= reservedName + fullTimeHeight) fullTime else times.first
+    val time = if (next != null && body >= reservedName + measure.line(Type.label) * measure.lines(candidateTime, Type.label) + 2f)
+        measure.wrap(candidateTime, Type.label) else ""
+    val timeHeight = if (time.isNotEmpty()) measure.line(Type.label) * time.lines().size + 2f else 0f
+    val candidateRoom = measure.wrap(next?.room.orEmpty(), Type.label)
+    val room = candidateRoom.takeIf { it.isNotBlank() && body >=
+        nameHeight + timeHeight + measure.line(Type.label) * it.lines().size + 2f }.orEmpty()
+    val roomHeight = if (room.isNotEmpty()) measure.line(Type.label) * room.lines().size + 2f else 0f
+    val remaining = if (data.scheduleStale) "较久未同步" else "另有 ${data.lessons.size - 1} 堂课"
+    val candidateFooter = measure.wrap(remaining, Type.caption)
+    val footer = candidateFooter.takeIf { next != null && (data.scheduleStale || data.lessons.size > 1) &&
+        body >= nameHeight + timeHeight + roomHeight + measure.line(Type.caption) * it.lines().size + 8f }.orEmpty()
+    val footerHeight = if (footer.isNotEmpty()) measure.line(Type.caption) * footer.lines().size + 8f else 0f
+    val nameLines = minOf(name.lines().size,
+        ((body - timeHeight - roomHeight - footerHeight) / measure.line(titleSize)).toInt().coerceAtLeast(1))
+    return ScheduleFocusPlan(heading, showHeader, titleSize, name, nameLines, time, room, footer, body,
+        header + (if (next != null) measure.line(titleSize) * nameLines else 0f) + timeHeight + roomHeight + footerHeight)
+}
+
+@Composable
+private fun ScheduleMedium(data: WidgetData) {
+    val isDark = dark()
+    val measure = widgetMeasure()
+    val plan = scheduleFocusPlan(data, measure)
     SolidCard(openTab = 1) {
         Column(GlanceModifier.fillMaxSize()) {
-            if (showHeader) {
-                ScheduleHeader(heading, measure)
+            if (plan.showHeader) {
+                ScheduleHeader(plan.heading, measure)
                 Spacer(GlanceModifier.height(8.dp))
             }
-            if (next == null) ScheduleEmpty(data, measure, GlanceModifier.fillMaxWidth().defaultWeight())
+            if (data.lessons.isEmpty()) ScheduleEmpty(data, measure, GlanceModifier.fillMaxWidth().defaultWeight(), plan.bodyHeight)
             else {
-                val times = scheduleTimes(data, next)
-                val fullTime = listOf(times.first, times.second).filter { it.isNotEmpty() }.joinToString("–")
-                val nameLines = measure.lines(next.name, titleSize, bold = true)
-                val nameHeight = measure.line(titleSize) * nameLines
-                val reservedName = minOf(nameHeight, measure.line(titleSize) * 2)
-                val fullTimeHeight = measure.line(Type.label) * measure.lines(fullTime, Type.label) + 2f
-                val time = if (body >= reservedName + fullTimeHeight) fullTime else times.first
-                val timeLines = measure.lines(time, Type.label)
-                val showTime = body >= reservedName + measure.line(Type.label) * timeLines + 2f
-                val timeHeight = if (showTime) measure.line(Type.label) * timeLines + 2f else 0f
-                val roomLines = measure.lines(next.room, Type.label)
-                val showRoom = next.room.isNotBlank() && body >= nameHeight + timeHeight + measure.line(Type.label) * roomLines + 2f
-                val roomHeight = if (showRoom) measure.line(Type.label) * roomLines + 2f else 0f
-                val remaining = if (data.scheduleStale) "较久未同步" else "另有 ${data.lessons.size - 1} 堂课"
-                val footerLines = measure.lines(remaining, Type.caption)
-                val showFooter = (data.scheduleStale || data.lessons.size > 1) &&
-                    body >= nameHeight + timeHeight + roomHeight + measure.line(Type.caption) * footerLines + 8f
-                val maxNameLines = ((body - timeHeight - roomHeight -
-                    if (showFooter) measure.line(Type.caption) * footerLines + 8f else 0f) / measure.line(titleSize)).toInt().coerceAtLeast(1)
                 Spacer(GlanceModifier.defaultWeight())
-                WText(next.name, titleSize.sp, true, textColor(isDark), maxLines = maxNameLines)
-                if (showTime) WText(time, Type.label.sp, false, subColor(isDark), maxLines = timeLines,
+                WText(plan.name, plan.titleSize.sp, true, textColor(isDark), maxLines = plan.nameLines)
+                if (plan.time.isNotEmpty()) WText(plan.time, Type.label.sp, false, subColor(isDark), maxLines = plan.time.lines().size,
                     modifier = GlanceModifier.padding(top = 2.dp))
-                if (showRoom) WText(next.room, Type.label.sp, false, subColor(isDark), maxLines = roomLines,
+                if (plan.room.isNotEmpty()) WText(plan.room, Type.label.sp, false, subColor(isDark), maxLines = plan.room.lines().size,
                     modifier = GlanceModifier.padding(top = 2.dp))
-                if (showFooter) WText(remaining, Type.caption.sp, false, mutedColor(isDark), maxLines = footerLines,
+                if (plan.footer.isNotEmpty()) WText(plan.footer, Type.caption.sp, false, mutedColor(isDark), maxLines = plan.footer.lines().size,
                     modifier = GlanceModifier.padding(top = 8.dp))
             }
         }

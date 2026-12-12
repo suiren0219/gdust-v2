@@ -8,7 +8,6 @@ import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
@@ -106,10 +105,9 @@ fun McpSettingsScreen(
             SettingDivider()
             SettingEditor {
                 Text("五个只读工具：按周、日期或关键词查课，读取学期与待办。没有修改课表或联网同步工具。", color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(LocalMcpService.url, color = LocalDs.current.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    SettingActionText(text = "复制", onClick = { copySensitive(context, LocalMcpService.url) })
-                }
+                Text(LocalMcpService.url, color = LocalDs.current.text, fontSize = 13.sp, lineHeight = 20.sp)
+                SettingActionText(text = "复制", modifier = Modifier.fillMaxWidth(),
+                    onClick = { copySensitive(context, LocalMcpService.url) })
                 PrivateMcpField("访问 Token", token, { if (it.length <= 4096) token = it }, "不填写则不校验 Token",
                     enabled = !localBusy && !localEnabled && !runtime.running && !runtime.starting)
                 Text("先关闭服务再修改 Token；填写后所有请求必须提供 Authorization: Bearer Token。", color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
@@ -141,9 +139,9 @@ fun McpSettingsScreen(
                     "https://你的个人云/mcp", !page.busy, secret = false)
                 PrivateMcpField("Bearer Token", page.draft.token, { if (it.length <= 4096) controller.edit(page.draft.copy(token = it)) },
                     "仅加密保存于本机，不进入备份", !page.busy)
-                McpActions {
-                    NexioActionButton(if (page.dirty) "保存配置" else "已保存", !page.busy && page.dirty, Modifier.weight(1f)) { controller.save() }
-                    NexioActionButton("测试连接", page.canRequest, Modifier.weight(1f)) { controller.inspect() }
+                SettingsActions { actionModifier ->
+                    NexioActionButton(if (page.dirty) "保存配置" else "已保存", !page.busy && page.dirty, actionModifier) { controller.save() }
+                    NexioActionButton("测试连接", page.canRequest, actionModifier) { controller.inspect() }
                 }
                 Text(page.error ?: page.message, color = if (page.error == null) LocalDs.current.sub else LocalDs.current.danger,
                     fontSize = 13.sp, lineHeight = 19.sp)
@@ -157,10 +155,10 @@ fun McpSettingsScreen(
                 page.upload?.let { preview ->
                     Text("${preview.courseCount} 门 · 基于云端版本 ${preview.baseRevision}\n${if (preview.replaces) "确认将替换个人云已有课表" else "确认将在个人云新建课表"}",
                         color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
-                    McpActions {
+                    SettingsActions { actionModifier ->
                         SettingActionText(text = "取消预览", enabled = !page.busy, onClick = { controller.cancelPreview() },
-                            modifier = Modifier.weight(1f))
-                        NexioActionButton("确认上传", page.canRequest, Modifier.weight(1f)) { controller.confirmUpload() }
+                            modifier = actionModifier)
+                        NexioActionButton("确认上传", page.canRequest, actionModifier) { controller.confirmUpload() }
                     }
                 }
             }
@@ -172,10 +170,10 @@ fun McpSettingsScreen(
                 NexioActionButton("预览下载", page.canRequest, Modifier.fillMaxWidth()) { controller.previewDownload() }
                 page.download?.let { preview ->
                     Text("${preview.scheduleName} · ${preview.courseCount} 门 · 云端版本 ${preview.revision}", color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
-                    McpActions {
+                    SettingsActions { actionModifier ->
                         SettingActionText(text = "取消预览", enabled = !page.busy, onClick = { controller.cancelPreview() },
-                            modifier = Modifier.weight(1f))
-                        NexioActionButton("确认导入", page.canRequest, Modifier.weight(1f)) { controller.confirmDownload() }
+                            modifier = actionModifier)
+                        NexioActionButton("确认导入", page.canRequest, actionModifier) { controller.confirmDownload() }
                     }
                 }
                 Text("首版支持广科 4＋4＋2 节固定作息。不支持的自定义作息、假期调休、教学周重组和单日例外会明确拒绝，不会静默丢弃。", color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
@@ -186,23 +184,19 @@ fun McpSettingsScreen(
 }
 
 @Composable
-private fun McpActions(content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
-}
-
-@Composable
 private fun PrivateMcpField(label: String, value: String, onChange: (String) -> Unit, hint: String, enabled: Boolean = true, secret: Boolean = true) {
     var shown by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(shown) { if (shown) { delay(30_000); shown = false } }
     LaunchedEffect(windowFocused, enabled) { if (!windowFocused || !enabled) shown = false }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        NexioField(value, onChange, label, hint = hint, modifier = Modifier.weight(1f).onFocusChanged {
-            if (focused && !it.isFocused) shown = false
-            focused = it.isFocused
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsField(value, onChange, label, hint = hint, modifier = Modifier.onFocusChanged {
+            if (focused && !it.hasFocus) shown = false
+            focused = it.hasFocus
         }, visual = if (!secret || shown) VisualTransformation.None else PasswordVisualTransformation(), enabled = enabled)
-        if (secret) SettingActionText(text = if (shown) "隐藏" else "显示", onClick = { shown = !shown }, enabled = enabled)
+        if (secret) SettingActionText(text = if (shown) "隐藏" else "显示", onClick = { shown = !shown },
+            modifier = Modifier.fillMaxWidth(), enabled = enabled)
     }
 }
 

@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.util.TypedValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
@@ -186,7 +187,7 @@ object WidgetStyle {
 
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = subText
-            textSize = Type.caption * context.resources.displayMetrics.scaledDensity
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, Type.caption, context.resources.displayMetrics)
         }
         val metrics = textPaint.fontMetrics
         val textHeight = metrics.descent - metrics.ascent
@@ -207,7 +208,7 @@ object WidgetStyle {
         }
         // 水平网格（1/3 与 2/3 处），横轴基线
         listOf(1f / 3, 2f / 3).forEach { f ->
-            val y = plotTop + (plotBottom - plotTop) * f.toFloat()
+            val y = plotTop + (plotBottom - plotTop) * f
             canvas.drawLine(plotLeft, y, plotRight, y, grid)
         }
         val baseline = Paint(grid).apply {

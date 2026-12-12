@@ -9,7 +9,7 @@
 - **桌面小部件（14 款）**：统一课表/电量/待办三类小部件的排版层级与日夜色资源，新增 `WidgetLayoutBudgetTest.kt`，并在合体回归中调整 `WidgetStyle.Space.row`（40f）与 `WidgetPresentation` 行高余量（+8f）以兼顾 1.3× 与 2.0× 大字号行数阶梯。
 - **范围边界**：本轮仅重构 UI/主题/壁纸材质/小部件表现层及对应测试，不改变业务网络接口（A01–A29）、鉴权、权限声明、持久化键、后台调度或模块边界，未提升版本号。
 
-本次整合验证：主工程 `testProductionDebugUnitTest`、`testPreviewDebugUnitTest` 各 **92 套／947 项**，失败／错误／跳过均为 0；`assembleProductionRelease`（含 R8 与 `lintVitalProductionRelease`）及 `assemblePreviewDebug` 均构建成功（3m58s）。已在本地隔离模拟器（API 36 `farm_api36`）安装 `previewDebug` 完成 22 张全矩阵截图（今日／课表／电量预览／待办／设置／AI／公告／小部件入口／登录，覆盖无壁纸、柔和山景 `calm`、极端黑白棋盘 `demo`、浅色／深色及四档材质 `soft`/`liquid`/`frosted`/`none`）肉眼审查；修复肉眼发现的 4 处细节（周课表多行长课底部教师行裁切、`SettingActionText` 在壁纸下禁用态对比度过低与 `SectionHeader` 底部间距过紧、AI 顶栏操作区拥挤、小部件分类入口图标回退错误）后重编重装并完成 8 张复验图（含课表／电量／待办三类 Glance 小部件宽卡实际渲染图），期间 `logcat -b crash` 零崩溃。尚未验证：真机／Launcher 实际桌面放置交互、正式签名与覆盖升级、以及真实联网业务数据；当前改动提交于独立整合分支，未推送、未合入 `main`、未发布新版本。
+本次整合验证：主工程 `testProductionDebugUnitTest`、`testPreviewDebugUnitTest` 各 **92 套／953 项**，失败／错误／跳过均为 0；`assembleProductionRelease`（含 R8 与 `lintVitalProductionRelease`）及 `assemblePreviewDebug` 均构建成功。在第一轮 30 张基础矩阵与 4 处细节修复后，追加完成第二轮 6 路并发全子页交互回归与 1.3× 大字号／深色壁纸深度打磨（覆盖 35 个页面、小部件与单测文件，含课表周选择器首行滚动修复、全子页 1.3× 大字号自适应排版与小部件多尺寸预算加固）；在本地 API 36 模拟器复验课表周选择器 1–20 周完整呈现及 1.3× 大字号深色壁纸关键页面，空闲宿主机冷启动期间零崩溃、零新增 ANR，验收后已将 `font_scale` 恢复为 `1.0`。尚未验证：真机／Launcher 实际桌面放置交互、正式签名与覆盖升级、以及真实联网业务数据；合并与推送状态以 Git 历史与远端为准，尚未发布新版本。
 
 ### 文件导入、AI 附件与系统日历（2026-12-11，已并入主干基线 `fd7f32b`）
 
@@ -82,11 +82,11 @@ PR 与 tag 发布准备（2026-12-09）：基线 `main@be61db9ea0e9d8fc15e8d06bc
 | 核查日期 | 2026-12-12；全面 Nexio UI 重构与冗余清理已完成 11 路合体、双变体单测与 Release/Preview 构建 |
 | 仓库 | `suiren0219/gdust-v2`；本轮未修改 vendor 控件库 |
 | 核查源码基线 | `origin/main`（`fd7f32b056505a7b938ab222773fd9ddf1906a28`）加本次整合中的未提交改动；上一正式 tag 对应 `3be7fa5b83f60e1a5792d53c90a0e43742a6a0c6` |
-| 当前分支 | `refactor/nexio-ui-20261212`（目标 `main`）；已于独立整合分支提交本地重构结果，未推送、未合入、未发布新版本 |
+| 当前分支 | `refactor/nexio-ui-20261212`（目标 `main`）；已完成两轮全面重构与大字号／深色壁纸深度打磨，合并与推送状态以 Git 历史为准，未发布新版本 |
 | 版本状态 | 未提升版本号；上一正式版 `20261210-164000` / versionCode `20261216` |
 | 构建配置 | 最低 API 33、目标 API 35、SDK 37；JDK 21、Gradle 9.7.1 |
 | 模块边界 | 根工程含 `:app`、`:nexio-ui`、`:chaoxing-core`；`:app` 已彻底移除 vendored `top.yukonga.miuix` / `com.kyant.backdrop` 及旧 Miuix / capsule / shapes 依赖；`nexio/` 保留 Nexio 最新跨端独立子工程，`legacy/kedian/` 保留旧合体 App/CLI 形态；两者尚未统一数据，不能据此宣称所有功能已迁入主 App；独立学习与电量应用由 `independent-apps/` 分别构建 |
-| 验证方法 | 本次整合树运行 `:app:testProductionDebugUnitTest`、`:app:testPreviewDebugUnitTest` 各 92 套／947 项，失败／错误／跳过均为 0；`:app:assembleProductionRelease`（含 R8 与 `lintVitalProductionRelease`）与 `:app:assemblePreviewDebug` 构建成功（3m58s）。已在本地 API 36 模拟器安装 `previewDebug` 完成 22 张全矩阵截图肉眼视觉审查 + 4 处细节修复后的 8 张复验图（含 3 类 Glance 小部件宽卡渲染），零崩溃。真机／Launcher 实际放置交互、正式签名覆盖升级与真实联网业务仍未验证；第 6 节区分本轮整合、2026-12-11 文件导入与上一正式 tag 的历史验证记录。 |
+| 验证方法 | 本次整合树运行 `:app:testProductionDebugUnitTest`、`:app:testPreviewDebugUnitTest` 各 92 套／953 项，失败／错误／跳过均为 0；`:app:assembleProductionRelease`（含 R8 与 `lintVitalProductionRelease`）与 `:app:assemblePreviewDebug` 构建成功。已在本地 API 36 模拟器完成第一轮 30 张全矩阵截图审查与第二轮全子页交互／1.3× 大字号深色壁纸回归及周选择器修复复验，零崩溃、空闲宿主机冷启动零新增 ANR。真机／Launcher 实际放置交互、正式签名覆盖升级与真实联网业务仍未验证；第 6 节区分本轮整合、2026-12-11 文件导入与上一正式 tag 的历史验证记录。 |
 
 ### 已提交内容与工程映射
 
@@ -306,15 +306,14 @@ AI 地址会清理末尾斜杠并规范化根路径；无路径时默认 `/v1`�
 
 基线 `origin/main`（`fd7f32b`）加整合分支 `refactor/nexio-ui-20261212` 中 11 路零重叠分片合体的未提交改动（80 个修改文件 + 新增 `WidgetLayoutBudgetTest.kt`，净减 724 行）。
 - **静态一致性复核**：全业务页面 `GlassCard` 调用 0 处（仅 `Design.kt` 兼容声明）、硬编码 `Color(0x...)` 0 处（仅 `Design.kt` 与 `Components.kt` 语义调色常量）、业务页混用 `MaterialTheme.colorScheme` 0 处（仅 `Wallpaper.kt` 桥接 1 处）。
-- **单元测试与构建实测（修复视觉瑕疵后重跑）**：执行 `gradle :app:testProductionDebugUnitTest :app:testPreviewDebugUnitTest :app:assemblePreviewDebug :app:assembleProductionRelease --no-daemon`，结果 **BUILD SUCCESSFUL in 3m 58s**（144 项任务）。
-  - `:app:testProductionDebugUnitTest`：**92 套／947 项**，失败／错误／跳过均为 0；
-  - `:app:testPreviewDebugUnitTest`：**92 套／947 项**，失败／错误／跳过均为 0；
+- **单元测试与构建实测（两轮深度打磨合体后终版重跑）**：执行 `gradle :app:testProductionDebugUnitTest :app:testPreviewDebugUnitTest :app:assemblePreviewDebug :app:assembleProductionRelease --no-daemon`，结果 **BUILD SUCCESSFUL**（144 项任务）。
+  - `:app:testProductionDebugUnitTest`：**92 套／953 项**，失败／错误／跳过均为 0；
+  - `:app:testPreviewDebugUnitTest`：**92 套／953 项**，失败／错误／跳过均为 0；
   - `:app:assembleProductionRelease`（含 R8 压缩与 `lintVitalProductionRelease`）及 `:app:assemblePreviewDebug` 均成功生成 APK 产物。
-- **模拟器肉眼视觉验收（API 36 `farm_api36`）**：
-  - 安装 `previewDebug`（`cn.edu.gdust.suiren.preview.mcptest`），以冷启动 `-S` 采集 22 张全矩阵页面截图（今日／课表／电量预览／待办／设置／AI／公告／小部件入口／登录 × 无壁纸／`calm` 山景壁纸／`demo` 黑白棋盘壁纸 × 浅色／深色 × `soft`/`liquid`/`frosted`/`none` 四档材质）。
-  - 肉眼逐张审查并当场修复 4 处问题：① [ScheduleScreen.kt](../app/src/main/java/com/menglimi/gdust/v2/ui/schedule/ScheduleScreen.kt) 修正长课高度与中文字形行高预算，消除第 5–7 节底部教师行被裁切一半；② [Components.kt](../app/src/main/java/com/menglimi/gdust/v2/ui/screens/Components.kt) 提升 `SettingActionText` 壁纸下禁用态对比度并为 `SectionHeader` 增加壁纸底部留白；③ [AiChatScreen.kt](../app/src/main/java/com/menglimi/gdust/v2/ui/screens/AiChatScreen.kt) 收紧顶栏操作按钮间距与尺寸并补充离线提示底部留白；④ [WidgetPreviewScreen.kt](../app/src/main/java/com/menglimi/gdust/v2/ui/screens/WidgetPreviewScreen.kt) 修正小部件分类图标匹配逻辑（课表蓝／电量绿／待办橙）。
-  - 重编重装后复验 8 张截图（覆盖上述 4 处修复页以及课表／电量／待办 3 类宽卡 Glance 小部件真实渲染），确认全部视觉修复到位且 `logcat -b crash` 零崩溃。
-- **尚未验证项**：真机实测、Launcher 14 款桌面小部件实际放置与交互、正式证书签名与覆盖升级、以及真实联网业务数据验收。当前改动提交于独立整合分支，未推送、未合入 `main`、未发布新版本。
+- **模拟器全子页交互与 1.3× 大字号深色壁纸验收（API 36 `farm_api36`）**：
+  - 第一轮：安装 `previewDebug` 采集 22 张全矩阵页面截图，修复 4 处视觉瑕疵（课表长课底部教师裁切、`SettingActionText` 壁纸禁用态对比度与 `SectionHeader` 底部间距、AI 顶栏紧凑度、小部件分类图标映射）并完成 8 张复验图（含 3 类 Glance 小部件宽卡实拍）。
+  - 第二轮：追加全子页交互回归（今日切日与底部入口、课表详情/周选择器、待办增删改与草稿清理、设置 8 分类与中文搜索、公告/AI/校园服务/学习通/导入/14 款小部件预览）及 1.3× 大字号深色壁纸深度打磨（35 文件变更）；针对交互回归实锤的“周选择器打开时因 `scrollToItem(selectedWeek - 1)` 导致首行第 1–4 周被滚出半截”问题在 [SchedulePanels.kt](../app/src/main/java/com/menglimi/gdust/v2/ui/schedule/SchedulePanels.kt) 完成修复；重装终版包复验确认第 1–20 周完整呈现，空闲宿主机冷启动期间零崩溃、零新增 ANR（此前 6 路并发 Gradle 烤机阶段产生的历史 `am_anr` 事件未复现），验收结束已将 `font_scale` 恢复为 `1.0`。
+- **尚未验证项**：真机实测、Launcher 14 款桌面小部件实际放置与交互、正式证书签名与覆盖升级、以及真实联网业务数据验收。合并与推送状态以 Git 历史与远端为准，尚未发布新版本。
 
 ### 文件导入、AI 附件与系统日历（2026-12-11，PR 整合差异）
 

@@ -3,8 +3,10 @@ package com.menglimi.gdust.v2.ui.screens
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -37,6 +40,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -48,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -66,9 +71,9 @@ import com.menglimi.gdust.v2.widget.LocalWidgetTodoId
 import androidx.compose.material3.Icon
 import com.haooz.nexioui.button.FlatIconButton
 import com.haooz.nexioui.checkbox.Checkbox
+import com.haooz.nexioui.checkbox.CheckboxDefaults
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Delete
-import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText as Text
@@ -233,10 +238,24 @@ fun TodoScreen(
             item(key = "todo-heading") {
                 AppCard(Modifier.fillMaxWidth()) {
                     SettingOption(title = "待完成 ${groups.pendingCount}", subtitle = "已完成 ${groups.completed.size} 项")
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingActionText("AI 学习助手", onClick = onOpenAi, modifier = Modifier.weight(1f))
-                        SettingActionText("历史对话", onClick = onOpenAiHistory, modifier = Modifier.weight(1f))
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp)) {
+                        val density = LocalDensity.current
+                        val textMeasurer = rememberTextMeasurer()
+                        val buttonStyle = NexioTheme.textStyles.body2.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        val buttonWidth = with(density) {
+                            textMeasurer.measure("AI 学习助手", buttonStyle, maxLines = 1).size.width.toDp()
+                        } + 32.dp
+                        if ((maxWidth - 8.dp) / 2 < buttonWidth) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SettingActionText("AI 学习助手", onClick = onOpenAi, modifier = Modifier.fillMaxWidth())
+                                SettingActionText("历史对话", onClick = onOpenAiHistory, modifier = Modifier.fillMaxWidth())
+                            }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SettingActionText("AI 学习助手", onClick = onOpenAi, modifier = Modifier.weight(1f))
+                                SettingActionText("历史对话", onClick = onOpenAiHistory, modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }
@@ -326,10 +345,10 @@ private fun TodoEditorDialog(
     onSave: () -> Unit,
 ) {
     val ds = LocalDs.current
-    OverlayDialog(
+    NexioDialog(
         show = show,
         title = "添加待办",
-        onDismissRequest = onDismiss,
+        onDismiss = onDismiss,
     ) {
         val focusRequester = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
@@ -338,32 +357,28 @@ private fun TodoEditorDialog(
             keyboard?.show()
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // 与 NexioField 一致的左标签 / 右侧基础输入，补齐焦点与 IME 保存动作。
-            Row(Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("待办内容", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ds.text)
-                BasicTextField(
-                    value = draft,
-                    onValueChange = onDraftChange,
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)
-                        .focusRequester(focusRequester)
-                        .semantics { contentDescription = "待办内容" },
-                    textStyle = NexioTheme.textStyles.body1.copy(
-                        fontSize = 16.sp, color = ds.text, textAlign = TextAlign.End),
-                    singleLine = true,
-                    cursorBrush = SolidColor(ds.accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onSave() }),
-                    decorationBox = { inner ->
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                            if (draft.isEmpty()) Text("作业、考试或要做的事", fontSize = 14.sp,
-                                color = ds.sub, textAlign = TextAlign.End)
-                            inner()
-                        }
-                    },
-                )
-            }
+            Text("待办内容", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ds.text)
+            BasicTextField(
+                value = draft,
+                onValueChange = onDraftChange,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .focusRequester(focusRequester)
+                    .semantics { contentDescription = "待办内容" },
+                textStyle = NexioTheme.textStyles.body1.copy(
+                    fontSize = 16.sp, lineHeight = 24.sp, color = ds.text, textAlign = TextAlign.Start),
+                minLines = 2,
+                maxLines = 4,
+                cursorBrush = SolidColor(ds.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSave() }),
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxWidth()) {
+                        if (draft.isEmpty()) Text("作业、考试或要做的事", fontSize = 16.sp,
+                            lineHeight = 24.sp, color = ds.sub)
+                        inner()
+                    }
+                },
+            )
             if (invalid) {
                 Text("请输入待办内容", fontSize = 14.sp, color = ds.danger,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -415,9 +430,14 @@ private fun TodoItemCard(item: Todo, onToggle: (Boolean) -> Unit, onDelete: () -
                 Checkbox(
                     state = if (item.done) ToggleableState.On else ToggleableState.Off,
                     onClick = null,
-                    modifier = Modifier.clearAndSetSemantics {},
+                    modifier = Modifier.border(1.5.dp, ds.sub, CircleShape).clearAndSetSemantics {},
+                    colors = CheckboxDefaults.colors(
+                        checkedBackgroundColor = ds.primaryAction,
+                        checkedForegroundColor = androidx.compose.ui.graphics.Color.White,
+                        uncheckedBackgroundColor = ds.inset,
+                    ),
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(listOf(label, item.course).filter { it.isNotBlank() }.joinToString(" · "),
                         fontSize = AppUiTokens.CaptionSize, color = if (highlighted) ds.accentText else ds.sub)
                     Text(item.text, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp,

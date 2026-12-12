@@ -168,7 +168,7 @@ fun ReminderScreen(repo: Repository, onBack: () -> Unit) {
                     detail = ClassDndAlarms.mode(ctx).label,
                 )
                 SettingEditor {
-                    SegmentedChoice(
+                    SettingsChoice(
                         options = ClassQuietMode.entries.map { it to it.label },
                         selected = ClassDndAlarms.mode(ctx),
                         onSelect = { mode ->
@@ -333,5 +333,5 @@ fun ReminderScreen(repo: Repository, onBack: () -> Unit) {
 private fun ReminderChoice(title: String, options: List<Pair<Int, String>>, value: Int, onSelect: (Int) -> Unit) {
     SettingDivider()
     SettingsPreference(title, detail = options.firstOrNull { it.first == value }?.second ?: "未选择")
-    SettingEditor { SegmentedChoice(options, value, onSelect, Modifier.fillMaxWidth()) }
+    SettingEditor { SettingsChoice(options, value, onSelect, Modifier.fillMaxWidth()) }
 }

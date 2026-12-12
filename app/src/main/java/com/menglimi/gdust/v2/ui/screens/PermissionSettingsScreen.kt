@@ -222,7 +222,11 @@ fun PermissionSettingsScreen(onBack: () -> Unit) {
                 }
             }
         }
-        NexioActionButton("返回设置", modifier = Modifier.fillMaxWidth(), onClick = onBack)
+        SettingsGroup {
+            SettingEditor {
+                NexioActionButton("返回设置", modifier = Modifier.fillMaxWidth(), onClick = onBack)
+            }
+        }
     }
 }
 

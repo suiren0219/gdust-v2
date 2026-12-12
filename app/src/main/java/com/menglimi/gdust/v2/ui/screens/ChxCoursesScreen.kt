@@ -162,29 +162,36 @@ private fun ChxCourseItem(course: ChxCourse, onOpenCourse: (String) -> Unit) {
     val ds = LocalDs.current
     val progress = course.progress
     AppCard(Modifier.fillMaxWidth()) {
-        BasicComponent(
-            onClick = { onOpenCourse(course.url) }, role = Role.Button,
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            endActions = {
-                if (progress != null) Text(
-                    "${BigDecimal.valueOf(progress.jobRate).stripTrailingZeros().toPlainString()}%",
-                    fontSize = AppUiTokens.StatusSize, fontWeight = FontWeight.SemiBold, color = ds.text,
-                )
-            },
-        ) {
-            Text(course.name, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp,
-                fontWeight = FontWeight.Medium, color = ds.text)
-            if (course.description.isNotBlank()) Text(course.description, fontSize = 13.sp, lineHeight = 20.sp,
-                color = ds.sub, modifier = Modifier.padding(top = 4.dp))
-            Text(if (progress == null) "任务点进度未知" else "任务点 ${progress.jobFinishCount} / ${progress.jobCount}",
-                fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub, modifier = Modifier.padding(top = 6.dp))
+        CampusAdaptiveContent { stacked ->
+            BasicComponent(
+                onClick = { onOpenCourse(course.url) }, role = Role.Button,
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                endActions = if (!stacked && progress != null) {
+                    { ChxProgressText(progress) }
+                } else null,
+            ) {
+                Text(course.name, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp,
+                    fontWeight = FontWeight.Medium, color = ds.text)
+                if (course.description.isNotBlank()) Text(course.description, fontSize = 13.sp, lineHeight = 20.sp,
+                    color = ds.sub, modifier = Modifier.padding(top = 4.dp))
+                if (stacked && progress != null) ChxProgressText(progress, Modifier.padding(top = 8.dp))
+                Text(if (progress == null) "任务点进度未知" else "任务点 ${progress.jobFinishCount} / ${progress.jobCount}",
+                    fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub, modifier = Modifier.padding(top = 6.dp))
+            }
         }
         if (progress != null) NexioLinearProgressIndicator(
             progress = (progress.jobRate / 100.0).toFloat(),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp),
-            colors = NexioProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = ds.accent, backgroundColor = ds.breakBar),
+            colors = NexioProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = ds.accentText, backgroundColor = ds.breakBar),
         )
     }
+}
+
+@Composable
+private fun ChxProgressText(progress: ChxCourseProgress, modifier: Modifier = Modifier) {
+    Text("${BigDecimal.valueOf(progress.jobRate).stripTrailingZeros().toPlainString()}%",
+        modifier = modifier, fontSize = AppUiTokens.StatusSize, lineHeight = 30.sp,
+        fontWeight = FontWeight.SemiBold, color = LocalDs.current.text)
 }
 
 internal fun chxCoursesDemoOverview(): ChxCourseOverview = ChxCourseOverview(

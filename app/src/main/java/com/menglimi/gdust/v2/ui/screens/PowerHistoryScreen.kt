@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -175,7 +176,7 @@ private fun CalendarGrid(
         val label = stats[month.atDay(day)]?.lastOdd?.let { "%.0f".format(it) } ?: "—"
         textMeasurer.measure(label, labelStyle, maxLines = 1, softWrap = false).size.width
     }
-    val cellWidth = maxOf(40.dp * density.fontScale.coerceAtLeast(1f), with(density) { labelWidth.toDp() } + 8.dp)
+    val cellWidth = maxOf(44.dp * density.fontScale.coerceAtLeast(1f), with(density) { labelWidth.toDp() } + 12.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         val gridWidth = maxOf(maxWidth, cellWidth * 7 + 24.dp)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
@@ -217,7 +218,7 @@ private fun DayCell(
     val ds = LocalDs.current
     val shape = remember { ContinuousRoundedRectangle(AppUiTokens.ItemCorner) }
     Column(
-        modifier.height(60.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)).clip(shape)
+        modifier.heightIn(min = 60.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)).clip(shape)
             .background(if (isSelected) ds.accentSoft else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {

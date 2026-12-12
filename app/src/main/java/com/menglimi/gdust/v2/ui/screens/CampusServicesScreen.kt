@@ -2,6 +2,7 @@ package com.menglimi.gdust.v2.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -30,8 +34,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
+import com.haooz.nexioui.button.FlatIconButton
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.basic.SearchCleanup
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.progressindicator.LinearProgressIndicator
+import com.haooz.nexioui.progressindicator.ProgressIndicatorDefaults
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.searchbar.InputField
 import com.haooz.nexioui.text.NexioText as Text
@@ -101,7 +109,14 @@ fun CampusServicesScreen(
                     query = query, onQueryChange = { query = it },
                     onSearch = { focus.clearFocus() },
                     expanded = searching, onExpandedChange = { searching = it },
-                    label = "搜索服务、成绩、提醒…",
+                    label = "搜索校园服务",
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            FlatIconButton(onClick = { query = "" }, minWidth = 44.dp, minHeight = 44.dp) {
+                                Icon(NexioIcons.Basic.SearchCleanup, "清除搜索", Modifier.size(24.dp), tint = ds.text)
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "搜索校园服务" },
                 )
             }
@@ -137,7 +152,16 @@ fun CampusServicesScreen(
     }
 }
 
-/** 默认 18dp 连续圆角实底卡与 12dp 分组间距，适用于 Nexio 二级设置页。 */
+/** 窄内容区与系统大字号改为纵向排布，避免尾部指标或操作挤压正文。 */
+@Composable
+internal fun CampusAdaptiveContent(content: @Composable (stacked: Boolean) -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        content(maxWidth < 320.dp || fontScale >= 1.3f)
+    }
+}
+
+/** 默认连续圆角卡与 12dp 分组间距，适用于 Nexio 二级设置页。 */
 @Composable
 internal fun NexioSettingGroup(content: @Composable ColumnScope.() -> Unit) {
     DashboardCard(content = content)
@@ -181,18 +205,28 @@ internal fun ServiceActionRow(
     detail: String? = null,
 ) {
     val ds = LocalDs.current
-    ArrowPreference(
-        title = title,
-        summary = description,
-        onClick = onClick,
-        titleColor = BasicComponentDefaults.titleColor(color = ds.text),
-        summaryColor = BasicComponentDefaults.summaryColor(color = ds.sub),
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        endActions = {
-            if (detail != null) Text(detail, fontSize = 13.sp, color = ds.accentText,
-                textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 120.dp))
-        },
-    )
+    CampusAdaptiveContent { stacked ->
+        ArrowPreference(
+            title = title,
+            summary = description.takeUnless { stacked },
+            onClick = onClick,
+            titleColor = BasicComponentDefaults.titleColor(color = ds.text),
+            summaryColor = BasicComponentDefaults.summaryColor(color = ds.sub),
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            endActions = {
+                if (!stacked && detail != null) Text(detail, fontSize = 13.sp, color = ds.accentText,
+                    textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 120.dp))
+            },
+            bottomAction = if (stacked) {
+                {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(description, fontSize = 14.sp, lineHeight = 21.sp, color = ds.sub)
+                        if (detail != null) Text(detail, fontSize = 13.sp, lineHeight = 20.sp, color = ds.accentText)
+                    }
+                }
+            } else null,
+        )
+    }
 }
 
 /** 校园业务共用状态区，加载、空态与错误只保留一份布局。 */
@@ -206,11 +240,14 @@ internal fun CampusStatusCard(
 ) {
     val ds = LocalDs.current
     AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-        Text(title, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold,
+        Text(title, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
             color = if (danger) ds.danger else ds.text)
         if (message.isNotBlank()) Text(message, fontSize = 14.sp, lineHeight = 21.sp, color = ds.sub,
             modifier = Modifier.padding(top = 8.dp))
-        if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+        if (loading) LinearProgressIndicator(
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = ds.accentText, backgroundColor = ds.breakBar),
+        )
         content()
     }
 }

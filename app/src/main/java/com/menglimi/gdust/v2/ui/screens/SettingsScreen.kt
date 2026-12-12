@@ -234,7 +234,7 @@ fun SettingsScreen(
                 detail = appearance.themeMode.label,
                 keywords = "主题 深色 暗色 浅色 明亮 跟随系统 自动", onClick = { toggle("theme") },
                 editor = {
-                    SegmentedChoice(
+                    SettingsChoice(
                         options = AppThemeMode.entries.map { it to it.label },
                         selected = appearance.themeMode,
                         onSelect = { persistAppThemeMode(context, it) },
@@ -254,7 +254,7 @@ fun SettingsScreen(
                 detail = when (startTabLocal) { 0 -> "今日"; 2 -> "电费"; 3 -> "待办"; else -> "课表" },
                 onClick = { toggle("startTab") },
                 editor = {
-                    SegmentedChoice(
+                    SettingsChoice(
                         // 持久化索引与原有四个业务页保持一致。
                         options = listOf(0 to "今日", 1 to "课表", 2 to "电费", 3 to "待办"),
                         selected = startTabLocal,
@@ -277,7 +277,7 @@ fun SettingsScreen(
                 icon = NexioIcons.Theme, detail = appearance.materialStyle.label,
                 keywords = "材质 玻璃 柔光 液态 磨砂 纯色 SoftGlass 性能", onClick = { toggle("material") },
                 editor = {
-                    SegmentedChoice(
+                    SettingsChoice(
                         options = AppMaterialStyle.entries.map { it to when (it) { AppMaterialStyle.SOFT -> "柔光"; AppMaterialStyle.LIQUID -> "液态"; AppMaterialStyle.FROSTED -> "磨砂"; AppMaterialStyle.NONE -> "纯色" } },
                         selected = appearance.materialStyle,
                         onSelect = {
@@ -308,8 +308,8 @@ fun SettingsScreen(
                         fallback = store.loadCalendar()?.startDate.orEmpty(),
                         allowFollowCalendar = true,
                     )
-                    NexioField(termWeeksText, { termWeeksText = it; termSaved = false; termError = null }, "学期总周数", KeyboardType.Number)
-                    NexioField(termWeekText, { termWeekText = it; termSaved = false; termError = null }, "当前第几周", KeyboardType.Number)
+                    SettingsField(termWeeksText, { termWeeksText = it; termSaved = false; termError = null }, "学期总周数", KeyboardType.Number)
+                    SettingsField(termWeekText, { termWeekText = it; termSaved = false; termError = null }, "当前第几周", KeyboardType.Number)
                     NexioActionButton(
                         if (termSaved) "已保存，重新同步生效" else "保存学期设置",
                         modifier = Modifier.fillMaxWidth(),
@@ -442,8 +442,8 @@ fun SettingsScreen(
                 detail = maintWindowLocal,
                 onClick = { toggle("maintenance") },
                 editor = {
-                    NexioField(maintStartText, { maintStartText = it; maintSaved = false; maintError = null }, "开始时间（HH:mm）")
-                    NexioField(maintEndText, { maintEndText = it; maintSaved = false; maintError = null }, "结束时间（HH:mm）")
+                    SettingsField(maintStartText, { maintStartText = it; maintSaved = false; maintError = null }, "开始时间（HH:mm）")
+                    SettingsField(maintEndText, { maintEndText = it; maintSaved = false; maintError = null }, "结束时间（HH:mm）")
                     NexioActionButton(if (maintSaved) "已保存" else "保存时段", modifier = Modifier.fillMaxWidth()) {
                         val start = com.menglimi.gdust.v2.data.MaintenanceWindow.parse(maintStartText)
                         val end = com.menglimi.gdust.v2.data.MaintenanceWindow.parse(maintEndText)
@@ -471,12 +471,12 @@ fun SettingsScreen(
                 detail = powerPresetLocal.title, onClick = { toggle("interval") },
                 editor = {
                     val presets = com.menglimi.gdust.v2.data.PowerQueryPreset.entries
-                    SegmentedChoice(
+                    SettingsChoice(
                         options = presets.map { it to it.title }, selected = powerPresetLocal,
                         onSelect = { powerPresetLocal = it; store.powerQueryPreset = it },
                     )
                     if (powerPresetLocal == com.menglimi.gdust.v2.data.PowerQueryPreset.CUSTOM) {
-                        SegmentedChoice(
+                        SettingsChoice(
                             options = listOf(15, 30, 60, 120).map { it to "${it}分" }, selected = sampleIntervalLocal,
                             onSelect = { sampleIntervalLocal = it; store.sampleIntervalMinutes = it },
                         )
@@ -493,8 +493,8 @@ fun SettingsScreen(
                 id = "warn", title = "低电量预警", summary = "剩余电量阈值与掉电速率", icon = NexioIcons.BankCards,
                 detail = "${warnThresholdLocal.toInt()} 度", onClick = { toggle("warn") },
                 editor = {
-                    NexioField(thresholdText, { thresholdText = it; thresholdSaved = false }, "低电量阈值（度）", KeyboardType.Decimal)
-                    NexioField(dropText, { dropText = it; thresholdSaved = false }, "掉电速率（度/小时）", KeyboardType.Decimal)
+                    SettingsField(thresholdText, { thresholdText = it; thresholdSaved = false }, "低电量阈值（度）", KeyboardType.Decimal)
+                    SettingsField(dropText, { dropText = it; thresholdSaved = false }, "掉电速率（度/小时）", KeyboardType.Decimal)
                     NexioActionButton(if (thresholdSaved) "已保存" else "保存阈值", modifier = Modifier.fillMaxWidth()) {
                         thresholdText.toFloatOrNull()?.let { store.warnThreshold = it; warnThresholdLocal = it }
                         dropText.toFloatOrNull()?.let { store.warnDropRate = it }
@@ -816,18 +816,18 @@ private fun WallpaperAppearanceEditor(state: WallpaperState?) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AppearancePreview(state)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                if (state.bitmap != null) "已设置自定义壁纸" else "尚未设置壁纸",
-                modifier = Modifier.weight(1f), fontSize = 14.sp, color = ds.text,
-            )
+        Text(if (state.bitmap != null) "已设置自定义壁纸" else "尚未设置壁纸",
+            fontSize = 14.sp, lineHeight = 20.sp, color = ds.text)
+        SettingsActions { actionModifier ->
             SettingActionText(
                 text = if (state.bitmap != null) "更换" else "选择图片",
+                modifier = actionModifier,
                 onClick = state.choose,
             )
             if (state.bitmap != null) {
                 SettingActionText(
                     text = "清除",
+                    modifier = actionModifier,
                     onClick = state.clear,
                     colors = ButtonDefaults.textButtonColors(textColor = ds.danger),
                 )
@@ -837,6 +837,7 @@ private fun WallpaperAppearanceEditor(state: WallpaperState?) {
         if (state.bitmap != null) {
             Text("背景模糊 · ${state.blur.toInt()} dp", fontSize = 14.sp, color = ds.text)
             Slider(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 value = state.blur,
                 onValueChange = state.setBlur,
                 valueRange = 0f..40f,
@@ -845,6 +846,7 @@ private fun WallpaperAppearanceEditor(state: WallpaperState?) {
             )
             Text("${if (ds.isDark) "背景压暗" else "背景柔雾"} · ${(state.dim * 100).toInt()}%", fontSize = 14.sp, color = ds.text)
             Slider(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 value = state.dim,
                 onValueChange = state.setDim,
                 valueRange = 0f..0.85f,
@@ -916,20 +918,20 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) 
             Icon(NexioIcons.Search, contentDescription = null, modifier = Modifier.size(20.dp), tint = ds.sub)
             Spacer(Modifier.width(12.dp))
             BasicTextField(
-                value = query, onValueChange = onQueryChange, modifier = Modifier.weight(1f),
-                singleLine = true, textStyle = TextStyle(fontSize = 16.sp, color = ds.text),
+                value = query, onValueChange = onQueryChange, modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                singleLine = true, textStyle = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, color = ds.text),
                 cursorBrush = SolidColor(ds.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                 decorationBox = { input ->
-                    Box {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) Text("搜索设置", fontSize = 16.sp, color = ds.sub)
                         input()
                     }
                 },
             )
             if (query.isNotEmpty()) {
-                FlatIconButton(onClick = { onQueryChange("") }, minWidth = 40.dp, minHeight = 40.dp) {
+                FlatIconButton(onClick = { onQueryChange("") }, minWidth = 44.dp, minHeight = 44.dp) {
                     Icon(NexioIcons.Close, contentDescription = "清除搜索", modifier = Modifier.size(18.dp), tint = ds.sub)
                 }
             }

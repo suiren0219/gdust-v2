@@ -230,12 +230,16 @@ fun ChxEntryScreen(
         AppCard(Modifier.fillMaxWidth()) {
             ArrowPreference(
                 title = "课程与任务进度", summary = "查看课程及任务点完成情况",
+                titleColor = BasicComponentDefaults.titleColor(color = ds.text),
+                summaryColor = BasicComponentDefaults.summaryColor(color = ds.sub),
                 enabled = offlinePreview || !busy, onClick = onCourses,
                 insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             )
             SettingDivider()
             BasicComponent(
                 title = if (syncing) "正在同步作业…" else "同步作业",
+                titleColor = BasicComponentDefaults.titleColor(color = ds.text),
+                summaryColor = BasicComponentDefaults.summaryColor(color = ds.sub),
                 enabled = canSync, role = Role.Button,
                 summary = when {
                     requestPause != null -> "读取已暂停，请先完成网页验证并检查恢复"
@@ -281,16 +285,18 @@ fun ChxEntryScreen(
                 NexioLinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp),
                     colors = NexioProgressIndicatorDefaults.progressIndicatorColors(
-                        foregroundColor = ds.accent, backgroundColor = ds.breakBar,
+                        foregroundColor = ds.accentText, backgroundColor = ds.breakBar,
                     ),
                 )
             }
             SettingDivider()
             SwitchPreference(
                 title = "夜间分批同步作业",
-                summary = "22:00–06:00，每30分钟最多读取3门课；请求间隔至少1.5秒。需要已有登录态，验证或限流时暂停，系统可能延迟执行。",
                 titleColor = BasicComponentDefaults.titleColor(color = ds.text),
-                summaryColor = BasicComponentDefaults.summaryColor(color = ds.sub),
+                bottomAction = {
+                    Text("22:00–06:00，每30分钟最多读取3门课；请求间隔至少1.5秒。需要已有登录态，验证或限流时暂停，系统可能延迟执行。",
+                        fontSize = 14.sp, lineHeight = 21.sp, color = ds.sub)
+                },
                 checked = nightSyncEnabled,
                 enabled = !offlinePreview && !logoutPending && !clearPending,
                 onCheckedChange = {
@@ -312,13 +318,20 @@ fun ChxEntryScreen(
             Spacer(Modifier.height(AppUiTokens.CardGap))
         }
         AppCard(modifier = Modifier.fillMaxWidth()) {
-            BasicComponent(
-                modifier = Modifier.semantics { stateDescription = if (helpExpanded) "已展开" else "已折叠" },
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                onClick = { helpExpanded = !helpExpanded }, role = Role.Button,
-                title = "连接与帮助",
-                endActions = { Text(if (helpExpanded) "收起" else "展开", fontSize = 13.sp, color = ds.accentText) },
-            )
+            CampusAdaptiveContent { stacked ->
+                BasicComponent(
+                    modifier = Modifier.semantics { stateDescription = if (helpExpanded) "已展开" else "已折叠" },
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    onClick = { helpExpanded = !helpExpanded }, role = Role.Button,
+                    title = "连接与帮助",
+                    titleColor = BasicComponentDefaults.titleColor(color = ds.text),
+                    summary = if (stacked) { if (helpExpanded) "收起" else "展开" } else null,
+                    summaryColor = BasicComponentDefaults.summaryColor(color = ds.accentText),
+                    endActions = if (stacked) null else {
+                        { Text(if (helpExpanded) "收起" else "展开", fontSize = 13.sp, lineHeight = 20.sp, color = ds.accentText) }
+                    },
+                )
+            }
             CardExpand(visible = helpExpanded) {
                 onNotifications?.let { callback ->
                     ChxEntryOption("通知待办", !busy, onClick = callback)
@@ -374,16 +387,17 @@ internal fun ChxSyncResult(message: String, failed: Boolean) {
     AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
         Text(summary.title, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold,
             color = if (summary.needsAttention) ds.danger else ds.text)
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("成功课程", fontSize = 13.sp, color = ds.sub)
-                Text(summary.successfulCourses?.toString() ?: "—", fontSize = AppUiTokens.MetricSize,
-                    fontWeight = FontWeight.Bold, color = ds.text)
-            }
-            Column(Modifier.weight(1f)) {
-                Text("失败课程", fontSize = 13.sp, color = if (summary.needsAttention) ds.danger else ds.sub)
-                Text(summary.failedCourses?.toString() ?: "—", fontSize = AppUiTokens.MetricSize,
-                    fontWeight = FontWeight.Bold, color = ds.text)
+        CampusAdaptiveContent { stacked ->
+            if (stacked) {
+                Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ChxSyncMetric("成功课程", summary.successfulCourses)
+                    ChxSyncMetric("失败课程", summary.failedCourses, summary.needsAttention)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.weight(1f)) { ChxSyncMetric("成功课程", summary.successfulCourses) }
+                    Column(Modifier.weight(1f)) { ChxSyncMetric("失败课程", summary.failedCourses, summary.needsAttention) }
+                }
             }
         }
         summary.changeSummary?.let {
@@ -394,6 +408,16 @@ internal fun ChxSyncResult(message: String, failed: Boolean) {
             Text("部分请求需要重新连接", fontSize = 13.sp, color = ds.danger, modifier = Modifier.padding(top = 6.dp))
         }
         ChxReadDetails(message)
+    }
+}
+
+@Composable
+private fun ChxSyncMetric(label: String, count: Int?, danger: Boolean = false) {
+    val ds = LocalDs.current
+    Column {
+        Text(label, fontSize = 13.sp, lineHeight = 20.sp, color = if (danger) ds.danger else ds.sub)
+        Text(count?.toString() ?: "—", fontSize = AppUiTokens.MetricSize, lineHeight = 42.sp,
+            fontWeight = FontWeight.Bold, color = ds.text)
     }
 }
 
@@ -431,7 +455,7 @@ private fun ChxEntryOption(text: String, enabled: Boolean, danger: Boolean = fal
         enabled = enabled,
         role = Role.Button,
         title = text,
-        titleColor = com.haooz.nexioui.basiccomponent.BasicComponentDefaults.titleColor(
+        titleColor = BasicComponentDefaults.titleColor(
             color = if (danger) ds.danger else ds.text,
         ),
     )

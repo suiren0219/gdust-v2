@@ -174,9 +174,9 @@ class WidgetPresentationTest {
             assertFalse(layout.showTallFooter)
             listOf("46.8", "19.9", "0.1", "—").forEach { value ->
                 val metric = WidgetPresentation.metric(value, layout)
-                assertEquals(value, metric.text)
-                assertTrue(metric.sizeSp > 0f)
-                assertTrue(layout.line(metric.sizeSp) + layout.line(WidgetStyle.Type.label) <= layout.contentHeight)
+                assertEquals(value, metric.text.replace("\n", ""))
+                assertTrue(metric.sizeSp >= WidgetStyle.Type.caption)
+                assertTrue(layout.line(metric.sizeSp) * metric.text.lines().size + layout.line(WidgetStyle.Type.label) <= layout.contentHeight)
             }
         }
         val small = WidgetPresentation.metric("19.9", WidgetPresentation.layout(57.dp, 110.dp, 1.3f))

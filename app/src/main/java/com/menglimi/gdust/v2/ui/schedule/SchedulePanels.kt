@@ -4,6 +4,11 @@ package com.menglimi.gdust.v2.ui.schedule
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -95,45 +99,48 @@ internal fun ScheduleHeader(
         else -> "非本周"
     }
     val weekEnd = weekStart?.plusDays(6)
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = nexioPagePadding(), vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        BasicComponent(
-            modifier = Modifier.weight(1f).wallpaperRegionSurface(14.dp),
-            insideMargin = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-            onClick = onChooseWeek,
-            onClickLabel = "选择周次",
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 360.dp || LocalDensity.current.fontScale >= 1.3f
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = nexioPagePadding(), vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("第 $week 周", fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, color = ds.text)
-            Text(
-                if (weekStart != null && weekEnd != null)
-                    "$status · ${weekStart.monthValue}/${weekStart.dayOfMonth} – ${weekEnd.monthValue}/${weekEnd.dayOfMonth}"
-                else "$status · 点此选择周次",
-                fontSize = 13.sp, lineHeight = 18.sp, color = ds.sub,
-            )
-        }
-        if (currentWeek in 1..totalWeeks && week != currentWeek) {
-            SettingActionText("回本周", onClick = onCurrentWeek)
-        }
-        NexioTopBarGlassIconButton(
-            icon = NexioIcons.Basic.ArrowUpDown, contentDescription = "选择周次",
-            onClick = onChooseWeek, backdrop = backdrop,
-        )
-        Box {
-            NexioTopBarGlassIconButton(
-                icon = NexioIcons.More, contentDescription = "课表菜单",
-                onClick = { showMenu = true }, backdrop = backdrop,
-            )
-            if (active && showMenu) {
-                ScheduleMenu(
-                    onChooseWeek = { showMenu = false; onChooseWeek() },
-                    onDisplaySettings = { showMenu = false; onDisplaySettings() },
-                    onSwitchTerm = { showMenu = false; onSwitchTerm() },
-                    onImport = { showMenu = false; onImport() },
-                    onDismiss = { showMenu = false },
+            BasicComponent(
+                modifier = Modifier.weight(1f).wallpaperRegionSurface(14.dp),
+                insideMargin = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                onClick = onChooseWeek,
+                onClickLabel = "选择周次",
+            ) {
+                Text("第 $week 周", fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, color = ds.text)
+                Text(
+                    if (weekStart != null && weekEnd != null)
+                        "$status · ${weekStart.monthValue}/${weekStart.dayOfMonth} – ${weekEnd.monthValue}/${weekEnd.dayOfMonth}"
+                    else "$status · 点此选择周次",
+                    fontSize = 13.sp, lineHeight = 18.sp, color = ds.sub,
                 )
+            }
+            if (!compact && currentWeek in 1..totalWeeks && week != currentWeek) {
+                SettingActionText("回本周", onClick = onCurrentWeek)
+            }
+            if (!compact) NexioTopBarGlassIconButton(
+                icon = NexioIcons.Basic.ArrowUpDown, contentDescription = "选择周次",
+                onClick = onChooseWeek, backdrop = backdrop,
+            )
+            Box {
+                NexioTopBarGlassIconButton(
+                    icon = NexioIcons.More, contentDescription = "课表菜单",
+                    onClick = { showMenu = true }, backdrop = backdrop,
+                )
+                if (active && showMenu) {
+                    ScheduleMenu(
+                        onChooseWeek = { showMenu = false; onChooseWeek() },
+                        onDisplaySettings = { showMenu = false; onDisplaySettings() },
+                        onSwitchTerm = { showMenu = false; onSwitchTerm() },
+                        onImport = { showMenu = false; onImport() },
+                        onDismiss = { showMenu = false },
+                    )
+                }
             }
         }
     }
@@ -154,7 +161,9 @@ private fun ScheduleMenu(
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        AppCard(Modifier.width(216.dp), insideMargin = PaddingValues(vertical = 6.dp)) {
+        AppCard(Modifier.widthIn(max = 280.dp).fillMaxWidth()
+            .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.65f).dp)
+            .verticalScroll(rememberScrollState()), insideMargin = PaddingValues(vertical = 6.dp)) {
             ScheduleMenuItem("选择周次", NexioIcons.Basic.FastForward, onChooseWeek)
             ScheduleMenuItem("显示设置", NexioIcons.Background, onDisplaySettings)
             ScheduleMenuItem("切换学期", NexioIcons.Normal.ConvertFile, onSwitchTerm)
@@ -185,14 +194,17 @@ internal fun WeekPickerDialog(
 ) {
     val ds = LocalDs.current
     val gridState = rememberLazyGridState()
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.42f).dp.coerceAtMost(360.dp)
-    LaunchedEffect(show, totalWeeks) {
-        if (show) gridState.scrollToItem((selectedWeek - 1).coerceIn(0, totalWeeks - 1))
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.48f).dp.coerceAtMost(420.dp)
+    LaunchedEffect(show, totalWeeks, selectedWeek) {
+        if (show && totalWeeks > 0) {
+            val targetIndex = if (selectedWeek <= 8) 0 else (selectedWeek - 5).coerceIn(0, totalWeeks - 1)
+            gridState.scrollToItem(targetIndex)
+        }
     }
     OverlayDialog(show = show, title = "选择周次", summary = "共 $totalWeeks 周", onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 66.dp), state = gridState,
+                columns = GridCells.Adaptive(minSize = 76.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)), state = gridState,
                 modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -224,10 +236,10 @@ internal fun WeekPickerDialog(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingActionText("取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NexioActionButton("回本周", enabled = currentWeek in 1..totalWeeks,
-                    modifier = Modifier.weight(1f), onClick = { onPick(currentWeek) })
+                    modifier = Modifier.fillMaxWidth(), onClick = { onPick(currentWeek) })
+                SettingActionText("取消", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -276,7 +288,7 @@ internal fun ScheduleLessonSheet(
     onDismissFinished: () -> Unit,
 ) {
     ScheduleSheet(show, "课程详情", "知道了", onDismiss, onDismissFinished) {
-        Text("第 $week 周 · 此时段及其他周次的实际排课", color = LocalDs.current.sub, fontSize = 13.sp)
+        Text("第 $week 周 · 此时段及其他周次的实际排课", color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
         lessons.forEach { lesson ->
             AppCard(Modifier.fillMaxWidth()) {
                 BasicComponent(
@@ -341,8 +353,24 @@ internal fun ScheduleDisplayDialog(
 @Composable
 private fun <T> ScheduleChoice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, fontSize = 13.sp, color = LocalDs.current.sub)
-        SegmentedChoice(options = options, selected = selected, onSelect = onSelect)
+        Text(label, fontSize = 13.sp, lineHeight = 19.sp, color = LocalDs.current.sub)
+        if (LocalDensity.current.fontScale < 1.3f) {
+            SegmentedChoice(options = options, selected = selected, onSelect = onSelect)
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.forEach { (value, text) ->
+                    val picked = value == selected
+                    Box(Modifier.widthIn(min = 64.dp).heightIn(min = 44.dp)
+                        .background(if (picked) LocalDs.current.accentSoft else LocalDs.current.inset,
+                            com.haooz.softglass.shape.ContinuousRoundedRectangle(AppUiTokens.ItemCorner))
+                        .selectable(selected = picked, role = Role.RadioButton, onClick = { onSelect(value) })
+                        .padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        Text(text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
+                            color = if (picked) LocalDs.current.accentText else LocalDs.current.text)
+                    }
+                }
+            }
+        }
     }
 }
 
