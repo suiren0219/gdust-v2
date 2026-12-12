@@ -439,6 +439,31 @@ class Store(context: Context) {
         get() = plain.getString("ui_style", "SOFT") ?: "SOFT"
         set(v) = plain.edit().putString("ui_style", v).apply()
 
+    /** 卡片玻璃折射强度：OFF / WEAK / DEFAULT / STRONG / EXTREME。 */
+    var cardRefraction: String
+        get() = plain.getString("card_refraction", "DEFAULT") ?: "DEFAULT"
+        set(v) = plain.edit().putString("card_refraction", v).apply()
+
+    /** 卡片玻璃倒角方向边光开关。 */
+    var cardEdgeRim: Boolean
+        get() = plain.getBoolean("card_edge_rim", true)
+        set(v) = plain.edit().putBoolean("card_edge_rim", v).apply()
+
+    /** 卡片采样模糊半径（px，0..24）。 */
+    var cardBlurPx: Float
+        get() = plain.getFloat("card_blur_px", 12f).coerceIn(0f, 24f)
+        set(v) = plain.edit().putFloat("card_blur_px", v.coerceIn(0f, 24f)).apply()
+
+    /** 卡片玻璃基准底衬不透明度（0.12..0.92，实际渲染受对比度下限保护）。 */
+    var cardSurfaceAlpha: Float
+        get() = plain.getFloat("card_surface_alpha", 0.34f).coerceIn(0.12f, 0.92f)
+        set(v) = plain.edit().putFloat("card_surface_alpha", v.coerceIn(0.12f, 0.92f)).apply()
+
+    /** 课表卡片文字配色风格：COLORFUL / SOLID。 */
+    var cardTextColor: String
+        get() = plain.getString("card_text_color", "COLORFUL") ?: "COLORFUL"
+        set(v) = plain.edit().putString("card_text_color", v).apply()
+
     /** 启动默认 tab：0 今日 / 1 课表 / 2 电费 / 3 待办。 */
     var startTab: Int
         get() = plain.getInt("start_tab", 1)
@@ -941,6 +966,11 @@ class Store(context: Context) {
             "term_week" to schoolTermCurrentWeek,
             "start_tab" to startTab,
             "ui_style" to uiStyle,
+            "card_refraction" to cardRefraction,
+            "card_edge_rim" to cardEdgeRim,
+            "card_blur_px" to cardBlurPx,
+            "card_surface_alpha" to cardSurfaceAlpha,
+            "card_text_color" to cardTextColor,
             "monet_enabled" to monetEnabled,
             "sample_interval" to sampleIntervalMinutes,
             "power_query_preset" to powerQueryPreset.key,
@@ -970,6 +1000,11 @@ class Store(context: Context) {
         (root["term_week"] as? Double)?.let { edit.putInt("term_week", it.toInt()) }
         (root["start_tab"] as? Double)?.let { edit.putInt("start_tab", it.toInt()) }
         (root["ui_style"] as? String)?.let { edit.putString("ui_style", it) }
+        (root["card_refraction"] as? String)?.let { edit.putString("card_refraction", it) }
+        (root["card_edge_rim"] as? Boolean)?.let { edit.putBoolean("card_edge_rim", it) }
+        (root["card_blur_px"] as? Number)?.let { edit.putFloat("card_blur_px", it.toFloat().coerceIn(0f, 24f)) }
+        (root["card_surface_alpha"] as? Number)?.let { edit.putFloat("card_surface_alpha", it.toFloat().coerceIn(0.12f, 0.92f)) }
+        (root["card_text_color"] as? String)?.let { edit.putString("card_text_color", it) }
         (root["monet_enabled"] as? Boolean)?.let { edit.putBoolean("monet_enabled", it) }
         (root["sample_interval"] as? Double)?.let {
             edit.putInt("sample_interval", it.toInt().coerceIn(15, 120))

@@ -35,6 +35,11 @@ import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 private const val THEME_MODE_KEY = "theme_mode"
 private const val MONET_ENABLED_KEY = "monet_enabled"
 private const val UI_STYLE_KEY = "ui_style"
+private const val CARD_REFRACTION_KEY = "card_refraction"
+private const val CARD_EDGE_RIM_KEY = "card_edge_rim"
+private const val CARD_BLUR_PX_KEY = "card_blur_px"
+private const val CARD_SURFACE_ALPHA_KEY = "card_surface_alpha"
+private const val CARD_TEXT_COLOR_KEY = "card_text_color"
 private const val APPEARANCE_PREFS = "gdust_cache"
 
 /** 当前页面/宿主共享的 SoftGlass 采样层；悬浮底栏、玻璃按钮、分段控件和弹窗统一从这里采样。 */
@@ -57,6 +62,7 @@ internal data class AppAppearance(
     val themeMode: AppThemeMode,
     val monetEnabled: Boolean,
     val materialStyle: AppMaterialStyle,
+    val cardAppearance: CardAppearanceConfig = CardAppearanceConfig(style = materialStyle),
 )
 
 /** 将系统、浅色和深色选择统一映射为主题状态，供应用与单元测试复用。 */
@@ -78,7 +84,10 @@ internal fun rememberAppAppearance(): State<AppAppearance> {
         val handler = Handler(Looper.getMainLooper())
         val refresh = Runnable { appearance.value = preferences.readAppAppearance() }
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key == THEME_MODE_KEY || key == MONET_ENABLED_KEY || key == UI_STYLE_KEY) {
+            if (key == null || key == THEME_MODE_KEY || key == MONET_ENABLED_KEY || key == UI_STYLE_KEY ||
+                key == CARD_REFRACTION_KEY || key == CARD_EDGE_RIM_KEY || key == CARD_BLUR_PX_KEY ||
+                key == CARD_SURFACE_ALPHA_KEY || key == CARD_TEXT_COLOR_KEY
+            ) {
                 handler.removeCallbacks(refresh)
                 handler.post(refresh)
             }
@@ -92,11 +101,48 @@ internal fun rememberAppAppearance(): State<AppAppearance> {
     return appearance
 }
 
-private fun SharedPreferences.readAppAppearance() = AppAppearance(
-    themeMode = AppThemeMode.fromKey(getString(THEME_MODE_KEY, AppThemeMode.SYSTEM.key)),
-    monetEnabled = getBoolean(MONET_ENABLED_KEY, false),
-    materialStyle = AppMaterialStyle.fromKey(getString(UI_STYLE_KEY, AppMaterialStyle.SOFT.key)),
-)
+private fun SharedPreferences.readAppAppearance(): AppAppearance {
+    val style = AppMaterialStyle.fromKey(getString(UI_STYLE_KEY, AppMaterialStyle.SOFT.key))
+    val cardConfig = CardAppearanceConfig(
+        style = style,
+        refraction = CardRefractionLevel.fromKey(getString(CARD_REFRACTION_KEY, CardRefractionLevel.DEFAULT.key)),
+        edgeRim = getBoolean(CARD_EDGE_RIM_KEY, true),
+        cardBlurPx = getFloat(CARD_BLUR_PX_KEY, CardAppearanceConfig.DEFAULT_CARD_BLUR_PX)
+            .coerceIn(CardAppearanceConfig.MIN_CARD_BLUR_PX, CardAppearanceConfig.MAX_CARD_BLUR_PX),
+        cardSurfaceAlpha = getFloat(CARD_SURFACE_ALPHA_KEY, CardAppearanceConfig.DEFAULT_CARD_SURFACE_ALPHA)
+            .coerceIn(CardAppearanceConfig.MIN_CARD_SURFACE_ALPHA, CardAppearanceConfig.MAX_CARD_SURFACE_ALPHA),
+        courseTextColor = CardTextColorMode.fromKey(getString(CARD_TEXT_COLOR_KEY, CardTextColorMode.COLORFUL.key)),
+    )
+    return AppAppearance(
+        themeMode = AppThemeMode.fromKey(getString(THEME_MODE_KEY, AppThemeMode.SYSTEM.key)),
+        monetEnabled = getBoolean(MONET_ENABLED_KEY, false),
+        materialStyle = style,
+        cardAppearance = cardConfig,
+    )
+}
+
+fun persistCardAppearanceConfig(context: Context, config: CardAppearanceConfig) {
+    applyNexioMaterial(config.style.key)
+    context.applicationContext.getSharedPreferences(APPEARANCE_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(UI_STYLE_KEY, config.style.key)
+        .putString(CARD_REFRACTION_KEY, config.refraction.key)
+        .putBoolean(CARD_EDGE_RIM_KEY, config.edgeRim)
+        .putFloat(
+            CARD_BLUR_PX_KEY,
+            config.cardBlurPx.coerceIn(CardAppearanceConfig.MIN_CARD_BLUR_PX, CardAppearanceConfig.MAX_CARD_BLUR_PX),
+        )
+        .putFloat(
+            CARD_SURFACE_ALPHA_KEY,
+            config.cardSurfaceAlpha.coerceIn(CardAppearanceConfig.MIN_CARD_SURFACE_ALPHA, CardAppearanceConfig.MAX_CARD_SURFACE_ALPHA),
+        )
+        .putString(CARD_TEXT_COLOR_KEY, config.courseTextColor.key)
+        .apply()
+}
+
+fun resetCardAppearanceConfig(context: Context) {
+    persistCardAppearanceConfig(context, CardAppearanceConfig())
+}
 
 fun persistAppThemeMode(context: Context, mode: AppThemeMode) {
     context.applicationContext.getSharedPreferences(APPEARANCE_PREFS, Context.MODE_PRIVATE)
@@ -153,7 +199,7 @@ fun NexioAppTheme(content: @Composable () -> Unit) {
         nexioColors(dark, seedColor.takeIf { dynamicColor })
     }
     val ds = remember(dark, dsColors) { dsFor(dark, dsColors) }
-    val materialNone = appearance.materialStyle == AppMaterialStyle.NONE
+    val materialNone = !appearance.materialStyle.usesBackdropBlur
     val view = LocalView.current
     val window = remember(view) { view.context.findActivity()?.window }
 
@@ -172,6 +218,7 @@ fun NexioAppTheme(content: @Composable () -> Unit) {
         CompositionLocalProvider(
             LocalDs provides ds,
             LocalMaterialNoneEnabled provides materialNone,
+            LocalCardAppearance provides appearance.cardAppearance,
         ) {
             WithTypography(ds) {
                 Box(Modifier.fillMaxSize().background(ds.bg)) {

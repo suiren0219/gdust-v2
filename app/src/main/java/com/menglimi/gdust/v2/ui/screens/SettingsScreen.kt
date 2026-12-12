@@ -278,7 +278,7 @@ fun SettingsScreen(
                 keywords = "材质 玻璃 柔光 液态 磨砂 纯色 SoftGlass 性能", onClick = { toggle("material") },
                 editor = {
                     SettingsChoice(
-                        options = AppMaterialStyle.entries.map { it to when (it) { AppMaterialStyle.SOFT -> "柔光"; AppMaterialStyle.LIQUID -> "液态"; AppMaterialStyle.FROSTED -> "磨砂"; AppMaterialStyle.NONE -> "纯色" } },
+                        options = AppMaterialStyle.entries.map { it to it.shortLabel },
                         selected = appearance.materialStyle,
                         onSelect = {
                             store.uiStyle = it.key

@@ -20,6 +20,7 @@ class App : Application() {
         com.menglimi.gdust.v2.data.ScheduleLibrary.KEY)
     private val widgetKeys = scheduleKeys + setOf(
         "todos", "samples", "warn_th", "widget_power_range", "ui_style", "monet_enabled", "last_sync_at",
+        "card_refraction", "card_edge_rim", "card_blur_px", "card_surface_alpha", "card_text_color",
     )
     // SharedPreferences 仅弱引用 listener，由 Application 持有至进程结束；同步/通知/导入等所有写入都覆盖。
     private val cacheChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
