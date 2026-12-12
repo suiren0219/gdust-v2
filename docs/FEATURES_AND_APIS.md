@@ -2,7 +2,7 @@
 
 ## 当前维护记录（2026-12-12）
 
-### 7 套卡片外观方案、Nexio 光学渲染引擎与可视化画廊（2026-12-12，分支 `feat/card-appearance-presets`）
+### 7 套卡片外观方案、Nexio 光学渲染引擎与可视化画廊（2026-12-12）
 
 源码基线为 `main`（`5dcc9d88a19f635a7e5f443b8cc1933948566efd`，已包含下方全面 Nexio UI 重构与两轮深度打磨）加本次 6 路并发整合改动。借鉴 `NexioSchedule`（`AppearanceConfig` / `SoftGlassSurface` / `CustomizeScheduleScreen`）与 `SoftGlass 0.1.4` 原生着色器能力，将全站卡片外观升级为 7 套高辨识度方案及可调光学微调系统：
 - **7 套卡片外观方案（`UiStyle.kt` / `AppSurfaces.kt` / `Wallpaper.kt` / `WallpaperContrast.kt`）**：在兼容既有 `ui_style` 键（`SOFT` 柔光玻璃 / `LIQUID` 液态玻璃 / `FROSTED` 清透磨砂 / `NONE` 纯色无材质）基础上，新增 `TINTED_GLASS`（水彩彩玻：莫奈/课程主题色低饱和斜向水彩晕染）、`CRYSTAL_RIM`（极光棱边：高通透薄底衬 + 双层斜向高光棱边）与 `PAPER_FLAT`（暖纸轻卡：温润低眩光实底 + 左侧 3dp 圆头强调色条，无惧复杂壁纸）。`appCardSurface` 接入 `SOFT_GLASS_LIVE_SHADER` + `applySoftGlass` 实时折射与倒角方向光，`LIQUID`/`CRYSTAL_RIM` 启用 `liquidRefraction = true` 与 `.liquidClear()`；所有玻璃底衬继续受 `WallpaperContrast` WCAG ≥ 4.6:1 安全下限保护。
@@ -10,7 +10,7 @@
 - **全业务页与桌面小部件呼应**：移除 `TodayScreen.kt` 壁纸下强制锁死 `LocalMaterialNoneEnabled` 的旧覆盖，今日页、课表网格/议程卡（含课表显示设置内快捷换肤与文字配色切换）、电费、待办、AI 及 14 款桌面小部件均呼应 7 套卡片外观风格；`CZeroPreviewActivity.kt` 扩展支持 7 套外观、`card_*` 光学参数与 `appearance_editor` 路由。
 - **范围边界**：本轮仅扩展卡片外观渲染、本地外观偏好键、预览矩阵与单测，不改变业务网络接口（A01–A29）、鉴权、权限声明、后台调度或模块边界，未提升版本号。
 
-本次整合验证：主工程 `:app:testProductionDebugUnitTest`、`:app:testPreviewDebugUnitTest` 各 **93 套／968 项**（含新增 `CardAppearancePresetTest` 15 项，覆盖 7 套方案契约与深浅色/极端黑白壁纸 WCAG 对比度护栏），失败／错误／跳过均为 0；`:app:assembleProductionDebug`、`:app:assemblePreviewDebug` 与 `:app:assembleProductionRelease`（含 R8 与 `lintVitalProductionRelease`）均 `BUILD SUCCESSFUL`。在本地 API 36 模拟器 `emulator-5554` 完成 `previewDebug` 12 张 7 套外观对比实拍及 `productionDebug` 叠加自定义壁纸的设置页可视化 7 套画廊与光学微调旋钮逐张肉眼审查，0 崩溃；真机／Launcher 实际放置交互、正式签名覆盖升级与真实联网业务仍未验证；当前位于本地特性分支 `feat/card-appearance-presets`，待用户确认是否合并推送 `main`，尚未发布新版本。
+本次整合验证：主工程 `:app:testProductionDebugUnitTest`、`:app:testPreviewDebugUnitTest` 各 **93 套／968 项**（含新增 `CardAppearancePresetTest` 15 项，覆盖 7 套方案契约与深浅色/极端黑白壁纸 WCAG 对比度护栏），失败／错误／跳过均为 0；`:app:assembleProductionDebug`、`:app:assemblePreviewDebug` 与 `:app:assembleProductionRelease`（含 R8 与 `lintVitalProductionRelease`）均 `BUILD SUCCESSFUL`。在本地 API 36 模拟器 `emulator-5554` 完成 `previewDebug` 12 张 7 套外观对比实拍及 `productionDebug` 叠加自定义壁纸的设置页可视化 7 套画廊与光学微调旋钮逐张肉眼审查，0 崩溃；真机／Launcher 实际放置交互、正式签名覆盖升级与真实联网业务仍未验证；合并与推送状态以 Git 历史与远端为准，尚未发布新版本。
 
 ### 全面 Nexio UI 重构与冗余清理（2026-12-12，已合并推送至 `main @ 5dcc9d8`）
 
@@ -94,7 +94,7 @@ PR 与 tag 发布准备（2026-12-09）：基线 `main@be61db9ea0e9d8fc15e8d06bc
 | 核查日期 | 2026-12-12；7 套卡片外观方案、Nexio 光学渲染与可视化画廊已完成 6 路合体、双变体单测、Debug/Release 构建与模拟器实拍验收 |
 | 仓库 | `suiren0219/gdust-v2`；本轮未修改 vendor 控件库 |
 | 核查源码基线 | `main`（`5dcc9d88a19f635a7e5f443b8cc1933948566efd`）加本次整合改动；上一正式 tag 对应 `3be7fa5b83f60e1a5792d53c90a0e43742a6a0c6` |
-| 当前分支 | `feat/card-appearance-presets`（基于 `main @ 5dcc9d8`）；尚未合并推送 `main`，未发布新版本 |
+| 当前分支 | `main`（合入 7 套卡片外观方案与可视化画廊）；合并与推送状态以 Git 历史与远端为准，未发布新版本 |
 | 版本状态 | 未提升版本号；上一正式版 `20261210-164000` / versionCode `20261216` |
 | 构建配置 | 最低 API 33、目标 API 35、SDK 37；JDK 21、Gradle 9.7.1 |
 | 模块边界 | 根工程含 `:app`、`:nexio-ui`、`:chaoxing-core`；`:app` 已彻底移除 vendored `top.yukonga.miuix` / `com.kyant.backdrop` 及旧 Miuix / capsule / shapes 依赖；`nexio/` 保留 Nexio 最新跨端独立子工程，`legacy/kedian/` 保留旧合体 App/CLI 形态；两者尚未统一数据，不能据此宣称所有功能已迁入主 App；独立学习与电量应用由 `independent-apps/` 分别构建 |
