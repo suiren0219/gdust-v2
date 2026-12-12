@@ -13,13 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,8 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.haooz.nexioui.material.LocalMaterialNoneEnabled
-import com.haooz.nexioui.material.NexioMaterial
-import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
@@ -77,11 +73,7 @@ internal fun rememberAppAppearance(): State<AppAppearance> {
     val preferences = remember(context) {
         context.applicationContext.getSharedPreferences(APPEARANCE_PREFS, Context.MODE_PRIVATE)
     }
-    val appearance = remember(preferences) {
-        mutableStateOf(preferences.readAppAppearance()).also {
-            NexioMaterial.level = it.value.materialStyle.level
-        }
-    }
+    val appearance = remember(preferences) { mutableStateOf(preferences.readAppAppearance()) }
     DisposableEffect(preferences, appearance) {
         val handler = Handler(Looper.getMainLooper())
         val refresh = Runnable { appearance.value = preferences.readAppAppearance() }
@@ -155,26 +147,18 @@ fun NexioAppTheme(content: @Composable () -> Unit) {
     val dark = resolveDarkTheme(appearance.themeMode, systemDark)
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    var systemSeed by remember(context) {
-        mutableStateOf(systemAccentSeed(context) ?: Color(0xFF6750A4))
-    }
-    LaunchedEffect(context, configuration) {
-        systemSeed = systemAccentSeed(context) ?: Color(0xFF6750A4)
-    }
-    val seedColor = systemSeed
-    val dsColors = remember(dark, appearance.monetEnabled, seedColor) {
-        nexioColors(dark, seedColor.takeIf { appearance.monetEnabled })
+    val seedColor = remember(context, configuration) { systemAccentSeed(context) }
+    val dynamicColor = appearance.monetEnabled && seedColor != null
+    val dsColors = remember(dark, dynamicColor, seedColor) {
+        nexioColors(dark, seedColor.takeIf { dynamicColor })
     }
     val ds = remember(dark, dsColors) { dsFor(dark, dsColors) }
     val materialNone = appearance.materialStyle == AppMaterialStyle.NONE
     val view = LocalView.current
     val window = remember(view) { view.context.findActivity()?.window }
 
-    SideEffect {
-        if (NexioMaterial.level != appearance.materialStyle.level) {
-            applyNexioMaterial(appearance.materialStyle.key)
-        }
-    }
+    // 子组件首帧读取材质全局状态；在主题宿主统一同步，偏好监听只负责状态。
+    applyNexioMaterial(appearance.materialStyle.key)
     SideEffect {
         window?.let {
             WindowCompat.getInsetsController(it, view).apply {
@@ -184,7 +168,7 @@ fun NexioAppTheme(content: @Composable () -> Unit) {
         }
     }
 
-    NexioTheme(isDark = dark, colorScheme = dsColors, isDynamicColor = appearance.monetEnabled) {
+    NexioTheme(isDark = dark, colorScheme = dsColors, isDynamicColor = dynamicColor) {
         CompositionLocalProvider(
             LocalDs provides ds,
             LocalMaterialNoneEnabled provides materialNone,

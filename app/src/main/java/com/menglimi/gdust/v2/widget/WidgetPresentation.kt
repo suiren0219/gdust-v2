@@ -50,7 +50,8 @@ object WidgetPresentation {
                 tallLessonHeight.value).toInt().coerceAtLeast(0))
         fun line(sp: Float): Float = sp * fontScale * 1.3f
         val headerHeight: Float get() = line(WidgetStyle.Type.title) + WidgetStyle.Space.smallGap
-        val rowHeight: Dp get() = maxOf(WidgetStyle.Space.row, line(WidgetStyle.Type.body) + 12f).dp
+        val rowHeight: Dp get() = maxOf(WidgetStyle.Space.row,
+            line(WidgetStyle.Type.body) + line(WidgetStyle.Type.label) + 8f).dp
         val narrow: Boolean get() = contentWidth < 72f * fontScale
         val showHeaderSummary: Boolean get() = contentWidth >= 245f * fontScale
         val showColumns: Boolean get() = contentWidth >= 254f * fontScale
@@ -84,8 +85,11 @@ object WidgetPresentation {
         }
     }
 
+    internal fun fontScale(value: Float): Float =
+        value.takeIf { it.isFinite() && it > 0f }?.coerceAtLeast(1f) ?: 1f
+
     fun layout(width: Dp, height: Dp, fontScale: Float): Layout {
-        val scale = fontScale.takeIf { it.isFinite() && it > 0f }?.coerceAtLeast(1f) ?: 1f
+        val scale = fontScale(fontScale)
         val shape = shapeOf(width, height)
         val padding = when {
             width.value < 80f * scale -> WidgetStyle.Space.narrowCard
@@ -130,7 +134,7 @@ object WidgetPresentation {
         }
         val fitWidth = layout.contentWidth / (units * layout.fontScale)
         val fitHeight = height / (1.3f * layout.fontScale)
-        return Metric(value, minOf(layout.numberSp, fitWidth, fitHeight).coerceAtLeast(WidgetStyle.Type.caption / layout.fontScale))
+        return Metric(value, minOf(layout.numberSp, fitWidth, fitHeight).coerceAtLeast(WidgetStyle.Type.caption))
     }
 
     // ── 课表口径：以"堂"计数，标题随展示日期 ─────────────────────────────────

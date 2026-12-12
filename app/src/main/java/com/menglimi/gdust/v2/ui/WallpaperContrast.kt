@@ -2,53 +2,116 @@ package com.menglimi.gdust.v2.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import com.haooz.nexioui.material.NexioGlassStyle
 import com.haooz.nexioui.material.NexioMaterial
+import com.haooz.softglass.glass.CustomizeFill
 
-/** 全部页面外卡与设置分组共用同一材质底衬。 */
+internal const val WallpaperTextContrast = 4.6f
+private val WallpaperExtremes = listOf(Color.Black, Color.White)
+
+/** 遮罩保留滑杆全程变化；安全下限让主文字可直接置于极端明暗壁纸上。 */
+internal fun wallpaperScrimColor(isDark: Boolean, dim: Float): Color {
+    val floor = if (isDark) 0.60f else 0.50f
+    val strength = floor + (0.85f - floor) * dim.coerceIn(0f, 0.85f) / 0.85f
+    return (if (isDark) Color.Black else Color.White).copy(alpha = strength)
+}
+
+internal fun wallpaperBackgrounds(isDark: Boolean, dim: Float): List<Color> {
+    val scrim = wallpaperScrimColor(isDark, dim)
+    return WallpaperExtremes.map { scrim.compositeOver(it) }
+}
+
+/** 保留主题色与文字层级，优先只增强透明度；每次主题或遮罩变化只在宿主计算一次。 */
+internal fun wallpaperReadableDs(ds: Ds, dim: Float): Ds {
+    val surfaces = wallpaperBackgrounds(ds.isDark, dim) +
+        listOf(ds.bg, ds.card, ds.inset, ds.breakBar, ds.accentSoft, ds.successTint)
+    return ds.copy(
+        text = wallpaperReadableForeground(ds.text, surfaces, ds.isDark),
+        sub = wallpaperReadableForeground(ds.sub, surfaces, ds.isDark),
+    )
+}
+
+internal fun wallpaperReadableForeground(
+    color: Color,
+    surfaces: List<Color>,
+    isDark: Boolean,
+    minRatio: Float = WallpaperTextContrast,
+): Color {
+    fun readable(candidate: Color) = surfaces.all { textContrast(candidate, it) >= minRatio }
+    if (readable(color)) return color
+    val opaque = color.copy(alpha = 1f)
+    val end = if (readable(opaque)) opaque else if (isDark) Color.White else Color.Black
+    var low = 0f
+    var high = 1f
+    repeat(12) {
+        val middle = (low + high) / 2f
+        if (readable(lerp(color, end, middle))) high = middle else low = middle
+    }
+    return lerp(color, end, high)
+}
+
+/** 全部外卡共用材质请求；可读性补偿在壁纸遮罩合成后计算。 */
 internal fun appCardMaterialAlpha(isDark: Boolean): Float =
     NexioMaterial.glassSurfaceAlpha(if (isDark) 0.50f else 0.68f, isLight = !isDark)
 
-/** 普通卡保留材质请求；文字保护只作用于显式选择的表面，无采样能力时沿用实色回退。 */
 internal fun appCardSurfaceAlpha(
     base: Color,
     ds: Ds,
     requestedAlpha: Float,
     wallpaperDim: Float?,
-    protectWallpaperText: Boolean,
+    protectWallpaperText: Boolean = true,
     canSampleGlass: Boolean,
 ): Float = when {
-    !canSampleGlass -> 1f
-    wallpaperDim == null || !protectWallpaperText -> requestedAlpha
+    wallpaperDim == null || !canSampleGlass -> 1f
+    !protectWallpaperText -> requestedAlpha.coerceIn(0f, 1f)
     else -> readableWallpaperSurfaceAlpha(base, ds, requestedAlpha, wallpaperDim)
 }
 
-/** 短字静态底衬独立于玻璃档位；无可用壁纸时保留原底色。 */
+/** 短字沿用同一个保护模型，不再额外强加 78% / 84% 的静态实底。 */
 internal fun wallpaperTextSurfaceAlpha(base: Color, ds: Ds, wallpaperDim: Float?): Float =
-    if (wallpaperDim == null) base.alpha else readableWallpaperSurfaceAlpha(
-        base, ds, if (ds.isDark) 0.78f else 0.84f, wallpaperDim,
-    )
+    if (wallpaperDim == null) base.alpha else readableWallpaperSurfaceAlpha(base, ds, 0.12f, wallpaperDim)
 
-/** 黑白端点的静态 alpha 合成模型，不包含 SoftGlass 的折射、色调及边缘光照。 */
 internal fun readableWallpaperSurfaceAlpha(
     base: Color,
     ds: Ds,
     requestedAlpha: Float,
     dim: Float,
+): Float = readableSurfaceAlpha(
+    base, listOf(ds.text, ds.sub, ds.accentText, ds.successText, ds.danger),
+    wallpaperBackgrounds(ds.isDark, dim), requestedAlpha,
+)
+
+/** 顶栏还会采到正文，按未遮罩的完整明暗范围保护标题和圆钮。 */
+internal fun wallpaperTopBarSurfaceAlpha(ds: Ds): Float =
+    readableSurfaceAlpha(ds.card, listOf(ds.text), WallpaperExtremes, 0.12f)
+
+/** shader 最终填充后的包络与无材质、淡出端点共同约束功能图标（3:1）。 */
+internal fun wallpaperTopBarIconColor(color: Color, ds: Ds): Color {
+    val fill = CustomizeFill(ds.card).apply(NexioGlassStyle, ds.isDark)
+    val surfaces = WallpaperExtremes.map { fill.glassColor.copy(alpha = fill.unshade).compositeOver(it) } +
+        WallpaperExtremes.map { ds.card.copy(alpha = wallpaperTopBarSurfaceAlpha(ds)).compositeOver(it) }
+    return wallpaperReadableForeground(color, surfaces, ds.isDark, minRatio = 3.1f)
+}
+
+/** 磨砂仅做颜色凸组合，黑白包络覆盖任意图片；不将液态 shader 的调色当作安全依据。 */
+private fun readableSurfaceAlpha(
+    base: Color,
+    foregrounds: List<Color>,
+    backgrounds: List<Color>,
+    requestedAlpha: Float,
 ): Float {
     val start = requestedAlpha.coerceIn(0f, 1f)
-    val scrim = wallpaperScrimColor(ds.isDark, dim)
-    val backgrounds = listOf(Color.Black, Color.White).map { scrim.compositeOver(it) }
-    val foregrounds = listOf(ds.text, ds.sub, ds.accentText, ds.successText, ds.danger)
-    fun readable(alpha: Float): Boolean = backgrounds.all { wallpaper ->
-        val surface = base.copy(alpha = alpha).compositeOver(wallpaper)
-        foregrounds.all { textContrast(it, surface) >= 4.5f }
+    fun readable(alpha: Float): Boolean = backgrounds.all { background ->
+        val surface = base.copy(alpha = alpha).compositeOver(background)
+        foregrounds.all { textContrast(it, surface) >= WallpaperTextContrast }
     }
     if (readable(start)) return start
-    // 自定义卡底本身不满足全部文字角色时，回退实色，不把该结果称为达标。
+    // 任意自定义底色或相互冲突的文字角色可能无解；仅此时保留实底兜底。
     if (!readable(1f)) return 1f
     var low = start
     var high = 1f
-    repeat(16) {
+    repeat(12) {
         val middle = (low + high) / 2f
         if (readable(middle)) high = middle else low = middle
     }

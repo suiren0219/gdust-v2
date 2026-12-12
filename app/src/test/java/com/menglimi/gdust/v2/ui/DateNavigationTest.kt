@@ -174,6 +174,23 @@ class DateNavigationTest {
     }
 
     @Test
+    fun calendarWeekStartIsSharedAcrossSundayAndNewYear() {
+        val monday = LocalDate.of(2026, 12, 28)
+        (0L..6L).forEach { assertEquals(monday, scheduleWeekStart(monday.plusDays(it))) }
+        assertEquals(monday.plusWeeks(1), scheduleWeekStart(LocalDate.of(2027, 1, 4)))
+    }
+
+    @Test
+    fun dateTransitionClampsDirectionAndHonorsStationarySelection() {
+        assertEquals(0, dateContentSlideOffset(100, 0, entering = true))
+        assertEquals(8, dateContentSlideOffset(100, 99, entering = true))
+        assertEquals(8, dateContentSlideOffset(100, -99, entering = false))
+        assertEquals(0, dateSwipeDayOffset(-0f, 64f))
+        assertEquals(0, dateSwipeDayOffset(Float.NEGATIVE_INFINITY, 64f))
+        assertEquals(0, dateSwipeDayOffset(100f, Float.POSITIVE_INFINITY))
+    }
+
+    @Test
     fun unknownOrReversedTimesStayUnknownOnEveryDate() {
         val now = LocalDateTime.of(2026, 12, 2, 8, 45)
         val start = LocalTime.of(8, 30)

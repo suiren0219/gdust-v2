@@ -115,6 +115,14 @@ class ChxEntryPresentationTest {
         assertFalse(chxConnectionPresentation(saved = true, homeVerified = false).verified)
     }
 
+    @Test fun pauseOverridesSavedHomeVerificationAndOngoingChecks() {
+        listOf(false, true).forEach { checking ->
+            val result = chxConnectionPresentation(saved = true, homeVerified = true, checking = checking, paused = true)
+            assertEquals("学习通读取已暂停", result.title)
+            assertFalse(result.verified)
+        }
+    }
+
     @Test fun laterAuthenticationFailureOverridesPreviouslyVerifiedHome() {
         val result = chxConnectionPresentation(saved = true, homeVerified = true, authRequired = true)
         assertEquals("需要重新连接", result.title)

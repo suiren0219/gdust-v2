@@ -101,6 +101,45 @@ class PowerWeekUsageTest {
     }
 
     @Test
+    fun labelsKeepSmallValuesReadableAndAccessibilityRetainsExactValue() {
+        val result = preparePowerWeekUsage(listOf("周一" to 0.001, "周二" to 1.235, "周三" to 10_000.0))
+
+        assertEquals(listOf("<0.01", "1.24", "1.00E+4"), result.days.map { it.valueLabel })
+        assertTrue(result.days[0].contentDescription.contains("0.001 kWh"))
+        assertTrue(result.days[1].contentDescription.contains("1.235 kWh"))
+        assertTrue(result.days[2].contentDescription.contains("10000 kWh"))
+    }
+
+    @Test
+    fun veryLargeFiniteValuesKeepChartProportionsFinite() {
+        val result = preparePowerWeekUsage(listOf("周一" to Double.MAX_VALUE, "周二" to Double.MAX_VALUE / 2))
+
+        assertEquals(1f, result.days[0].heightFraction(Double.MAX_VALUE), 0f)
+        assertEquals(0.5f, result.days[1].heightFraction(Double.MAX_VALUE), 0f)
+        assertTrue(result.days.all { it.valueLabel.length <= 10 })
+    }
+
+    @Test
+    fun missingDatesStayAbsentWithinTheSevenDayWindow() {
+        val result = preparePowerWeekUsage(
+            listOf("2026-11-30" to 0.0, "2026-11-24" to 2.0, "2026-11-23" to 3.0),
+            readingDate = LocalDate.of(2026, 11, 30),
+        )
+
+        assertTrue(result.orderedByDate)
+        assertEquals(listOf("11/24", "11/30"), result.days.map { it.axisLabel })
+        assertEquals(listOf(2.0, 0.0), result.days.map { it.kwh })
+    }
+
+    @Test
+    fun noValidRecordsProducesAnEmptyChartWithoutInventedDays() {
+        val result = preparePowerWeekUsage(listOf("未知日期" to 2.0, "周一" to Double.NaN, "周二" to -1.0))
+
+        assertTrue(result.days.isEmpty())
+        assertFalse(result.orderedByDate)
+    }
+
+    @Test
     fun zeroOnlyChartHasFiniteZeroHeightFractionsAndAccurateLabels() {
         val result = preparePowerWeekUsage(listOf("2026-11-30" to 0.0), LocalDate.of(2026, 11, 30))
 

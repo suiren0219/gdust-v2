@@ -2,8 +2,8 @@ package com.menglimi.gdust.v2.ui.schedule
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import com.menglimi.gdust.v2.data.CourseBlock
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -141,34 +141,46 @@ object CourseColors {
     fun bg(name: String, isDark: Boolean): Color = tint(name).copy(alpha = 0.12f)
 
     fun text(name: String, isDark: Boolean, onWallpaper: Boolean, monochrome: Boolean): Color {
-        if (monochrome) return (if (isDark) Color.White else Color.Black).copy(alpha = 0.74f)
-        val tint = tint(name)
-        if (!onWallpaper) return tint
-        val hsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(tint.toArgb(), hsv)
-        hsv[1] = (hsv[1] * if (isDark) 0.5f else 0.84f).coerceIn(0f, 1f)
-        hsv[2] = (hsv[2] + if (isDark) 0.4f else 0.5f).coerceIn(0f, 1f)
-        return Color(android.graphics.Color.HSVToColor(hsv))
+        val neutral = if (isDark) Color.White else Color.Black
+        if (monochrome) return neutral.copy(alpha = 0.74f)
+        return lerp(tint(name), neutral, if (onWallpaper) 0.36f else 0.2f)
     }
 
-    /** 保留高辨识度课程色；不足 6:1 时回退到黑/白高对比度文字。 */
-    fun readableText(preferred: Color, background: Color): Color {
-        val backgroundLuminance = background.luminance()
-        val foregroundLuminance = preferred.compositeOver(background).luminance()
-        val contrast = (maxOf(backgroundLuminance, foregroundLuminance) + 0.05f) /
-            (minOf(backgroundLuminance, foregroundLuminance) + 0.05f)
-        if (contrast >= 6f) return preferred
-        val blackContrast = (backgroundLuminance + 0.05f) / 0.05f
-        val whiteContrast = 1.05f / (backgroundLuminance + 0.05f)
-        return if (blackContrast >= whiteContrast) Color.Black else Color.White
+    data class Surface(val background: Color, val text: Color) {
+        fun overlayAlpha(materialAlpha: Float): Float {
+            val alpha = background.copy(alpha = materialAlpha.coerceIn(0f, 1f)).alpha
+            // sRGB 的两层 alpha 都会量化到 8 位，向上保留一档，避免合成后低于可读下限。
+            return if (alpha >= 1f) 0f else
+                ((background.alpha - alpha) / (1f - alpha) + 1f / 255f).coerceIn(0f, 1f)
+        }
     }
 
-    /** 兼容旧 ARGB 签名；Compose Color.value 是打包色空间值，不能当作 ARGB 截断。 */
-    fun bg(name: String): Long = tint(name).toArgb().toLong() and 0xFFFFFFFFL
+    /** 原版 12% 课程色；壁纸上保留透色，同时以黑白端点约束整块文字的对比度。 */
+    fun surface(name: String, isDark: Boolean, base: Color, onWallpaper: Boolean, isPast: Boolean = false): Surface {
+        val neutral = if (isDark) Color.White else Color.Black
+        val tint = if (isPast) neutral.copy(alpha = 0.06f) else bg(name, isDark)
+        val fill = tint.compositeOver(base.copy(alpha = 1f))
+        val preferred = text(name, isDark, onWallpaper, monochrome = isPast).copy(alpha = 1f)
+        var alpha = if (onWallpaper) 0.78f else 1f
+        fun backgrounds() = listOf(Color.Black, Color.White).map { fill.copy(alpha = alpha).compositeOver(it) }
+        // 极端自定义底色也有同一可读前景，不能只对主题底色做一次检查。
+        while (backgrounds().any { contrast(neutral, it) < 4.5f } && alpha < 1f) {
+            alpha = (alpha + 0.02f).coerceAtMost(1f)
+        }
+        val surfaces = backgrounds()
+        val target = if (surfaces.minOf { contrast(Color.Black, it) } >= surfaces.minOf { contrast(Color.White, it) })
+            Color.Black else Color.White
+        var foreground = preferred
+        for (step in 0..20) {
+            foreground = lerp(preferred, target, step / 20f)
+            if (surfaces.all { contrast(foreground, it) >= 4.5f }) break
+        }
+        return Surface(fill.copy(alpha = alpha), foreground)
+    }
 
-    fun bgDark(name: String): Long {
-        val color = bg(name)
-        return 0xFF000000L or (((color shr 16 and 0xFF) / 2) shl 16) or
-            (((color shr 8 and 0xFF) / 2) shl 8) or ((color and 0xFF) / 2)
+    private fun contrast(text: Color, background: Color): Float {
+        val a = text.compositeOver(background).luminance()
+        val b = background.luminance()
+        return (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
     }
 }

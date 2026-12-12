@@ -25,16 +25,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.haooz.nexioui.text.NexioText as Text
 import com.menglimi.gdust.v2.service.ChxNotificationListener
 import com.menglimi.gdust.v2.system.BackgroundAccessPolicy
 import com.menglimi.gdust.v2.system.BackgroundAccessSettings
 import com.menglimi.gdust.v2.system.BackgroundAccessStatus
 import com.menglimi.gdust.v2.system.BackgroundSetting
 import com.menglimi.gdust.v2.system.NotificationAccess
-import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
-import com.haooz.nexioui.text.NexioText as Text
 import com.menglimi.gdust.v2.work.ClassDndAlarms
 import com.menglimi.gdust.v2.work.LessonReminderAlarms
 
@@ -129,8 +128,8 @@ fun PermissionSettingsScreen(onBack: () -> Unit) {
 
     SettingSubPage("权限设置", "状态由系统读取；打开设置不代表权限已授予", onBack) {
         SectionHeader("应用通知")
-        SettingGroup {
-            SettingOption(
+        SettingsGroup {
+            SettingsPreference(
                 title = "通知权限",
                 subtitle = "用于课程、待办、电量等已开启的提醒",
                 detail = notificationStatus(snapshot.background.notifications),
@@ -151,7 +150,7 @@ fun PermissionSettingsScreen(onBack: () -> Unit) {
                 },
             )
             SettingDivider()
-            SettingOption(
+            SettingsPreference(
                 title = "学习通通知待办",
                 subtitle = "仅处理新收到的学习通通知，不读取账号密码",
                 detail = snapshot.chxListener?.let { if (it) "已授权" else "未授权" } ?: "暂不可读取",
@@ -160,8 +159,8 @@ fun PermissionSettingsScreen(onBack: () -> Unit) {
         }
 
         SectionHeader("提醒权限")
-        SettingGroup {
-            SettingOption(
+        SettingsGroup {
+            SettingsPreference(
                 title = "精确闹钟",
                 subtitle = "未授权时仍可能使用非精确提醒，送达时间可能延后",
                 detail = when {
@@ -176,7 +175,7 @@ fun PermissionSettingsScreen(onBack: () -> Unit) {
                 },
             )
             SettingDivider()
-            SettingOption(
+            SettingsPreference(
                 title = "勿扰访问",
                 subtitle = "仅用于用户主动开启的上课勿扰规则",
                 detail = snapshot.dnd?.let { if (it) "已授权" else "未授权" } ?: "暂不可读取",
@@ -185,15 +184,15 @@ fun PermissionSettingsScreen(onBack: () -> Unit) {
         }
 
         SectionHeader("后台运行")
-        SettingGroup {
-            SettingOption(
+        SettingsGroup {
+            SettingsPreference(
                 title = "电池优化",
                 subtitle = "不优化有助于后台任务及时运行，但不保证准点",
                 detail = snapshot.background.ignoresBatteryOptimizations?.let { if (it) "已忽略" else "仍受限制" } ?: "暂不可读取",
                 onClick = { open(PermissionTarget.BATTERY) },
             )
             SettingDivider()
-            SettingOption(
+            SettingsPreference(
                 title = "系统后台限制",
                 subtitle = "以 Android 当前提供的状态为准",
                 detail = when (snapshot.background.backgroundRestricted) {
@@ -204,7 +203,7 @@ fun PermissionSettingsScreen(onBack: () -> Unit) {
                 onClick = { open(PermissionTarget.BACKGROUND) },
             )
             SettingDivider()
-            SettingOption(
+            SettingsPreference(
                 title = "厂商自启动 / 后台策略",
                 subtitle = "机型差异较大，系统没有通用的自动授权检测接口",
                 detail = "需手动确认",
@@ -214,7 +213,7 @@ fun PermissionSettingsScreen(onBack: () -> Unit) {
         FootnoteText("本页不会自动开启提醒、修改省电策略或把打开系统设置当作授权。若系统页面异常停留，先使用系统返回；回到本页后状态会自动刷新。")
 
         error?.let { message ->
-            AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+            SettingsCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(message, color = if (failedTarget == null) ds.sub else ds.danger, fontSize = 13.sp, lineHeight = 19.sp)
                     failedTarget?.let { target ->

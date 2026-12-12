@@ -1,45 +1,52 @@
 package com.menglimi.gdust.v2.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,9 +65,12 @@ import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatIconButton
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.button.TextButtonColors
+import com.haooz.nexioui.card.Card
+import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Back
+import com.haooz.nexioui.overlaydialog.LocalOverlayDialogBackdrop
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.segmentedcontrol.SegmentedControl
 import com.haooz.nexioui.smalltitle.SmallTitle
@@ -69,30 +79,38 @@ import com.haooz.nexioui.text.NexioText as Text
 import com.haooz.nexioui.textfield.TextField as NexioTextField
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
-import com.menglimi.gdust.v2.ui.rememberSurfaceBackdrop
 import com.menglimi.gdust.v2.ui.hasActiveWallpaper
+import com.menglimi.gdust.v2.ui.rememberSurfaceBackdrop
+import com.menglimi.gdust.v2.ui.appCardSurface
 import com.menglimi.gdust.v2.ui.wallpaperTextSurface
+import kotlin.math.roundToInt
+
+private val PreferenceMargin = PaddingValues(
+    horizontal = AppUiTokens.PreferenceHorizontalPadding,
+    vertical = AppUiTokens.PreferenceVerticalPadding,
+)
 
 @Composable
 fun nexioPagePadding(): Dp = if (LocalConfiguration.current.screenWidthDp >= 600) 20.dp else AppUiTokens.PagePadding
 
-/** 兼容旧调用的页头；新页面优先使用 [com.menglimi.gdust.v2.ui.NexioPageScaffold] 自带的可折叠大标题顶栏。 */
+@Composable
+internal fun nexioSupportingTextColor(): Color {
+    val ds = LocalDs.current
+    val readable = remember(ds) { ds.readableText(ds.sub) }
+    return if (hasActiveWallpaper()) ds.text else readable
+}
+
+/** 兼容旧调用的页头；新页面优先使用 NexioPageScaffold 的可折叠大标题顶栏。 */
 @Composable
 fun PageTitle(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null) {
     val ds = LocalDs.current
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
         if (onBack != null) {
-            FlatIconButton(
-                onClick = onBack,
-                backgroundColor = ds.card,
-                minWidth = 42.dp,
-                minHeight = 42.dp,
-            ) {
+            FlatIconButton(onClick = onBack, backgroundColor = ds.card, minWidth = 44.dp, minHeight = 44.dp) {
                 Icon(NexioIcons.Back, "返回", Modifier.size(22.dp), tint = ds.text)
             }
             Spacer(Modifier.height(10.dp))
@@ -102,16 +120,10 @@ fun PageTitle(title: String, subtitle: String? = null, onBack: (() -> Unit)? = n
             fontSize = AppUiTokens.TitleSize,
             fontWeight = AppUiTokens.TitleWeight,
             color = ds.text,
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier.wallpaperTextSurface().semantics { heading() },
         )
         if (!subtitle.isNullOrBlank()) {
-            Text(
-                text = subtitle,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                color = ds.sub,
-                modifier = Modifier.padding(top = 6.dp),
-            )
+            PageSubtitle(subtitle, Modifier.padding(top = 6.dp))
         }
     }
 }
@@ -124,73 +136,57 @@ fun SectionHeader(
     trailing: String? = null,
     protectFromWallpaper: Boolean = true,
 ) {
-    val ds = LocalDs.current
-    val color = if (hasActiveWallpaper()) ds.text else ds.sub
-    val textSurface = if (protectFromWallpaper) Modifier.wallpaperTextSurface() else Modifier
-    val margin = PaddingValues(horizontal = AppUiTokens.TextInset, vertical = 8.dp)
-    if (trailing == null) {
-        SmallTitle(
-            text = text,
-            textColor = color,
-            insideMargin = margin,
-            modifier = modifier.padding(top = 6.dp).then(textSurface).semantics { heading() },
-        )
-        return
-    }
+    val color = nexioSupportingTextColor()
+    val onWallpaper = hasActiveWallpaper()
     Row(
-        modifier = modifier.fillMaxWidth().padding(top = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier.fillMaxWidth()
+            .padding(top = 6.dp, bottom = if (onWallpaper) 6.dp else 0.dp)
+            .then(if (protectFromWallpaper) Modifier.wallpaperTextSurface() else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SmallTitle(
             text = text,
             textColor = color,
-            insideMargin = margin,
-            modifier = Modifier.weight(1f, fill = false).then(textSurface).semantics { heading() },
+            insideMargin = PaddingValues(horizontal = AppUiTokens.TextInset, vertical = 8.dp),
+            modifier = Modifier.weight(1f).semantics { heading() },
         )
-        Text(
-            text = trailing,
-            fontSize = AppUiTokens.CaptionSize,
-            color = color,
-            maxLines = 1,
-            modifier = textSurface.padding(margin),
-        )
+        if (trailing != null) {
+            Text(
+                text = trailing,
+                style = NexioTheme.textStyles.footnote1,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 132.dp).padding(end = AppUiTokens.TextInset),
+            )
+        }
     }
 }
 
 /** 折叠大标题下方的页面说明，作为正文第一项放置。 */
 @Composable
 fun PageSubtitle(text: String, modifier: Modifier = Modifier) {
-    val ds = LocalDs.current
-    Text(
-        text = text,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        color = if (hasActiveWallpaper()) ds.text else ds.sub,
-        modifier = modifier
-            .padding(horizontal = AppUiTokens.TextInset - 4.dp)
-            .wallpaperTextSurface()
-            .padding(horizontal = 4.dp),
-    )
+    PageSupportingText(text, modifier, NexioTheme.textStyles.body2.copy(lineHeight = 20.sp))
 }
 
 /** 卡片之间的说明脚注，与分组标题同一左缘。 */
 @Composable
 fun FootnoteText(text: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
-    val ds = LocalDs.current
+    PageSupportingText(text, modifier, NexioTheme.textStyles.footnote1.copy(lineHeight = 19.sp), color)
+}
+
+@Composable
+private fun PageSupportingText(text: String, modifier: Modifier, style: TextStyle, color: Color = Color.Unspecified) {
     Text(
         text = text,
-        fontSize = AppUiTokens.CaptionSize,
-        lineHeight = 19.sp,
-        color = color.takeOrElse { if (hasActiveWallpaper()) ds.text else ds.sub },
-        modifier = modifier
-            .padding(horizontal = AppUiTokens.TextInset - 4.dp)
-            .wallpaperTextSurface()
-            .padding(horizontal = 4.dp),
+        style = style,
+        color = color.takeOrElse { nexioSupportingTextColor() },
+        modifier = modifier.padding(horizontal = AppUiTokens.TextInset - 4.dp)
+            .wallpaperTextSurface().padding(horizontal = 4.dp),
     )
 }
 
-/** 设置入口图标底色，取自 Nexio 设置页色板；不随深浅色变化。 */
+/** 设置入口图标底色，集中保留 Nexio 设置目录的固定分类色。 */
 object SettingsAccents {
     val Blue = Color(0xFF3482FF)
     val Green = Color(0xFF1DCD3A)
@@ -204,10 +200,7 @@ object SettingsAccents {
 @Composable
 fun AppIconTile(icon: ImageVector, color: Color, modifier: Modifier = Modifier, size: Dp = 28.dp) {
     val shape = remember(size) { ContinuousRoundedRectangle(size * (8f / 28f)) }
-    Box(
-        modifier = modifier.size(size).clip(shape).background(color),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(modifier.size(size).clip(shape).background(color), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(size * (22f / 28f)), tint = Color.White)
     }
 }
@@ -242,35 +235,7 @@ fun SettingOption(
     onSwitch: ((Boolean) -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    val ds = LocalDs.current
-    val titleColor = if (danger) {
-        BasicComponentDefaults.titleColor(color = ds.danger)
-    } else {
-        BasicComponentDefaults.titleColor(color = ds.text)
-    }
-    if (switch != null && onSwitch != null) {
-        SwitchPreference(
-            checked = switch,
-            onCheckedChange = onSwitch,
-            title = title,
-            titleColor = titleColor,
-            summary = subtitle?.takeIf { it.isNotBlank() },
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            endActions = {
-                if (detail != null) {
-                    Text(
-                        text = detail,
-                        color = ds.sub,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.widthIn(max = 120.dp),
-                    )
-                }
-            },
-        )
-    } else {
-        PreferenceContent(title, subtitle, detail, danger, onClick, null)
-    }
+    PreferenceContent(title, subtitle, detail, danger, onClick, null, switch, onSwitch)
 }
 
 @Composable
@@ -281,93 +246,92 @@ private fun PreferenceContent(
     danger: Boolean,
     onClick: (() -> Unit)?,
     trailing: (@Composable () -> Unit)?,
+    switch: Boolean? = null,
+    onSwitch: ((Boolean) -> Unit)? = null,
 ) {
-    val ds = LocalDs.current
-    val titleColor = if (danger) {
-        BasicComponentDefaults.titleColor(color = ds.danger)
-    } else {
-        BasicComponentDefaults.titleColor(color = ds.text)
+    val titleColor = BasicComponentDefaults.titleColor(if (danger) LocalDs.current.danger else LocalDs.current.text)
+    val summaryColor = BasicComponentDefaults.summaryColor(nexioSupportingTextColor())
+    val summary = subtitle?.takeIf { it.isNotBlank() }
+    val endActions: @Composable RowScope.() -> Unit = {
+        if (detail != null) {
+            Text(
+                text = detail,
+                style = NexioTheme.textStyles.footnote1,
+                color = nexioSupportingTextColor(),
+                textAlign = TextAlign.End,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 132.dp),
+            )
+        }
+        if (trailing != null) {
+            Box(Modifier.padding(start = if (detail == null) 0.dp else 8.dp)) { trailing() }
+        }
     }
-    if (trailing == null && onClick != null) {
-        ArrowPreference(
-            title = title,
-            titleColor = titleColor,
-            summary = subtitle?.takeIf { it.isNotBlank() },
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            onClick = onClick,
-            endActions = {
-                if (detail != null) {
-                    Text(
-                        text = detail,
-                        color = ds.sub,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.End,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 132.dp),
-                    )
-                }
-            },
+    when {
+        switch != null && onSwitch != null -> SwitchPreference(
+            checked = switch, onCheckedChange = onSwitch, title = title,
+            titleColor = titleColor, summary = summary, summaryColor = summaryColor,
+            insideMargin = PreferenceMargin, endActions = endActions,
         )
-    } else {
-        BasicComponent(
-            title = title,
-            titleColor = titleColor,
-            summary = subtitle?.takeIf { it.isNotBlank() },
-            onClick = onClick,
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            endActions = if (detail != null || trailing != null) {
-                {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (detail != null) {
-                            Text(
-                                text = detail,
-                                color = ds.sub,
-                                fontSize = 13.sp,
-                                textAlign = TextAlign.End,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 132.dp),
-                            )
-                        }
-                        trailing?.invoke()
-                    }
-                }
-            } else {
-                null
-            },
+        trailing == null && onClick != null -> ArrowPreference(
+            title = title, titleColor = titleColor, summary = summary, summaryColor = summaryColor,
+            insideMargin = PreferenceMargin, onClick = onClick, endActions = endActions,
+        )
+        else -> BasicComponent(
+            title = title, titleColor = titleColor, summary = summary, summaryColor = summaryColor,
+            insideMargin = PreferenceMargin, onClick = onClick,
+            endActions = endActions.takeIf { detail != null || trailing != null },
         )
     }
 }
 
-/** NexioUI 标准细分隔线。 */
+/** 空态与错误提示共用偏好行排版；动作可选，壁纸下按整卡保护文字。 */
+@Composable
+fun NexioStateCard(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    isError: Boolean = false,
+    actionText: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val ds = LocalDs.current
+    Card(
+        modifier = modifier.fillMaxWidth().appCardSurface(AppUiTokens.CardCorner, ds.card, protectWallpaperText = true),
+        cornerRadius = AppUiTokens.CardCorner,
+        insideMargin = PaddingValues(0.dp),
+        colors = CardDefaults.defaultColors(color = Color.Transparent, contentColor = ds.text),
+    ) {
+        BasicComponent(
+            title = title,
+            titleColor = BasicComponentDefaults.titleColor(if (isError) ds.danger else ds.text),
+            summary = message,
+            summaryColor = BasicComponentDefaults.summaryColor(nexioSupportingTextColor()),
+            insideMargin = PreferenceMargin,
+            bottomAction = if (actionText != null && onAction != null) {
+                { SettingActionText(actionText, onClick = onAction, modifier = Modifier.fillMaxWidth()) }
+            } else null,
+        )
+    }
+}
+
+/** NexioUI 标准细分隔线，设置页兼容入口也复用此处。 */
 @Composable
 fun SettingDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
+        modifier = Modifier.padding(horizontal = AppUiTokens.PreferenceHorizontalPadding),
         thickness = 0.5.dp,
-        color = NexioTheme.colorScheme.dividerLine.copy(alpha = 0.65f),
+        color = NexioTheme.colorScheme.onSurfaceVariantActions.copy(alpha = 0.1f),
     )
 }
 
 @Composable
 fun SettingEditor(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        content = content,
-    )
+    Column(Modifier.fillMaxWidth().padding(PreferenceMargin), Arrangement.spacedBy(AppUiTokens.CardGap), content = content)
 }
 
-/**
- * 分段选择器：2–4 项时直接使用 NexioUI SoftGlass 拖拽胶囊 [SegmentedControl]，
- * 5 项以上使用连续圆角分段条避免挤字。
- */
+/** 分段样式、拖动与触感由 NexioUI 承接；长选项横滚，无障碍操作由兼容层补齐。 */
 @Composable
 fun <T> SegmentedChoice(
     options: List<Pair<T, String>>,
@@ -378,67 +342,41 @@ fun <T> SegmentedChoice(
 ) {
     if (options.isEmpty()) return
     val selectedIndex = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
-    if (options.size in 2..4) {
-        SegmentedControl(
-            options = options.map { it.second },
-            selectedIndex = selectedIndex,
-            onSelect = { idx -> options.getOrNull(idx)?.let { onSelect(it.first) } },
-            backdrop = backdrop,
-            modifier = modifier.fillMaxWidth(),
-            containerHeight = 42.dp,
-        )
-        return
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val labelStyle = NexioTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium)
+    val minimumWidth = remember(options, density, measurer, labelStyle) {
+        with(density) {
+            (options.maxOf { measurer.measure(it.second, labelStyle).size.width }.toDp() + 24.dp) * options.size + 8.dp
+        }
     }
-    val ds = LocalDs.current
-    val haptic = LocalHapticFeedback.current
-    val capsule = remember { ContinuousCapsule() }
-    // 深色下卡面比填充底更暗，选中块改为在填充底上提亮，保持“浮起”的层次。
-    val pickedColor = if (ds.isDark) Color.White.copy(alpha = 0.14f).compositeOver(ds.breakBar) else ds.card
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(capsule)
-            .background(ds.breakBar)
-            .selectableGroup()
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        options.forEach { (value, label) ->
-            val picked = value == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 40.dp)
-                    .clip(capsule)
-                    .background(if (picked) pickedColor else Color.Transparent)
-                    .selectable(
-                        selected = picked,
-                        role = Role.RadioButton,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                            onSelect(value)
-                        },
-                    )
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    fontSize = 13.sp,
-                    fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (picked) ds.text else ds.sub,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+    BoxWithConstraints(modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+        stateDescription = options[selectedIndex].second
+        progressBarRangeInfo = ProgressBarRangeInfo(selectedIndex.toFloat(), 0f..options.lastIndex.toFloat(), (options.size - 2).coerceAtLeast(0))
+        setProgress { onSelect(options[it.roundToInt().coerceIn(options.indices)].first); true }
+        customActions = options.map { (value, label) -> CustomAccessibilityAction(label) { onSelect(value); true } }
+    }) {
+        val controlWidth = maxOf(maxWidth, minimumWidth)
+        val scroll = rememberScrollState()
+        val viewportWidth = maxWidth
+        LaunchedEffect(selectedIndex, controlWidth, viewportWidth, density, scroll.maxValue) {
+            val offset = (controlWidth - 8.dp) * ((selectedIndex + 0.5f) / options.size) + 4.dp - viewportWidth / 2
+            scroll.animateScrollTo(with(density) { offset.roundToPx() }.coerceIn(0, scroll.maxValue))
+        }
+        Box(Modifier.horizontalScroll(scroll)) {
+            SegmentedControl(
+                options = options.map { it.second },
+                selectedIndex = selectedIndex,
+                onSelect = { index -> options.getOrNull(index)?.let { onSelect(it.first) } },
+                backdrop = backdrop,
+                modifier = Modifier.width(controlWidth),
+                containerHeight = 44.dp,
+            )
         }
     }
 }
 
-/** 堆叠式 NexioUI 原生浮动标签输入框（基于连续圆角与聚焦主色描边）。 */
+/** 堆叠式输入直接复用 NexioUI 的浮动标签与弹窗内配色。 */
 @Composable
 fun NexioInput(
     value: String,
@@ -454,24 +392,15 @@ fun NexioInput(
     trailingIcon: @Composable (() -> Unit)? = null,
 ) {
     NexioTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        insideMargin = DpSize(16.dp, 14.dp),
-        cornerRadius = 18.dp,
-        label = label,
-        useLabelAsPlaceholder = true,
-        enabled = enabled,
-        readOnly = readOnly,
-        leadingIcon = leadingIcon,
-        trailingIcon = trailingIcon,
-        singleLine = singleLine,
-        maxLines = maxLines,
-        minLines = minLines,
+        value = value, onValueChange = onValueChange, label = label,
+        modifier = modifier.fillMaxWidth(), insideMargin = DpSize(16.dp, 14.dp),
+        useLabelAsPlaceholder = true, enabled = enabled, readOnly = readOnly,
+        leadingIcon = leadingIcon, trailingIcon = trailingIcon,
+        singleLine = singleLine, maxLines = maxLines, minLines = minLines,
     )
 }
 
-/** 偏好行内联输入项（左标签 + 右输入），用于设置卡片内单行配置。 */
+/** 行内输入保留键盘类型与掩码；NexioUI 的裸输入暂未暴露这两项能力。 */
 @Composable
 fun NexioField(
     value: String,
@@ -484,46 +413,25 @@ fun NexioField(
     hint: String = "请输入",
 ) {
     val ds = LocalDs.current
+    val textStyle = NexioTheme.textStyles.headline1.copy(
+        fontWeight = FontWeight.Medium,
+        color = if (enabled) ds.text else nexioSupportingTextColor(),
+    )
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 54.dp)
-            .padding(vertical = 4.dp),
+        modifier.fillMaxWidth().heightIn(min = AppUiTokens.PreferenceRowMinHeight).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(
-            text = placeholder,
-            modifier = Modifier.weight(1f),
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (enabled) ds.text else ds.sub,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Text(placeholder, Modifier.weight(1f), style = textStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
         BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            enabled = enabled,
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 42.dp)
-                .semantics { contentDescription = placeholder },
-            textStyle = TextStyle(
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (enabled) ds.text else ds.sub,
-                textAlign = TextAlign.End,
-            ),
-            singleLine = true,
-            cursorBrush = SolidColor(ds.accent),
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-            visualTransformation = visual,
+            value = value, onValueChange = onValueChange, enabled = enabled,
+            modifier = Modifier.weight(1f).heightIn(min = 44.dp).semantics { contentDescription = placeholder },
+            textStyle = textStyle.copy(textAlign = TextAlign.End),
+            singleLine = true, cursorBrush = SolidColor(ds.accent),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType), visualTransformation = visual,
             decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    if (value.isEmpty()) {
-                        Text(hint, fontSize = 14.sp, color = ds.sub, textAlign = TextAlign.End)
-                    }
+                    if (value.isEmpty()) Text(hint, style = NexioTheme.textStyles.body2, color = nexioSupportingTextColor(), textAlign = TextAlign.End)
                     inner()
                 }
             },
@@ -541,35 +449,21 @@ fun NexioActionButton(
 ) {
     val ds = LocalDs.current
     val haptic = LocalHapticFeedback.current
-    val actionColor = if (danger) ds.dangerAction else ds.primaryAction
-    val colors = ButtonDefaults.buttonColorsPrimary(
-        color = actionColor,
-        disabledColor = ds.breakBar,
-        contentColor = Color.White,
-        disabledContentColor = ds.sub,
-    )
     Button(
-        onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-            onClick()
-        },
-        enabled = enabled,
-        modifier = modifier.heightIn(min = 44.dp),
-        cornerRadius = 100.dp,
-        minHeight = 44.dp,
+        onClick = { haptic.performHapticFeedback(HapticFeedbackType.Confirm); onClick() },
+        enabled = enabled, modifier = modifier.heightIn(min = 44.dp),
+        cornerRadius = 100.dp, minHeight = 44.dp,
         insideMargin = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-        colors = colors,
+        colors = ButtonDefaults.buttonColorsPrimary(
+            color = if (danger) ds.dangerAction else ds.primaryAction,
+            contentColor = Color.White,
+        ),
     ) {
-        Text(
-            text = text,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (enabled) colors.contentColor else colors.disabledContentColor,
-        )
+        Text(text, style = NexioTheme.textStyles.body2.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium))
     }
 }
 
-/** 悬浮液态玻璃主/次动作按钮（直接采样当前页面 SoftGlass backdrop）。 */
+/** 悬浮液态玻璃主/次动作按钮，直接采样当前页面 SoftGlass backdrop。 */
 @Composable
 fun NexioGlassActionButton(
     text: String,
@@ -580,12 +474,8 @@ fun NexioGlassActionButton(
     backdrop: GlassBackdrop = rememberSurfaceBackdrop(LocalDs.current.card),
 ) {
     com.haooz.nexioui.textbutton.TextButton(
-        text = text,
-        onClick = onClick,
-        backdrop = backdrop,
-        modifier = modifier,
-        enabled = enabled,
-        primary = primary,
+        text = text, onClick = onClick, backdrop = backdrop,
+        modifier = modifier, enabled = enabled, primary = primary,
     )
 }
 
@@ -599,57 +489,55 @@ fun SettingActionText(
     cornerRadius: Dp = 100.dp,
     insideMargin: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
     textStyle: TextStyle = TextStyle(fontSize = 15.sp),
-    colors: TextButtonColors = ButtonDefaults.textButtonColors(),
+    colors: TextButtonColors = ButtonDefaults.textButtonColors(
+        disabledColor = if (hasActiveWallpaper()) LocalDs.current.card.copy(alpha = 0.84f) else LocalDs.current.inset,
+        disabledTextColor = LocalDs.current.sub.copy(alpha = 0.72f),
+    ),
 ) {
     FlatTextButton(
-        text = text,
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.heightIn(min = minHeight),
-        cornerRadius = cornerRadius,
-        minHeight = minHeight,
-        insideMargin = insideMargin,
-        colors = colors,
-        textStyle = textStyle,
+        text = text, onClick = onClick, enabled = enabled,
+        modifier = modifier.heightIn(min = minHeight), cornerRadius = cornerRadius,
+        minHeight = minHeight, insideMargin = insideMargin, colors = colors, textStyle = textStyle,
     )
 }
 
-/** NexioUI 柔光玻璃信息弹窗（手机贴底 / 平板居中，统一托管在根 Scaffold 的 NexioPopupHost）。 */
+/** 保留原生弹窗布局与返回行为；壁纸下使用实底，长内容与大字号可滚动。 */
 @Composable
-fun InfoDialog(
-    title: String,
-    message: String,
+internal fun NexioDialog(
+    show: Boolean,
+    title: String? = null,
+    summary: String? = null,
     onDismiss: () -> Unit,
-    confirmText: String = "知道了",
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     OverlayDialog(
-        show = true,
-        title = title,
+        show = show, title = title, summary = summary,
+        titleColor = LocalDs.current.text, summaryColor = nexioSupportingTextColor(),
+        liquidGlassBackdrop = if (hasActiveWallpaper()) null else LocalOverlayDialogBackdrop.current,
         onDismissRequest = onDismiss,
     ) {
-        val ds = LocalDs.current
-        Column(Modifier.fillMaxWidth()) {
-            Text(
-                text = message,
-                fontSize = 14.sp,
-                lineHeight = 22.sp,
-                color = ds.sub,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 340.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 20.dp),
-            )
-            NexioActionButton(
-                text = confirmText,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onDismiss,
-            )
-        }
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.65f).dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
+            content = content,
+        )
     }
 }
 
-/** NexioUI 柔光玻璃确认弹窗（主操作 + 取消/辅助操作）。 */
+@Composable
+internal fun NexioDialogText(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, color = LocalDs.current.text, style = NexioTheme.textStyles.body2.copy(lineHeight = 22.sp))
+}
+
+@Composable
+fun InfoDialog(title: String, message: String, onDismiss: () -> Unit, confirmText: String = "知道了") {
+    NexioDialog(show = true, title = title, onDismiss = onDismiss) {
+        NexioDialogText(message)
+        NexioActionButton(confirmText, modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
+    }
+}
+
 @Composable
 fun NexioConfirmDialog(
     show: Boolean,
@@ -663,47 +551,14 @@ fun NexioConfirmDialog(
     extraActionText: String? = null,
     onExtraAction: (() -> Unit)? = null,
 ) {
-    OverlayDialog(
-        show = show,
-        title = title,
-        onDismissRequest = onDismiss,
-    ) {
-        val ds = LocalDs.current
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                text = message,
-                fontSize = 14.sp,
-                lineHeight = 22.sp,
-                color = ds.sub,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 280.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 8.dp),
-            )
-            if (extraActionText != null && onExtraAction != null) {
-                SettingActionText(
-                    text = extraActionText,
-                    onClick = onExtraAction,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                SettingActionText(
-                    text = dismissText,
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                )
-                NexioActionButton(
-                    text = confirmText,
-                    danger = dangerConfirm,
-                    modifier = Modifier.weight(1f),
-                    onClick = onConfirm,
-                )
-            }
+    NexioDialog(show = show, title = title, onDismiss = onDismiss) {
+        NexioDialogText(message)
+        if (extraActionText != null && onExtraAction != null) {
+            SettingActionText(extraActionText, onClick = onExtraAction, modifier = Modifier.fillMaxWidth())
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
+            SettingActionText(dismissText, onClick = onDismiss, modifier = Modifier.weight(1f))
+            NexioActionButton(confirmText, danger = dangerConfirm, modifier = Modifier.weight(1f), onClick = onConfirm)
         }
     }
 }

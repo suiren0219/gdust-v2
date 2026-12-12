@@ -54,6 +54,8 @@ class ContinuousPageTransitionPolicyTest {
     @Test fun invalidAnimationValuesCannotExposeBothPages() {
         for (value in listOf(Float.NaN, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY)) {
             assertEquals(ContinuousPageTransitionSource.Direct, source(motionScale = value))
+            assertEquals(ContinuousPageTransitionSource.Direct, source(visibility = value))
+            assertEquals(ContinuousPageTransitionSource.Direct, source(hasSnapshot = true, visibility = value))
             assertEquals(ContinuousPageTransitionAlphas(0f, 0f), continuousPageTransitionAlphas(value, false))
             assertEquals(ContinuousPageTransitionAlphas(0f, 0f), continuousPageTransitionAlphas(value, true))
         }

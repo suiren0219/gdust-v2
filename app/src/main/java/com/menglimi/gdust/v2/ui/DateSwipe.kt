@@ -17,11 +17,12 @@ import androidx.compose.ui.unit.dp
 internal fun Modifier.dateSwipe(onDayOffset: (Int) -> Unit): Modifier {
     val onOffset by rememberUpdatedState(onDayOffset)
     return pointerInput(Unit) {
-        val threshold = (size.width * 0.2f).coerceIn(64.dp.toPx(), 160.dp.toPx())
         val edge = 24.dp.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             if (down.position.x < edge || down.position.x > size.width - edge) return@awaitEachGesture
+            // 每次手势读取当前视口，分屏或旋转后不沿用旧宽度的阈值。
+            val threshold = (size.width * 0.2f).coerceIn(64.dp.toPx(), 160.dp.toPx())
             var distance = 0f
             val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, overSlop ->
                 distance = overSlop

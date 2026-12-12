@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,20 +13,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import com.haooz.nexioui.text.NexioText as Text
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -49,28 +45,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.menglimi.gdust.v2.data.AutomaticMaintenanceStatus
-import com.menglimi.gdust.v2.data.AutomaticMaintenanceWorkState
-import com.menglimi.gdust.v2.data.AutomaticSyncBlockReason
-import com.menglimi.gdust.v2.data.Repository
-import com.menglimi.gdust.v2.data.PowerQueryPreset
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import com.menglimi.gdust.v2.ui.AiSparkleIcon
-import com.menglimi.gdust.v2.ui.AppCard
-import com.menglimi.gdust.v2.ui.AppUiTokens
-import com.menglimi.gdust.v2.ui.LocalDs
-import com.menglimi.gdust.v2.ui.LocalPageActive
-import com.menglimi.gdust.v2.ui.LocalWallpaperState
-import com.menglimi.gdust.v2.ui.WallpaperState
-import com.menglimi.gdust.v2.ui.pageBackground
-import androidx.compose.material3.Icon
-import com.haooz.nexioui.arrowpreference.ArrowPreference
-import com.haooz.nexioui.basiccomponent.BasicComponent
-import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatIconButton
 import com.haooz.nexioui.cardexpand.CardExpand
@@ -98,15 +74,27 @@ import com.haooz.nexioui.icon.extended.Weeks
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.slider.Slider
-import com.haooz.nexioui.switchpreference.SwitchPreference
+import com.haooz.nexioui.text.NexioText as Text
+import com.menglimi.gdust.v2.data.AutomaticMaintenanceStatus
+import com.menglimi.gdust.v2.data.AutomaticMaintenanceWorkState
+import com.menglimi.gdust.v2.data.AutomaticSyncBlockReason
+import com.menglimi.gdust.v2.data.PowerQueryPreset
+import com.menglimi.gdust.v2.data.Repository
+import com.menglimi.gdust.v2.ui.AiSparkleIcon
 import com.menglimi.gdust.v2.ui.AppMaterialStyle
 import com.menglimi.gdust.v2.ui.AppThemeMode
-import com.menglimi.gdust.v2.ui.AppAppearance
+import com.menglimi.gdust.v2.ui.AppUiTokens
+import com.menglimi.gdust.v2.ui.LocalDs
+import com.menglimi.gdust.v2.ui.LocalPageActive
+import com.menglimi.gdust.v2.ui.LocalWallpaperState
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
+import com.menglimi.gdust.v2.ui.WallpaperState
+import com.menglimi.gdust.v2.ui.applyNexioMaterial
 import com.menglimi.gdust.v2.ui.persistAppMonetEnabled
 import com.menglimi.gdust.v2.ui.persistAppThemeMode
 import com.menglimi.gdust.v2.ui.rememberAppAppearance
-import com.menglimi.gdust.v2.ui.applyNexioMaterial
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 internal const val SCHOOL_MAINTENANCE_CONSENT_MESSAGE =
     "此功能默认关闭，开启学校门户/教务会话自动维护和课表同步后，由本机直连学校，使用已有会话尝试维护与同步，以 4 小时为目标；系统省电与后台限制可能延后执行，不保证永久保活或准点同步。\n\n" +
@@ -240,9 +228,7 @@ fun SettingsScreen(
         id = "profile", title = "个人信息", summary = "广东科技学院 · 本机数据与偏好",
         keywords = "账户 账号 学校 学号 姓名 登录 验证 隐私", icon = NexioIcons.ContactsCircle,
     )
-    val appearanceEntries = listOf("theme", "monet", "material", "wallpaper")
-    val originalGroups = listOf(
-        SettingsSection("通用", listOf(
+    val entries = listOf(
             SettingsEntry(
                 id = "theme", title = "应用主题", summary = appearance.themeMode.summary, icon = NexioIcons.Theme,
                 detail = appearance.themeMode.label,
@@ -253,6 +239,7 @@ fun SettingsScreen(
                         selected = appearance.themeMode,
                         onSelect = { persistAppThemeMode(context, it) },
                     )
+                    AppearancePreview(wallpaperState)
                     Text(appearance.themeMode.summary, fontSize = 13.sp, color = secondary)
                 },
             ),
@@ -291,13 +278,14 @@ fun SettingsScreen(
                 keywords = "材质 玻璃 柔光 液态 磨砂 纯色 SoftGlass 性能", onClick = { toggle("material") },
                 editor = {
                     SegmentedChoice(
-                        options = AppMaterialStyle.entries.map { it to it.label.removeSuffix("玻璃").removePrefix("纯色") },
+                        options = AppMaterialStyle.entries.map { it to when (it) { AppMaterialStyle.SOFT -> "柔光"; AppMaterialStyle.LIQUID -> "液态"; AppMaterialStyle.FROSTED -> "磨砂"; AppMaterialStyle.NONE -> "纯色" } },
                         selected = appearance.materialStyle,
                         onSelect = {
                             store.uiStyle = it.key
                             applyNexioMaterial(it.key)
                         },
                     )
+                    AppearancePreview(wallpaperState)
                     Text(appearance.materialStyle.summary, fontSize = 13.sp, color = secondary)
                 },
             ),
@@ -307,8 +295,7 @@ fun SettingsScreen(
                 onClick = { toggle("wallpaper") },
                 editor = { WallpaperAppearanceEditor(state = wallpaperState) },
             ),
-        )),
-        SettingsSection("课表", listOf(
+
             SettingsEntry(
                 id = "term", title = "学期设置", summary = if (store.isIndependentSchedule) "独立课表沿用导入的学期，请切回学校课表再修改"
                     else "开学日期、总周数与当前周", icon = NexioIcons.Months, enabled = !store.isIndependentSchedule,
@@ -353,8 +340,7 @@ fun SettingsScreen(
                 checked = smartWeekendLocal,
                 onCheckedChange = { smartWeekendLocal = it; store.smartHideWeekend = it },
             ),
-        )),
-        SettingsSection("提醒", listOf(
+
             SettingsEntry(
                 id = "permissions", title = "权限设置", summary = "查看授权状态并打开对应系统设置", icon = NexioIcons.Unlock,
                 keywords = "权限 通知 闹钟勿扰 电池 后台 自启动",
@@ -373,8 +359,7 @@ fun SettingsScreen(
                 id = "todoReminder", title = "待办提醒", summary = "作业、考试与自定义事项的到期提醒", icon = NexioIcons.Alarm,
                 detail = if (store.todoReminderEnabled) "已开启" else "未开启", onClick = onTodoReminder,
             ),
-        )),
-        SettingsSection("同步", listOf(
+
             SettingsEntry(
                 id = "calendarSync", title = "一键同步到系统日历",
                 summary = "替换专用本地日历中的当前课表与未完成有日期待办；空内容会清空旧条目",
@@ -480,8 +465,7 @@ fun SettingsScreen(
                     Text("仅用于解释课表、成绩同步失败，不代表教务实际停服；学习通与电量查询不受影响。", fontSize = 13.sp, color = secondary)
                 },
             ),
-        )),
-        SettingsSection("电量", listOf(
+
             SettingsEntry(
                 id = "interval", title = "电量查询预设", summary = "按宿舍余量调整查询节奏", icon = NexioIcons.Timer,
                 detail = powerPresetLocal.title, onClick = { toggle("interval") },
@@ -519,8 +503,7 @@ fun SettingsScreen(
                     Text("按电量查询预设执行，同类预警间隔 12 小时；手动模式只在查询时检查。", fontSize = 13.sp, color = secondary)
                 },
             ),
-        )),
-        SettingsSection("数据", listOf(
+
             SettingsEntry(
                 id = "cachedCourses", title = "本地缓存课程", icon = NexioIcons.Months,
                 detail = "${store.loadBlocks().size} 张卡",
@@ -554,8 +537,7 @@ fun SettingsScreen(
                     showActivityLog = true
                 },
             ),
-        )),
-        SettingsSection("服务", listOf(
+
             SettingsEntry(
                 id = "grades", title = "学期成绩", summary = "按学期查询成绩、学分与绩点", icon = NexioIcons.Notes,
                 keywords = "教务 成绩 绩点 GPA", onClick = onGrades,
@@ -572,8 +554,7 @@ fun SettingsScreen(
                 id = "fiveEducation", title = "五育综合数据平台", summary = "打开校内网页查看活动与学期记录", icon = NexioIcons.Link,
                 detail = "网页", keywords = "活动 五育 综合评价", onClick = onFiveEducation,
             ),
-        )),
-        SettingsSection("AI", listOf(
+
             SettingsEntry(
                 id = "summary", title = "生成公告总结", summary = "查看公告并按需生成或读取本机摘要",
                 keywords = "AI 缓存 总结", icon = NexioIcons.Notes, enabled = !preview, onClick = onSchoolNotices,
@@ -587,8 +568,7 @@ fun SettingsScreen(
                 id = "mcp", title = "AI 与 MCP", summary = "本机只读服务 · 可选个人课表云", icon = AiSparkleIcon,
                 keywords = "AI MCP 本地服务 云端 同步课表", enabled = !preview, onClick = onOpenMcp,
             ),
-        )),
-        SettingsSection("关于", listOf(
+
             SettingsEntry(
                 id = "about", title = "关于与更新", summary = "版本、项目主页与数据来源",
                 keywords = "GitHub 源码 开源 反馈 许可证",
@@ -601,9 +581,8 @@ fun SettingsScreen(
                     onAbout()
                 },
             ),
-        )),
     )
-    val allEntries = (originalGroups.flatMap { it.entries } + accountEntry.copy(onClick = onProfile) + listOf(
+    val allEntries = (entries + accountEntry.copy(onClick = onProfile) + listOf(
         SettingsEntry("chxNotifications", "学习通通知待办", NexioIcons.Messages, summary = "授权本机通知读取", onClick = onChxNotifications),
         SettingsEntry("schedules", "课表切换", NexioIcons.Months, summary = "学校课表与独立云端课表", enabled = !preview, onClick = onSchedules),
         SettingsEntry("shareSchedule", "分享当前课表", NexioIcons.Link, summary = if (isIndependentSchedule) "导出当前独立课表供其他设备导入" else "请先切换到独立课表", enabled = !preview && isIndependentSchedule, onClick = onShareSchedule),
@@ -613,8 +592,7 @@ fun SettingsScreen(
         } else entry
     }
     val groups = SettingsNavigation.categories.map { c ->
-        val categoryEntries = if (c.title == "外观与数据") c.entries + appearanceEntries else c.entries
-        SettingsSection(c.title, allEntries.filter { it.id in categoryEntries })
+        SettingsSection(c.title, allEntries.filter { it.id in c.entries })
     }
     val search = query.trim()
     val isDirectory = subPage == null && search.isBlank()
@@ -669,7 +647,7 @@ fun SettingsScreen(
                         )
                     }
                     if (isDirectory) {
-                        SettingGroup {
+                        SettingsGroup {
                             groups.forEachIndexed { index, group ->
                                 if (index > 0) SettingDivider()
                                 val destination = group.title
@@ -686,7 +664,7 @@ fun SettingsScreen(
                                     }
                                 }
                                 key(destination) {
-                                    SettingsPreference(SettingsEntry(
+                                    SettingsEntryPreference(SettingsEntry(
                                         id = "category-$destination", title = destination,
                                         summary = SettingsNavigation.categories.single { it.title == destination }.summary,
                                         icon = group.entries.first().icon,
@@ -699,7 +677,7 @@ fun SettingsScreen(
                         visibleGroups.forEach { group ->
                             key(group.title) {
                                 if (subPage == null) SectionHeader(group.title)
-                                SettingGroup {
+                                SettingsGroup {
                                     group.entries.forEachIndexed { index, entry ->
                                         if (index > 0) SettingDivider()
                                         key(entry.id) { SettingsGroupEntryWithEditor(entry, openSection, syncError) }
@@ -709,15 +687,15 @@ fun SettingsScreen(
                         }
                     }
                     if (showLogout) {
-                        SettingGroup {
-                            SettingsPreference(SettingsEntry(
+                        SettingsGroup {
+                            SettingsEntryPreference(SettingsEntry(
                                 id = "logout", title = "退出登录", summary = "同时清除本机数据", icon = NexioIcons.Unlock,
                                 danger = true, onClick = onLogout,
                             ))
                         }
                     }
                     if (!showServiceStatus && visibleGroups.isEmpty() && !showLogout && !isDirectory) {
-                        AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+                        SettingsCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
                             Text("没有找到相关设置", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
                         }
                     }
@@ -755,7 +733,7 @@ private fun SettingsGroupEntryWithEditor(
     openSection: MutableState<String?>,
     syncError: String?,
 ) {
-    SettingsPreference(entry)
+    SettingsEntryPreference(entry)
     CardExpand(visible = openSection.value == entry.id && entry.editor != null) {
         SettingEditor { entry.editor?.invoke() }
     }
@@ -837,6 +815,7 @@ private fun WallpaperAppearanceEditor(state: WallpaperState?) {
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AppearancePreview(state)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 if (state.bitmap != null) "已设置自定义壁纸" else "尚未设置壁纸",
@@ -899,104 +878,26 @@ private data class SettingsEntry(
         listOf(title, summary.orEmpty(), keywords, group).any { it.contains(query, ignoreCase = true) }
 }
 
-/** 分组设置行统一使用主题文字与彩色图标底块（白色字形）。 */
 @Composable
-private fun SettingsPreference(entry: SettingsEntry) {
-    val ds = LocalDs.current
-    val leading: @Composable () -> Unit = {
-        AppIconTile(entry.icon, settingsIconColor(entry), Modifier.padding(end = 12.dp))
-    }
-    val titleColors = BasicComponentDefaults.titleColor(color = if (entry.danger) ds.danger else ds.text)
-    val summaryColors = BasicComponentDefaults.summaryColor(color = ds.sub)
-    val margins = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-    when {
-        entry.checked != null && entry.onCheckedChange != null -> SwitchPreference(
-            title = entry.title, summary = entry.summary, titleColor = titleColors, summaryColor = summaryColors,
-            checked = entry.checked, onCheckedChange = { if (entry.enabled) entry.onCheckedChange.invoke(it) },
-            startAction = leading, insideMargin = margins, enabled = entry.enabled,
-        )
-        entry.onClick != null -> ArrowPreference(
-            title = entry.title, summary = entry.summary, titleColor = titleColors, summaryColor = summaryColors,
-            startAction = leading, insideMargin = margins,
-            onClick = { if (entry.enabled) entry.onClick.invoke() }, enabled = entry.enabled,
-            endActions = { entry.detail?.let { SettingsDetail(it) } },
-        )
-        else -> BasicComponent(
-            title = entry.title, summary = entry.summary, titleColor = titleColors, summaryColor = summaryColors,
-            startAction = leading, insideMargin = margins,
-            endActions = { entry.detail?.let { SettingsDetail(it) } },
-        )
-    }
+private fun SettingsEntryPreference(entry: SettingsEntry) {
+    SettingsPreference(
+        title = entry.title, subtitle = entry.summary, detail = entry.detail,
+        icon = entry.icon, accent = settingsIconColor(entry.id), danger = entry.danger,
+        enabled = entry.enabled, switch = entry.checked, onSwitch = entry.onCheckedChange,
+        onClick = entry.onClick,
+    )
 }
 
-@Composable
-private fun SettingsDetail(text: String) {
-    Text(text, fontSize = 13.sp, color = LocalDs.current.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
-}
-
-/**
- * 入口图标底色：危险操作用红色；其余按入口语义取色板，
- * 并按目录与各分类内的显示顺序排开，保证同一卡片里相邻两行颜色不同。
- */
-private fun settingsIconColor(entry: SettingsEntry): Color = if (entry.danger) SettingsAccents.Red else {
-    when (entry.id.removePrefix("category-")) {
-        // 设置目录
-        "账号与服务" -> SettingsAccents.Blue
-        "学习通" -> SettingsAccents.Green
-        "课表与同步" -> SettingsAccents.Orange
-        "提醒" -> SettingsAccents.Purple
-        "宿舍电量" -> SettingsAccents.Green
-        "外观与数据" -> SettingsAccents.Blue
-        "AI 与 MCP" -> SettingsAccents.Purple
-        "关于" -> SettingsAccents.Gray
-        // 账号与服务
-        "grades" -> SettingsAccents.Orange
-        "schoolNotices" -> SettingsAccents.Green
-        "fiveEducation" -> SettingsAccents.Purple
-        "profile" -> SettingsAccents.Blue
-        // 学习通
-        "chx" -> SettingsAccents.Blue
-        "chxNotifications" -> SettingsAccents.Green
-        // 课表与同步
-        "term" -> SettingsAccents.Orange
-        "weekend" -> SettingsAccents.Purple
-        "sync" -> SettingsAccents.Blue
-        "webImport" -> SettingsAccents.Green
-        "autoSync" -> SettingsAccents.Blue
-        "maintenanceReminder" -> SettingsAccents.Orange
-        "maintenance" -> SettingsAccents.Purple
-        "cachedCourses" -> SettingsAccents.Gray
-        "calendar" -> SettingsAccents.Orange
-        "schedules" -> SettingsAccents.Blue
-        "shareSchedule" -> SettingsAccents.Green
-        // 提醒
-        "reminder" -> SettingsAccents.Orange
-        "todoReminder" -> SettingsAccents.Purple
-        // 宿舍电量
-        "interval" -> SettingsAccents.Green
-        "warn" -> SettingsAccents.Orange
-        // 外观与数据
-        "startTab" -> SettingsAccents.Blue
-        "desktop" -> SettingsAccents.Green
-        "widgets" -> SettingsAccents.Orange
-                "theme" -> SettingsAccents.Blue
-                "monet" -> SettingsAccents.Green
-                "material" -> SettingsAccents.Purple
-                "wallpaper" -> SettingsAccents.Blue
-
-        "export" -> SettingsAccents.Green
-        "import" -> SettingsAccents.Orange
-        SettingsNavigation.ACTIVITY_LOG_ENTRY -> SettingsAccents.Purple
-        // AI 与 MCP
-        "summary" -> SettingsAccents.Orange
-        "llm" -> SettingsAccents.Purple
-        "mcp" -> SettingsAccents.Blue
-        // 关于与权限
-        "about" -> SettingsAccents.Gray
-        "permissions" -> SettingsAccents.Red
-
-        else -> SettingsAccents.Blue
-    }
+private fun settingsIconColor(id: String): Color = when (id.removePrefix("category-")) {
+    "学习通", "宿舍电量", "schoolNotices", "chxNotifications", "webImport", "shareSchedule",
+    "interval", "desktop", "monet", "export" -> SettingsAccents.Green
+    "课表与同步", "grades", "term", "maintenanceReminder", "calendar", "reminder", "warn",
+    "widgets", "import", "summary" -> SettingsAccents.Orange
+    "提醒", "AI 与 MCP", "fiveEducation", "weekend", "maintenance", "todoReminder",
+    "material", SettingsNavigation.ACTIVITY_LOG_ENTRY, "llm" -> SettingsAccents.Purple
+    "关于", "about", "cachedCourses" -> SettingsAccents.Gray
+    "permissions" -> SettingsAccents.Red
+    else -> SettingsAccents.Blue
 }
 
 /** 在实底搜索卡中筛选本页的实际设置项。 */
@@ -1004,7 +905,7 @@ private fun settingsIconColor(entry: SettingsEntry): Color = if (entry.danger) S
 private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) {
     val ds = LocalDs.current
     val focusManager = LocalFocusManager.current
-    AppCard(
+    SettingsCard(
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
         insideMargin = PaddingValues(horizontal = AppUiTokens.CardPadding, vertical = 4.dp),
     ) {

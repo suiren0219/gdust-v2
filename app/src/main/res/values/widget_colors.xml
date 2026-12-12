@@ -4,13 +4,16 @@
     <color name="widget_card">#FFFFFF</color>
     <color name="widget_item">#FFFFFF</color>
     <color name="widget_power_card">#FFFFFF</color>
-    <color name="widget_active">#E8F3FE</color>
+    <color name="widget_active">#E3EEFF</color>
     <color name="widget_text">#000000</color>
-    <color name="widget_sub">#666666</color>
-    <color name="widget_accent">#3482FF</color>
-    <color name="widget_accent_soft">#EAF2FF</color>
+    <color name="widget_sub">#5F6368</color>
+    <color name="widget_muted">#6B6F76</color>
+    <!-- 静态预览的强调色也用于小字，统一复用可读前景。 -->
+    <color name="widget_accent">@color/widget_accent_text</color>
+    <color name="widget_accent_soft">#E3EEFF</color>
     <color name="widget_danger">#E94634</color>
-    <!-- 小字前景与 WidgetStyle 的对比度派生值同步；图表/装饰仍用基准蓝红。 -->
+    <color name="widget_danger_soft">#FCE9E7</color>
+    <!-- 小字前景与 WidgetStyle 的对比度派生值同步。 -->
     <color name="widget_accent_text">#2A68CC</color>
     <color name="widget_danger_text">#C13A2B</color>
 
@@ -23,7 +26,10 @@
     <dimen name="widget_text_tall_number">32sp</dimen>
     <dimen name="widget_padding">12dp</dimen>
     <dimen name="widget_padding_tall">10dp</dimen>
+    <dimen name="widget_padding_narrow">6dp</dimen>
     <dimen name="widget_gap">8dp</dimen>
     <dimen name="widget_small_gap">4dp</dimen>
     <dimen name="widget_row_height">48dp</dimen>
+    <dimen name="widget_radius">20dp</dimen>
+    <dimen name="widget_item_radius">12dp</dimen>
 </resources>

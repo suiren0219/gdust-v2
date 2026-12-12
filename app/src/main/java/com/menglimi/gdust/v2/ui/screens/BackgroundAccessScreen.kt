@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -26,23 +25,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.haooz.nexioui.text.NexioText as Text
 import com.menglimi.gdust.v2.system.BackgroundAccessPolicy
 import com.menglimi.gdust.v2.system.BackgroundAccessSettings
 import com.menglimi.gdust.v2.system.BackgroundAccessStatus
 import com.menglimi.gdust.v2.system.BackgroundSetting
 import com.menglimi.gdust.v2.system.BackgroundSettingsPage
 import com.menglimi.gdust.v2.system.NotificationAccess
-import com.menglimi.gdust.v2.ui.AppCard
-import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
 
@@ -122,7 +118,7 @@ fun BackgroundAccessScreen(onFinish: () -> Unit) {
     }
 
     BackHandler { previous() }
-    NexioPageScaffold(title = "后台运行引导", onBack = { previous() }) { padding, _, _ ->
+    NexioPageScaffold(title = "后台运行引导", onBack = { previous() }, isolateTopBarContent = true) { padding, _, _ ->
         Crossfade(
             targetState = step,
             animationSpec = tween(GUIDE_FADE_MILLIS),
@@ -133,16 +129,10 @@ fun BackgroundAccessScreen(onFinish: () -> Unit) {
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = AppUiTokens.PagePadding)
+                    .padding(horizontal = nexioPagePadding())
                     .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
-                verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
             ) {
-                Text(
-                    text = "第 ${currentStep + 1} / ${GUIDE_LAST_STEP + 1} 步 · 每项都可跳过",
-                    color = LocalDs.current.sub,
-                    fontSize = AppUiTokens.CaptionSize,
-                    modifier = Modifier.padding(horizontal = AppUiTokens.TextInset),
-                )
+                PageSubtitle("第 ${currentStep + 1} / ${GUIDE_LAST_STEP + 1} 步 · 每项都可跳过")
                 when (currentStep) {
                     0 -> GuideIntro()
                     1 -> GuideNotifications(status)
@@ -151,15 +141,10 @@ fun BackgroundAccessScreen(onFinish: () -> Unit) {
                     else -> GuideSummary(status)
                 }
                 message?.let {
-                    Text(
-                        text = it,
-                        color = LocalDs.current.sub,
-                        fontSize = 14.sp,
-                        lineHeight = 21.sp,
-                        modifier = Modifier
-                            .padding(horizontal = AppUiTokens.TextInset)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                    )
+                    SettingsCard(insideMargin = PaddingValues(16.dp)) {
+                        Text(it, color = LocalDs.current.text, fontSize = 14.sp, lineHeight = 21.sp,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     when (currentStep) {
@@ -283,34 +268,20 @@ private fun GuideSummary(status: BackgroundAccessStatus) {
 
 @Composable
 private fun GuideCard(title: String, content: @Composable () -> Unit) {
-    AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                text = title,
-                fontSize = AppUiTokens.CardTitleSize,
-                fontWeight = FontWeight.SemiBold,
-                color = LocalDs.current.text,
-                modifier = Modifier.semantics { heading() },
-            )
-            content()
-        }
-    }
+    SectionHeader(title)
+    SettingsGroup { content() }
 }
 
 @Composable
 private fun GuideBody(text: String) {
-    Text(text, fontSize = 14.sp, lineHeight = 22.sp, color = LocalDs.current.sub)
+    Text(text, fontSize = 14.sp, lineHeight = 22.sp, color = LocalDs.current.sub,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
 }
 
 @Composable
 private fun GuideStatus(label: String, description: String) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-    ) {
-        Text(label, fontSize = AppUiTokens.CaptionSize, color = LocalDs.current.sub)
-        Text(description, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = LocalDs.current.text)
-    }
+    SettingsPreference(label, subtitle = description,
+        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite })
 }
 
 private fun notificationDescription(access: NotificationAccess): String = when (access) {

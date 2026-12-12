@@ -8,11 +8,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.bottombar.BottomBar
 import com.haooz.nexioui.bottombar.BottomBarDefaults
 import com.haooz.nexioui.bottombar.BottomBarItem
@@ -22,8 +22,13 @@ import com.haooz.nexioui.icon.extended.BankCards
 import com.haooz.nexioui.icon.extended.Months
 import com.haooz.nexioui.icon.extended.Settings
 import com.haooz.nexioui.icon.extended.Tasks
+import com.haooz.nexioui.theme.LocalNexioColorScheme
+import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberCanvasBackdrop
+import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.menglimi.gdust.v2.ui.LocalDs
+import com.menglimi.gdust.v2.ui.hasActiveWallpaper
 import com.menglimi.gdust.v2.ui.rememberSurfaceBackdrop
 
 /** 五页签悬浮底栏；AI 学习助手入口归入待办。 */
@@ -51,6 +56,19 @@ fun NexioBottomBar(
         else -> selectedTab.coerceIn(0, 3)
     }
 
+    // 未选中图标使用主题正文色，透明度由 BottomBar 统一处理。
+    val colors = NexioTheme.colorScheme
+    val chromeColors = remember(colors) {
+        colors.copy(onSurfaceContainer = colors.onSurface.copy(alpha = 1f))
+    }
+    val hasWallpaper = hasActiveWallpaper()
+    val tint = colors.surfaceContainer.copy(alpha = if (hasWallpaper) 0.72f else 0f)
+    val contrastBackdrop = rememberCanvasBackdrop(
+        onDraw = remember(tint) { { drawRect(tint) } },
+    )
+    // 只合成壁纸与主题底衬，不录制底栏自身；明暗图片下使用同一套前景色。
+    val chromeBackdrop = rememberCombinedBackdrop(backdrop, contrastBackdrop)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -58,23 +76,28 @@ fun NexioBottomBar(
             .padding(bottom = bottomFloatingPadding()),
         contentAlignment = Alignment.Center,
     ) {
-        BottomBar(
-            items = items,
-            selectedIndex = resolvedIndex,
-            onSelect = { index ->
-                if (index == 4) onSettings() else onTabSelected(index)
-            },
-            backdrop = backdrop,
-            modifier = Modifier.widthIn(max = 520.dp),
-            height = BottomBarDefaults.Height,
-            tabWidthFraction = 0.19f,
-            iconSize = 21.dp,
-            labelFontSize = 10.sp,
-            selectedTint = LocalDs.current.accent,
-        )
+        CompositionLocalProvider(LocalNexioColorScheme provides chromeColors) {
+            // 手势与高光持有主题相关闭包，主题切换时重建，避免沿用旧明暗状态。
+            androidx.compose.runtime.key(NexioTheme.isDark) {
+                BottomBar(
+                    items = items,
+                    selectedIndex = resolvedIndex,
+                    onSelect = { index ->
+                        if (index == 4) onSettings() else onTabSelected(index)
+                    },
+                    backdrop = chromeBackdrop,
+                    modifier = Modifier.widthIn(max = 520.dp),
+                    height = BottomBarDefaults.Height,
+                    tabWidthFraction = 1f / items.size,
+                    iconSize = BottomBarDefaults.IconSize,
+                    labelFontSize = BottomBarDefaults.LabelFontSize,
+                    selectedTint = LocalDs.current.accent,
+                )
+            }
+        }
     }
 }
 
 @Composable
 fun bottomFloatingPadding() =
-    maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp, 16.dp)
+    maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 2.dp, 22.dp)

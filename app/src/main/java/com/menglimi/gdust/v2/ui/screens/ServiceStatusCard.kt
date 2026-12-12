@@ -4,9 +4,7 @@
 // 行内纵向排版：状态词全宽换行，操作按钮独占底部，窄屏大字号下不被挤成一字一行。
 package com.menglimi.gdust.v2.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,8 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,19 +26,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.ContactsCircle
+import com.haooz.nexioui.icon.extended.Link
+import com.haooz.nexioui.icon.extended.Months
 import com.haooz.nexioui.text.NexioText as Text
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.SchoolService
 import com.menglimi.gdust.v2.data.SchoolServiceStatus
 import com.menglimi.gdust.v2.data.ServiceAuthStatus
 import com.menglimi.gdust.v2.data.ServiceProblem
-import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /** 三项学校服务的连接状态卡；进入页面不自动探活，验证只由本卡按钮逐项触发。 */
 @Composable
@@ -55,7 +54,7 @@ fun ServiceStatusCard(
 ) {
     val ds = LocalDs.current
     val state by repo.serviceConnections.collectAsState()
-    AppCard(
+    SettingsCard(
         modifier = modifier.fillMaxWidth(),
         insideMargin = PaddingValues(AppUiTokens.CardPadding),
     ) {
@@ -71,7 +70,7 @@ fun ServiceStatusCard(
             )
             Spacer(Modifier.height(12.dp))
             SchoolService.entries.forEachIndexed { index, service ->
-                if (index > 0) Spacer(Modifier.height(14.dp))
+                if (index > 0) { SettingDivider(); Spacer(Modifier.height(14.dp)) }
                 ServiceStatusRow(repo, service, state[service], onReconnect, actionsEnabled)
             }
         }
@@ -106,11 +105,14 @@ private fun ServiceStatusRow(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .padding(end = 10.dp)
-                    .size(8.dp)
-                    .background(dotColor, CircleShape),
+            AppIconTile(
+                icon = when (service) {
+                    SchoolService.PORTAL -> NexioIcons.ContactsCircle
+                    SchoolService.TEACHING -> NexioIcons.Months
+                    SchoolService.CHX -> NexioIcons.Link
+                },
+                color = dotColor,
+                modifier = Modifier.padding(end = 12.dp),
             )
             Text(
                 service.purposeLine(),

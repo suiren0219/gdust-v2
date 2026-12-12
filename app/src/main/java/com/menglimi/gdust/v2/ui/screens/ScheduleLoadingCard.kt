@@ -1,20 +1,9 @@
 package com.menglimi.gdust.v2.ui.screens
 
 import android.os.SystemClock
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,19 +11,14 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.haooz.nexioui.icon.NexioIcons
-import com.haooz.nexioui.icon.extended.Refresh
+import com.haooz.nexioui.basiccomponent.BasicComponent
+import com.haooz.nexioui.progressindicator.CircularProgressIndicator
 import com.haooz.nexioui.text.NexioText as Text
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
@@ -51,7 +35,6 @@ fun ScheduleLoadingCard(
     modifier: Modifier = Modifier,
     onContinue: (() -> Unit)? = null,
 ) {
-    val ds = LocalDs.current
     val startedAt by rememberSaveable { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var seconds by remember { mutableLongStateOf(0L) }
     LaunchedEffect(startedAt) {
@@ -60,53 +43,20 @@ fun ScheduleLoadingCard(
             delay(1_000L)
         }
     }
-    val rotation by rememberInfiniteTransition(label = "scheduleLoading").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "scheduleLoadingRotation",
-    )
-    AppCard(modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-        Row(
-            Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-                progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
-                liveRegion = LiveRegionMode.Polite
-            },
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                NexioIcons.Refresh,
-                contentDescription = null,
-                tint = ds.accent,
-                modifier = Modifier.size(28.dp).graphicsLayer { rotationZ = rotation },
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, color = ds.text, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold)
-                Text(detail, color = ds.sub, fontSize = 14.sp, lineHeight = 20.sp)
+    AppCard(modifier.fillMaxWidth()) {
+        BasicComponent(
+            title = title, summary = detail,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            startAction = { CircularProgressIndicator(size = 28.dp, strokeWidth = 3.dp) },
+        )
+        Column(Modifier.fillMaxWidth().padding(horizontal = AppUiTokens.CardPadding).padding(bottom = AppUiTokens.CardPadding)) {
+            Text("已等待 $seconds 秒", color = LocalDs.current.sub, fontSize = 13.sp)
+            onContinue?.let { action ->
+                SettingActionText("后台继续，先用其他功能", onClick = action,
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
             }
+            SettingActionText("取消读取", onClick = onCancel,
+                modifier = Modifier.fillMaxWidth().padding(top = if (onContinue != null) 8.dp else 12.dp))
         }
-        Text(
-            "已等待 $seconds 秒",
-            color = ds.sub,
-            fontSize = AppUiTokens.CaptionSize,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        // 两个都是次操作：同为 44dp 次级胶囊；取消读取不删除数据，不用危险红。
-        if (onContinue != null) {
-            SettingActionText(
-                text = "后台继续，先用其他功能",
-                onClick = onContinue,
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            )
-        }
-        SettingActionText(
-            text = "取消读取",
-            onClick = onCancel,
-            modifier = Modifier.fillMaxWidth().padding(top = if (onContinue != null) 8.dp else 12.dp),
-        )
     }
 }

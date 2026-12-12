@@ -5,6 +5,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import com.haooz.nexioui.cardexpand.CardExpand
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,15 +44,20 @@ fun ChxNotificationScreen(repo: Repository, onBack: () -> Unit) {
     }
 
     SettingSubPage("学习通通知待办", "本机通知 · 手动授权", onBack) {
-        SectionHeader("同步")
-        NexioSettingGroup {
-            NexioSettingOption(
+        SectionHeader("通知采集", trailing = when {
+            !enabled -> "已关闭"
+            !granted -> "等待授权"
+            else -> "已开启"
+        })
+        SettingGroup {
+            SettingOption(
                 title = "将通知加入待办",
                 subtitle = "只接收学习通明确提示的新作业、待提交任务或考试；不读取账号密码",
                 switch = enabled,
                 onSwitch = { enabled = it; repo.store.chxNotificationsEnabled = it },
             )
-            NexioSettingOption(
+            SettingDivider()
+            SettingOption(
                 title = "通知使用权",
                 subtitle = "Android 授权会允许本应用接收设备通知；本功能只处理学习通通知",
                 detail = if (granted) "已授权" else "未授权",

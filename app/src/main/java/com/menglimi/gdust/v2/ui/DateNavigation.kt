@@ -20,6 +20,8 @@ internal fun adjacentVisibleDay(days: List<Int>, selectedDay: Int, offset: Int):
     return days[(index + offset.coerceIn(-1, 1)).coerceIn(days.indices)]
 }
 
+internal fun scheduleWeekStart(date: LocalDate): LocalDate = date.minusDays(date.dayOfWeek.value - 1L)
+
 /** 没有学期起始日时，以缓存周次对应的固定锚点计算，不随跨午夜后的实时今天漂移。 */
 internal fun selectedScheduleWeek(
     termStart: LocalDate?,
@@ -29,9 +31,7 @@ internal fun selectedScheduleWeek(
 ): Int? {
     if (termStart != null) return Math.floorDiv(ChronoUnit.DAYS.between(termStart, selectedDate), 7L).toInt() + 1
     val anchorWeek = currentWeek?.takeIf { it > 0 } ?: return null
-    val anchorMonday = anchorDate.minusDays(anchorDate.dayOfWeek.value - 1L)
-    val selectedMonday = selectedDate.minusDays(selectedDate.dayOfWeek.value - 1L)
-    return anchorWeek + (ChronoUnit.DAYS.between(anchorMonday, selectedMonday) / 7L).toInt()
+    return anchorWeek + (ChronoUnit.DAYS.between(scheduleWeekStart(anchorDate), scheduleWeekStart(selectedDate)) / 7L).toInt()
 }
 
 internal enum class DateCourseStatus(val label: String) {
@@ -42,7 +42,7 @@ internal enum class DateCourseStatus(val label: String) {
 internal fun dateContentSlideOffset(width: Int, direction: Int, entering: Boolean): Int =
     ((width.coerceAtLeast(0) * 0.08f).toInt() * direction.coerceIn(-1, 1)) * if (entering) 1 else -1
 
-/** 独立保存已结束课程的展开状态；不复用旧整组开关，未设置时由页面默认收起。 */
+/** 独立保存已结束课程的展开状态；不复用旧整组开关，未设置时沿用默认展开。 */
 internal fun todayEndedCourseExpansionKey(year: String?, semester: String?, startDate: String?, date: LocalDate): String =
     "today_ended_courses_expanded_${year.orEmpty()}_${semester.orEmpty()}_${startDate.orEmpty()}_${date.toEpochDay()}"
 

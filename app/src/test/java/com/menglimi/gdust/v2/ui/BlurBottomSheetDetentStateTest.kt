@@ -2,6 +2,8 @@ package com.menglimi.gdust.v2.ui
 
 import androidx.compose.runtime.MonotonicFrameClock
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheetDetentState
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
@@ -193,6 +195,123 @@ class BlurBottomSheetDetentStateTest {
         )
         assertPosition(state, 0f, 0f)
         assertEquals(0, dismissals)
+    }
+
+    @Test fun velocitySelectsDetentsAndOnlyDismissesFromContent() = runBlocking(SteppingFrameClock()) {
+        val state = measuredState()
+        var dismissals = 0
+        suspend fun release(token: Long, velocity: Float) = state.settle(
+            velocityY = velocity, velocityThresholdPx = 1_000f, dismissThresholdPx = 100f,
+            onDismiss = { dismissals++ }, sessionId = token,
+        )
+        val upward = state.beginDrag()
+        state.dragBy(-60f, upward)
+        release(upward, -2_000f)
+        assertPosition(state, 1f, 0f)
+
+        val downward = state.beginDrag()
+        state.dragBy(60f, downward)
+        release(downward, 2_000f)
+        assertPosition(state, 0f, 0f)
+        assertEquals(0, dismissals)
+
+        val dismiss = state.beginDrag()
+        state.dragBy(10f, dismiss)
+        release(dismiss, 2_000f)
+        assertEquals(1, dismissals)
+    }
+
+    @Test fun cancelledReleaseCannotDismissEvenAfterLongFastPull() = runBlocking(SteppingFrameClock()) {
+        val state = measuredState()
+        var dismissals = 0
+        val token = state.beginDrag()
+        state.dragBy(200f, token)
+        state.settle(
+            velocityY = 2_000f, velocityThresholdPx = 1_000f, dismissThresholdPx = 100f,
+            onDismiss = { dismissals++ }, sessionId = token, allowDismiss = false,
+        )
+        assertPosition(state, 0f, 0f)
+        assertEquals(0, dismissals)
+        state.dragBy(200f, token)
+        assertPosition(state, 0f, 0f)
+    }
+
+    @Test fun newDragFreezesAnInFlightSnapAndTapResumesItsTarget() = runBlocking {
+        val state = measuredState()
+        val clock = PausingFrameClock()
+        val old = state.beginDrag()
+        state.dragBy(-60f, old)
+        val snap = launch(clock) {
+            state.settle(-2_000f, 1_000f, 100f, { error("Unexpected dismissal") }, old)
+        }
+        repeat(8) { clock.advance() }
+        val frozen = state.expansionFraction
+        org.junit.Assert.assertTrue(frozen > 0.1f && frozen < 1f)
+        val current = state.beginDrag()
+        snap.join()
+        assertPosition(state, frozen, 0f)
+        state.dragBy(1_000f, old)
+        assertPosition(state, frozen, 0f)
+        // 正文只收到按下/抬起时，继续原吸附方向，不按中间位置重新猜落点。
+        kotlinx.coroutines.withContext(SteppingFrameClock()) {
+            state.settle(0f, 1_000f, 100f, { error("Unexpected dismissal") }, current)
+        }
+        assertPosition(state, 1f, 0f)
+    }
+
+    @Test fun movedDragOverridesTheInterruptedSnapTarget() = runBlocking {
+        val state = measuredState()
+        val clock = PausingFrameClock()
+        val old = state.beginDrag()
+        state.dragBy(-60f, old)
+        val snap = launch(clock) {
+            state.settle(-2_000f, 1_000f, 100f, { error("Unexpected dismissal") }, old)
+        }
+        repeat(4) { clock.advance() }
+        val current = state.beginDrag()
+        snap.join()
+        state.dragBy(state.expansionFraction * 600f, current)
+        kotlinx.coroutines.withContext(SteppingFrameClock()) {
+            state.settle(0f, 1_000f, 100f, { error("Unexpected dismissal") }, current)
+        }
+        assertPosition(state, 0f, 0f)
+    }
+
+    @Test fun cancelAndResetStopInFlightAnimationsWithoutLateWrites() = runBlocking {
+        for (reset in listOf(false, true)) {
+            val state = measuredState()
+            val clock = PausingFrameClock()
+            val token = state.beginDrag()
+            state.dragBy(-360f, token)
+            val snap = launch(clock) {
+                state.settle(0f, 1_000f, 100f, { error("Unexpected dismissal") }, token)
+            }
+            repeat(4) { clock.advance() }
+            if (reset) state.reset() else state.cancel()
+            snap.join()
+            assertPosition(state, if (reset) 0f else 1f, 0f)
+            assertEquals(if (reset) 0 else 400, state.collapsedHeightPx.intValue)
+            state.dragBy(900f, token)
+            assertPosition(state, if (reset) 0f else 1f, 0f)
+        }
+    }
+
+    private class PausingFrameClock : MonotonicFrameClock {
+        private val frames = Channel<Unit>()
+        private val applied = Channel<Unit>(Channel.UNLIMITED)
+        private var frameTimeNanos = 0L
+
+        suspend fun advance() {
+            frames.send(Unit)
+            applied.receive()
+            yield()
+        }
+
+        override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+            frames.receive()
+            frameTimeNanos += 16_000_000L
+            return onFrame(frameTimeNanos).also { applied.trySend(Unit) }
+        }
     }
 
     private fun measuredState() = BlurBottomSheetDetentState().apply {

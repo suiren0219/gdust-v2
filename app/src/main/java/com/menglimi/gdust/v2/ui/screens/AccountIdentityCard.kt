@@ -9,13 +9,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -23,23 +22,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.menglimi.gdust.v2.data.AccountLoginState
-import com.menglimi.gdust.v2.data.Repository
-import com.menglimi.gdust.v2.ui.AppCard
-import com.menglimi.gdust.v2.ui.AppUiTokens
-import com.menglimi.gdust.v2.ui.LocalDs
-import androidx.compose.material3.Icon
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.ContactsCircle
 import com.haooz.nexioui.text.NexioText as Text
+import com.menglimi.gdust.v2.data.AccountLoginState
+import com.menglimi.gdust.v2.data.Repository
+import com.menglimi.gdust.v2.ui.AppUiTokens
+import com.menglimi.gdust.v2.ui.LocalDs
 import kotlinx.coroutines.launch
 
 /** 隐藏态不向可访问性树提供明文；页面离开或进入后台后重新遮罩。 */
@@ -84,7 +81,7 @@ internal fun AccountIdentityContent(
     }
     val hasIdentity = name.isNotBlank() || account.isNotBlank()
     val valid = state == AccountLoginState.VALID
-    AppCard(
+    SettingsCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(AppUiTokens.CardPadding),
     ) {
@@ -94,7 +91,7 @@ internal fun AccountIdentityContent(
                 onClickLabel = if (revealed) "隐藏身份" else "展开身份") { revealed = !revealed }) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(NexioIcons.ContactsCircle, null, Modifier.size(28.dp), tint = if (valid) ds.success else ds.sub)
+                AppIconTile(NexioIcons.ContactsCircle, if (valid) SettingsAccents.Green else SettingsAccents.Blue)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(when {
                         !hasIdentity -> "未登录"

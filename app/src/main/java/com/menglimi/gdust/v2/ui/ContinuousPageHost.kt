@@ -12,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -48,9 +47,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal val LocalPageActive = staticCompositionLocalOf { true }
 
-// 根宿主显式接收壁纸；嵌套宿主沿用继承状态，并向父宿主回报。
-private val LocalTransitionWallpaperReporter = staticCompositionLocalOf<((WallpaperState) -> Unit)?> { null }
-
 /** 保留组合树；退出快照只用于显示，不作为任何玻璃组件的采样源。 */
 @Composable
 internal fun <T : Any> ContinuousPageHost(
@@ -79,13 +75,9 @@ private fun <T : Any> ContinuousPageContent(
     val parentActive = LocalPageActive.current
     val latestActive by rememberUpdatedState(parentActive)
     val latestRetained by rememberUpdatedState(retainedKeys)
-    val inheritedWallpaper = LocalWallpaperState.current
-    val parentWallpaperReporter = LocalTransitionWallpaperReporter.current
-    var reportedWallpaper by remember { mutableStateOf<WallpaperState?>(null) }
-    val transitionWallpaper = wallpaperState ?: inheritedWallpaper ?: reportedWallpaper
+    val transitionWallpaper = wallpaperState ?: LocalWallpaperState.current
+    val sharedWallpaper = LocalWallpaperBackdrop.current != null
     val latestWallpaper by rememberUpdatedState(transitionWallpaper)
-    val reportWallpaper = remember { { state: WallpaperState -> reportedWallpaper = state } }
-    SideEffect { transitionWallpaper?.let { parentWallpaperReporter?.invoke(it) } }
     val captureLayer = rememberGraphicsLayer()
     val visibility = remember { Animatable(1f) }
     val pages = remember { mutableStateListOf(targetState) }
@@ -184,8 +176,8 @@ private fun <T : Any> ContinuousPageContent(
     BackHandler(enabled = parentActive && (displayed != targetState || outgoing != null || !incomingReady)) { }
 
     Box(modifier.fillMaxSize().background(backgroundColor)) {
-        // 不参与页面透明度或快照采样，出入场交接时壁纸保持完整。
-        transitionWallpaper?.let { AppWallpaperLayer(it) }
+        // 已有共享背景时不再绘制，壁纸始终位于页面透明度和快照之外。
+        if (!sharedWallpaper) transitionWallpaper?.let { AppWallpaperLayer(it) }
         // 录制原始页面，透明度在容器外应用；连切时不录入兄弟快照或二次乘算透明度。
         Box(
             Modifier.fillMaxSize().graphicsLayer {
@@ -205,7 +197,7 @@ private fun <T : Any> ContinuousPageContent(
                 }
             },
         ) {
-            CompositionLocalProvider(LocalTransitionWallpaperReporter provides reportWallpaper) {
+            CompositionLocalProvider(LocalWallpaperState provides transitionWallpaper) {
                 pages.forEach { page ->
                     key(page) {
                         val visible = page == displayed

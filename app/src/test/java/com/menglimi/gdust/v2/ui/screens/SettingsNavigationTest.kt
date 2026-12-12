@@ -8,7 +8,8 @@ class SettingsNavigationTest {
         val expected = setOf("profile", "grades", "schoolNotices", "fiveEducation", "chx", "term", "weekend",
             "autoSync", "maintenanceStatus", "maintenanceReminder", "maintenance", "sync", "webImport", "cachedCourses", "calendar", "schedules", "shareSchedule", "reminder",
             "permissions", "todoReminder", "backgroundGuide", "chxNotifications", "warn", "interval", "desktop", "startTab", "widgets", "export", "import",
-            "llm", "summary", "mcp", "about", "activityLog", "importFile", "calendarSync")
+            "llm", "summary", "mcp", "about", "activityLog", "importFile", "calendarSync",
+            "theme", "monet", "material", "wallpaper")
         val entries = SettingsNavigation.categories.flatMap { it.entries }
         assertEquals(expected, entries.toSet())
         assertEquals(entries.size, entries.distinct().size)
@@ -21,6 +22,12 @@ class SettingsNavigationTest {
         assertEquals("提醒", SettingsNavigation.categoryFor("permissions").title)
         assertTrue(SettingsNavigation.opensCategoryDirectly("关于"))
         assertFalse(SettingsNavigation.opensCategoryDirectly("提醒"))
+    }
+
+    @Test fun appearanceEntriesBelongToTheSameDirectoryAndSearchSource() {
+        listOf("theme", "monet", "material", "wallpaper").forEach {
+            assertEquals("外观与数据", SettingsNavigation.categoryFor(it).title)
+        }
     }
 
     @Test fun permissionsAndBackgroundGuideAreSeparateEntriesInReminderCategory() {

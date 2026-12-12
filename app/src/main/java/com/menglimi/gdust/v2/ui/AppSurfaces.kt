@@ -1,6 +1,7 @@
 package com.menglimi.gdust.v2.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
@@ -9,10 +10,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -23,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
@@ -30,7 +32,6 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -42,7 +43,6 @@ import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Back
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.material.LocalMaterialNoneEnabled
-import com.haooz.nexioui.material.NexioGlassStyle
 import com.haooz.nexioui.material.NexioMaterial
 import com.haooz.nexioui.overscroll.LocalOverScrollState
 import com.haooz.nexioui.overscroll.OverScrollState
@@ -57,12 +57,8 @@ import com.haooz.softglass.backdrop.GlassEffectScope
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
-import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
-import com.haooz.softglass.glass.BrightTone
-import com.haooz.softglass.glass.NoneFill
-import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
+import com.haooz.softglass.glass.CustomizeFill
 import com.haooz.softglass.glass.ThemeFill
-import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.platform.isRuntimeShaderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -99,65 +95,45 @@ fun secondaryTextColor(): Color = LocalDs.current.sub
 fun Modifier.appSurface(cornerRadius: Dp = AppUiTokens.CardCorner): Modifier =
     appCardSurface(cornerRadius = cornerRadius, color = LocalDs.current.card)
 
-/** 卡片只绘制这一层底衬；文字区域显式启用壁纸保护，普通卡保留材质请求。 */
+/** 无壁纸直接使用 Nexio 实底；壁纸卡只采独立背景，再绘制受保护的磨砂底衬。 */
 @Composable
 internal fun Modifier.appCardSurface(
     cornerRadius: Dp,
     color: Color,
-    protectWallpaperText: Boolean = false,
+    protectWallpaperText: Boolean = true,
 ): Modifier {
     val ds = LocalDs.current
-    val base = if (color == ds.card) ds.card else color.compositeOver(ds.card)
-    val glassBlur = NexioMaterial.glassBlurDp()
-    val glassEffectsOn = NexioMaterial.glassEffectsEnabled()
-    val canSampleGlass = !LocalMaterialNoneEnabled.current && glassEffectsOn &&
-        glassBlur > 0f && isRenderEffectSupported()
+    val base = color.compositeOver(ds.card)
     val shape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
+    val wallpaperDim = LocalWallpaperState.current?.takeIf { it.bitmap != null }?.dim
+        ?: return clip(shape).background(base, shape)
+    val glassBackdrop = LocalWallpaperBackdrop.current
+    val glassBlur = NexioMaterial.glassPanelBlurDp()
+    val canSampleGlass = glassBackdrop != null && !LocalMaterialNoneEnabled.current &&
+        NexioMaterial.glassEffectsEnabled() && glassBlur > 0f && isRenderEffectSupported()
     val requestedAlpha = appCardMaterialAlpha(ds.isDark)
-    val wallpaper = LocalWallpaperState.current
-    val wallpaperDim = wallpaper?.takeIf { it.bitmap != null }?.dim
-    val protectText = protectWallpaperText
-    val surfaceAlpha = remember(base, ds, requestedAlpha, wallpaperDim, protectText, canSampleGlass) {
-        appCardSurfaceAlpha(base, ds, requestedAlpha, wallpaperDim, protectText, canSampleGlass)
+    val surfaceAlpha = remember(base, ds, requestedAlpha, wallpaperDim, protectWallpaperText, canSampleGlass) {
+        appCardSurfaceAlpha(base, ds, requestedAlpha, wallpaperDim, protectWallpaperText, canSampleGlass)
     }
     val surfaceColor = base.copy(alpha = surfaceAlpha)
     if (!canSampleGlass) return clip(shape).background(surfaceColor, shape)
 
-    // 仅采样独立背景兄弟层；没有宿主时用 Canvas，不能回退到包含卡片自身的页面层。
-    val glassBackdrop = LocalWallpaperBackdrop.current ?: rememberSurfaceBackdrop(ds.bg)
-    val density = LocalDensity.current.density
-    val cornerRadiusPx = with(LocalDensity.current) { cornerRadius.toPx() }
-    val glassStyle = NexioMaterial.chromeGlassStyle(
-        base = NexioGlassStyle,
-        isDark = ds.isDark,
-        fill = NoneFill,
-        tone = BrightTone,
-    )
-    val glassEffects: GlassEffectScope.() -> Unit = remember(glassBlur, glassStyle, cornerRadiusPx, density) {
+    val glassEffects: GlassEffectScope.() -> Unit = remember(glassBlur) {
         {
             blur(glassBlur.dp.toPx(), TileMode.Mirror)
             padding = 0f
-            if (isRuntimeShaderEffectSupported()) {
-                runtimeShaderEffect(
-                    key = "GdustSoftGlassAppCard",
-                    shaderString = SOFT_GLASS_LIVE_SHADER,
-                    uniformShaderName = "content",
-                ) {
-                    applySoftGlass(
-                        style = glassStyle,
-                        width = size.width,
-                        height = size.height,
-                        radiusPx = cornerRadiusPx,
-                        density = density,
-                    )
-                }
-            }
         }
     }
     val shapeBlock: () -> Shape = remember(shape) { { shape } }
     val onDrawSurface: DrawScope.() -> Unit = remember(surfaceColor) { { drawRect(surfaceColor) } }
-    return clip(shape).drawBackdrop(
-        backdrop = glassBackdrop,
+    val highlight = remember(ds.isDark) {
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = if (ds.isDark) 0.20f else 0.48f),
+                Color.White.copy(alpha = if (ds.isDark) 0.04f else 0.12f)),
+        )
+    }
+    return clip(shape).border(0.5.dp, highlight, shape).drawBackdrop(
+        backdrop = checkNotNull(glassBackdrop),
         shape = shapeBlock,
         shadow = null,
         effects = glassEffects,
@@ -165,7 +141,7 @@ internal fun Modifier.appCardSurface(
     )
 }
 
-/** 四档材质共享一层 G2 连续圆角表面；点击不缩放，避免背景与内容分离。 */
+/** 两态共享连续圆角与内边距；原生按压覆盖与内容保持同一轮廓。 */
 @Composable
 fun AppCard(
     modifier: Modifier = Modifier,
@@ -175,29 +151,16 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ds = LocalDs.current
-    val surfaceModifier = modifier.appCardSurface(cornerRadius = cornerRadius, color = ds.card)
-    val colors = CardDefaults.defaultColors(color = Color.Transparent, contentColor = ds.text)
-    CompositionLocalProvider(LocalContentColor provides ds.text) {
-        if (onClick != null) {
-            Card(
-                onClick = onClick,
-                modifier = surfaceModifier,
-                cornerRadius = cornerRadius,
-                insideMargin = insideMargin,
-                pressFeedbackType = PressFeedbackType.None,
-                colors = colors,
-                content = content,
-            )
-        } else {
-            Card(
-                modifier = surfaceModifier,
-                cornerRadius = cornerRadius,
-                insideMargin = insideMargin,
-                colors = colors,
-                content = content,
-            )
-        }
-    }
+    Card(
+        onClick = onClick,
+        modifier = modifier.appCardSurface(cornerRadius = cornerRadius, color = ds.card),
+        cornerRadius = cornerRadius,
+        insideMargin = insideMargin,
+        pressFeedbackType = PressFeedbackType.None,
+        showIndication = onClick != null,
+        colors = CardDefaults.defaultColors(color = Color.Transparent, contentColor = ds.text),
+        content = content,
+    )
 }
 
 /** 顶栏圆钮：统一封装 NexioUI 液态玻璃 IconButton，随页面滚动渐变显现玻璃质感。 */
@@ -213,19 +176,23 @@ fun NexioTopBarGlassIconButton(
     iconTint: Color = Color.Unspecified,
 ) {
     val ds = LocalDs.current
-    // 玻璃档通过 ThemeFill 将深浅主题底色合入 shader；containerColor 仅用于 NONE。
-    // 两条路径均由按钮内部材质层绘制，随 backdropAlpha 淡出并参与整体按压形变。
+    val hasWallpaper = hasActiveWallpaper()
+    val requestedTint = if (iconTint == Color.Unspecified) ds.text else iconTint
+    val readableTint = remember(requestedTint, ds, hasWallpaper) {
+        if (hasWallpaper) wallpaperTopBarIconColor(requestedTint, ds) else requestedTint
+    }
+    // 壁纸圆钮统一使用卡片主题色，shader 的最终填充同时约束图标背后的亮度。
     IconButton(
         onClick = onClick,
-        backdrop = backdrop,
+        backdrop = if (isRuntimeShaderEffectSupported()) backdrop else rememberSurfaceBackdrop(ds.card),
         icon = icon,
         contentDescription = contentDescription,
         backdropAlpha = backdropAlpha,
         shadowAlpha = shadowAlpha,
         enabled = enabled,
-        fill = ThemeFill,
+        fill = if (hasWallpaper) CustomizeFill(ds.card) else ThemeFill,
         containerColor = ds.card,
-        iconTint = if (iconTint == Color.Unspecified) ds.text else iconTint,
+        iconTint = readableTint,
     )
 }
 
@@ -295,21 +262,43 @@ fun NexioPageScaffold(
                     }
                 }
 
-                // 壁纸顶栏只保留向下淡出的材质，不额外覆盖整块不透明底色。
                 val hasWallpaper = hasActiveWallpaper()
+                val topBarContentHeight = statusTop + topBarHeight
+                val topBarBlurHeight = topBarContentHeight + 48.dp
+                val topBarSurface = remember(ds, hasWallpaper) {
+                    if (hasWallpaper) ds.card.copy(alpha = wallpaperTopBarSurfaceAlpha(ds)) else Color.Transparent
+                }
+                val topBarScrim = remember(topBarSurface, topBarContentHeight, topBarBlurHeight) {
+                    val color = topBarSurface
+                    val hold = topBarContentHeight.value / topBarBlurHeight.value
+                    Brush.verticalGradient(
+                        0f to color,
+                        hold to color,
+                        (hold + (1f - hold) * 0.25f) to color.copy(alpha = color.alpha * 0.844f),
+                        (hold + (1f - hold) * 0.50f) to color.copy(alpha = color.alpha * 0.50f),
+                        (hold + (1f - hold) * 0.75f) to color.copy(alpha = color.alpha * 0.156f),
+                        1f to Color.Transparent,
+                    )
+                }
                 ProgressiveBlurTopBar(
                     backdrop = pageBackdrop,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth(),
+                    height = if (hasWallpaper) topBarBlurHeight else Dp.Unspecified,
                     tintColor = ds.bg,
-                    tintIntensity = if (hasWallpaper) 0.08f else 0.2f,
+                    tintIntensity = if (hasWallpaper) 0f else 0.2f,
                     edgeFadeStart = if (hasWallpaper) 0.45f else 0.88f,
-                    maskAlpha = { if (hasWallpaper) 0.32f else 1f },
-                    blurAlpha = topBarMaterial.alpha(),
+                    maskAlpha = { if (hasWallpaper) 0f else 1f },
+                    blurAlpha = if (hasWallpaper) 0.28f + 0.72f * topBarMaterial.alpha() else topBarMaterial.alpha(),
                 ) {
+                    // 标题区域保持安全亮度，48dp 过渡带平滑淡出；不随滚动消失。
+                    if (hasWallpaper) {
+                        Box(Modifier.fillMaxWidth().height(topBarBlurHeight).background(topBarScrim))
+                    }
                     CollapsibleTopAppBar(
                         title = title,
+                        titleColor = ds.text,
                         largeTitle = largeTitle,
                         showLargeTitle = showLargeTitle,
                         materialState = topBarMaterial,

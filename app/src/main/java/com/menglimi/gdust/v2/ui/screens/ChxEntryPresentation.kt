@@ -67,7 +67,9 @@ internal fun chxConnectionPresentation(
     homeVerified: Boolean?,
     checking: Boolean = false,
     authRequired: Boolean = false,
+    paused: Boolean = false,
 ): ChxConnectionPresentation = when {
+    paused -> ChxConnectionPresentation("学习通读取已暂停", false)
     checking -> ChxConnectionPresentation("正在验证", false)
     authRequired || homeVerified == false -> ChxConnectionPresentation("需要重新连接", false)
     saved && homeVerified == true -> ChxConnectionPresentation("已连接", true)

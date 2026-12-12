@@ -12,7 +12,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -23,8 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -32,8 +34,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.haooz.nexioui.theme.LocalNexioColorScheme
+import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.data.Store
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -189,10 +194,6 @@ class WallpaperState internal constructor(
 
 val LocalWallpaperState = androidx.compose.runtime.staticCompositionLocalOf<WallpaperState?> { null }
 
-/** 保留用户遮罩强度，深色压暗、浅色柔雾提亮。 */
-internal fun wallpaperScrimColor(isDark: Boolean, dim: Float): Color =
-    (if (isDark) Color.Black else Color.White).copy(alpha = dim.coerceIn(0f, 0.85f))
-
 /** 只记录壁纸的独立兄弟图层，卡片采样不会再包含卡片自身。 */
 internal val LocalWallpaperBackdrop = androidx.compose.runtime.staticCompositionLocalOf<GlassBackdrop?> { null }
 
@@ -203,13 +204,16 @@ fun AppWallpaperLayer(
     modifier: Modifier = Modifier,
 ) {
     val ds = LocalDs.current
-    Box(modifier.fillMaxSize().background(ds.bg)) {
+    Box(modifier.fillMaxSize().clipToBounds().background(ds.bg)) {
         state?.bitmap?.let { image ->
             Image(
                 bitmap = image,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(state.blur.dp.coerceIn(0.dp, 40.dp)),
+                modifier = Modifier.fillMaxSize().blur(
+                    state.blur.dp.coerceIn(0.dp, 40.dp),
+                    edgeTreatment = BlurredEdgeTreatment.Rectangle,
+                ),
             )
             Box(Modifier.fillMaxSize().background(wallpaperScrimColor(ds.isDark, state.dim)))
         }
@@ -223,14 +227,39 @@ fun AppWallpaperBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val wallpaperBackdrop = rememberAppBackdrop(LocalDs.current.bg)
+    val ds = LocalDs.current
+    val hasWallpaper = state.bitmap != null
+    val readableDs = remember(ds, hasWallpaper, state.dim) {
+        if (hasWallpaper) wallpaperReadableDs(ds, state.dim) else ds
+    }
+    val colors = NexioTheme.colorScheme
+    val readableColors = remember(colors, readableDs, hasWallpaper) {
+        if (hasWallpaper) colors.copy(
+            onSurface = readableDs.text,
+            onBackground = readableDs.text,
+            onSurfaceContainer = readableDs.text,
+            onSurfaceVariantSummary = readableDs.sub,
+        ) else colors
+    }
+    val materialColors = MaterialTheme.colorScheme
+    val readableMaterialColors = remember(materialColors, readableDs, hasWallpaper) {
+        if (hasWallpaper) materialColors.copy(
+            onBackground = readableDs.text, onSurface = readableDs.text, onSurfaceVariant = readableDs.sub,
+        ) else materialColors
+    }
+    val wallpaperBackdrop = rememberAppBackdrop(ds.bg)
     CompositionLocalProvider(
+        LocalDs provides readableDs,
+        LocalNexioColorScheme provides readableColors,
         LocalWallpaperState provides state,
         LocalWallpaperBackdrop provides wallpaperBackdrop,
+        LocalContentColor provides readableDs.text,
     ) {
-        Box(modifier.fillMaxSize()) {
-            AppWallpaperLayer(state, Modifier.layerBackdrop(wallpaperBackdrop))
-            content()
+        MaterialTheme(colorScheme = readableMaterialColors) {
+            Box(modifier.fillMaxSize()) {
+                AppWallpaperLayer(state, Modifier.layerBackdrop(wallpaperBackdrop))
+                content()
+            }
         }
     }
 }
@@ -250,17 +279,23 @@ fun wallpaperSurfaceColor(base: Color = LocalDs.current.card): Color {
     return base.copy(alpha = alpha)
 }
 
-/** 裸露在壁纸上的说明文字使用主题底衬，避免依赖图片本身的明暗。 */
+/** 短字使用低浓度连续曲率底衬，不额外改变文字的测量尺寸。 */
 @Composable
-fun Modifier.wallpaperTextSurface(): Modifier =
-    if (hasActiveWallpaper()) background(wallpaperSurfaceColor(), RoundedCornerShape(10.dp)) else this
+fun Modifier.wallpaperTextSurface(): Modifier = wallpaperTextBacking(10.dp)
 
-/** 首页相关短字共用静态主题底衬和内边距；无壁纸时不改变布局。 */
+@Composable
+private fun Modifier.wallpaperTextBacking(cornerRadius: Dp): Modifier {
+    if (!hasActiveWallpaper()) return this
+    val shape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
+    return background(wallpaperSurfaceColor(), shape)
+}
+
+/** 相关说明共用轻薄底衬与内边距；无壁纸时不改变布局。 */
 @Composable
 internal fun Modifier.wallpaperStaticRegionSurface(
     contentPadding: PaddingValues = PaddingValues(horizontal = AppUiTokens.TextInset, vertical = 6.dp),
 ): Modifier = if (hasActiveWallpaper()) {
-    background(wallpaperSurfaceColor(), RoundedCornerShape(AppUiTokens.ItemCorner)).padding(contentPadding)
+    wallpaperTextBacking(AppUiTokens.ItemCorner).padding(contentPadding)
 } else this
 
 /** 相关文字共用受保护的区域材质；无壁纸时保留原有主题布局。 */

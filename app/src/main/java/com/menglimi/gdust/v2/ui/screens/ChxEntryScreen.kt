@@ -5,21 +5,14 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -30,7 +23,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
@@ -38,17 +30,14 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.nexioui.arrowpreference.ArrowPreference
+import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
 import com.haooz.nexioui.switchpreference.SwitchPreference
-import com.haooz.nexioui.button.Button as NexioButton
-import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.progressindicator.LinearProgressIndicator as NexioLinearProgressIndicator
 import com.haooz.nexioui.progressindicator.ProgressIndicatorDefaults as NexioProgressIndicatorDefaults
-import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText as Text
-import com.haooz.nexioui.theme.NexioTheme
 import com.menglimi.gdust.v2.data.AuthFailed
 import com.menglimi.gdust.v2.data.ChxCourseReadException
 import com.menglimi.gdust.v2.data.ChxSso
@@ -57,7 +46,6 @@ import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
-import com.menglimi.gdust.v2.ui.NexioPageScaffold
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -200,130 +188,104 @@ fun ChxEntryScreen(
         }
     }
 
-    val connection = chxConnectionPresentation(saved, checkResult, checking, authRequired)
+    val connection = chxConnectionPresentation(saved, checkResult, checking, authRequired, requestPause != null)
     val canSync = saved && checkResult != false && !authRequired && !busy && requestPause == null
-    NexioPageScaffold(
-        title = "学习通",
-        onBack = onBack,
-    ) { scaffoldPadding, _, _ ->
-    Column(
-        Modifier
-            .fillMaxSize()
-            .overScrollVertical()
-            .scrollEndHaptic()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = nexioPagePadding())
-            .padding(top = scaffoldPadding.calculateTopPadding(), bottom = scaffoldPadding.calculateBottomPadding()),
-    ) {
-        AppCard(
-            modifier = Modifier.fillMaxWidth(),
-            insideMargin = PaddingValues(AppUiTokens.CardPadding),
-        ) {
-            val account = if (offlinePreview) "" else repo.store.jobNumber
-            Text(
-                if (offlinePreview) "离线演示 · 不读取学校账户或会话"
-                else if (account.isBlank()) "尚未保存学校账户" else "当前学校账户 · " +
-                    if (account.length > 4) "****${account.takeLast(4)}" else "****",
-                fontSize = 13.sp, color = ds.sub,
-            )
-            // 文字型状态用 StatusSize，不与页面大标题争视觉分量。
-            Text(
-                when {
-                    logoutPending -> "正在退出"
-                    clearPending -> "正在清理"
-                    else -> connection.title
-                },
-                fontSize = AppUiTokens.StatusSize, fontWeight = FontWeight.SemiBold,
-                color = if (connection.verified) ds.accentText else ds.text,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            if (!offlinePreview && saved && repo.store.chxCookieAt > 0) {
-                Text("连接保存于 ${SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(repo.store.chxCookieAt))}",
-                    fontSize = 13.sp, color = ds.sub,
-                    modifier = Modifier.padding(top = 6.dp))
-            }
-            if (message.isNotBlank()) {
-                Text(message, fontSize = 13.sp, lineHeight = 20.sp,
-                    color = if (isError || authRequired) ds.danger else ds.sub,
-                    modifier = Modifier.padding(top = 8.dp))
-            }
-        }
-        requestPause?.let { stopped ->
-            Spacer(Modifier.height(AppUiTokens.CardGap))
-            AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                Text("学习通读取已暂停", color = ds.danger, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold)
-                Text(stopped.exception().message.orEmpty(), fontSize = 13.sp, lineHeight = 20.sp,
-                    color = ds.sub, modifier = Modifier.padding(top = 8.dp))
-                Text("请在网页完成验证；冷却结束后，点网页工具栏的“完成验证，检查恢复”。",
-                    fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub, modifier = Modifier.padding(top = 8.dp))
-            }
-            Spacer(Modifier.height(AppUiTokens.CardGap))
-            ChxActionButton("打开学习通网页处理", !busy, "完成后明确检查原受阻业务") {
-                webLogin.launch(Intent(context, ChxWebActivity::class.java)
-                    .putExtra(ChxWebActivity.EXTRA_URL, ChxSso.HOME))
-            }
-        }
-        if (!connection.verified) {
-            Spacer(Modifier.height(AppUiTokens.CardGap))
-            ChxActionButton("连接学习通", !busy, "通过学校统一登录连接") { connect() }
-        }
-        Spacer(Modifier.height(AppUiTokens.CardGap))
-        ChxActionButton("课程与任务进度", offlinePreview || !busy, "查看课程及任务点完成情况", onCourses)
-        Spacer(Modifier.height(AppUiTokens.CardGap))
-        ChxActionButton(
-            if (syncing) "正在同步作业…" else "同步作业",
-            canSync,
-            when {
-                syncing -> "逐门读取课程，请稍候"
-                !saved || checkResult == false || authRequired -> "连接后将作业更新到待办"
-                else -> "更新到待办，保留已有记录"
+    SettingSubPage("学习通", "课程进度与作业同步 · 状态按业务分别验证", onBack) {
+        val account = if (offlinePreview) "" else repo.store.jobNumber
+        CampusStatusCard(
+            title = when {
+                logoutPending -> "正在退出"
+                clearPending -> "正在清理"
+                else -> connection.title
             },
+            message = buildList {
+                add(if (offlinePreview) "离线演示 · 不读取学校账户或会话"
+                    else if (account.isBlank()) "尚未保存学校账户"
+                    else "当前学校账户 · ****${account.takeLast(4).takeIf { account.length > 4 }.orEmpty()}")
+                if (!offlinePreview && saved && repo.store.chxCookieAt > 0) {
+                    add("连接保存于 ${SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(repo.store.chxCookieAt))}")
+                }
+                if (message.isNotBlank()) add(message)
+            }.joinToString("\n"),
+            danger = requestPause != null || authRequired || isError,
+            loading = checking || clearPending,
         ) {
-            val account = repo.sessionVersion.value
-            val learning = repo.chxSessionVersion.value
-            syncing = true
-            syncError = false
-            syncMessage = ""
-            scope.launch {
-                try {
-                    val result = repo.chxSyncWorkTodos()
-                    if (isCurrent(account, learning)) {
-                        syncMessage = result
-                        if (chxWorkSyncSummary(result).authRequired) {
-                            authRequired = true
-                            checkResult = null
-                        }
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    if (isCurrent(account, learning)) {
-                        syncError = true
-                        syncMessage = chxWorkSyncError(e)
-                        if (e is AuthFailed || chxWorkSyncSummary(syncMessage, true).authRequired) {
-                            authRequired = true
-                            checkResult = null
-                        }
-                    }
-                } finally {
-                    syncing = false
+            requestPause?.let { stopped ->
+                Text(stopped.exception().message.orEmpty(), fontSize = 13.sp, lineHeight = 20.sp,
+                    color = ds.danger, modifier = Modifier.padding(top = 8.dp))
+                Text("在网页完成验证；冷却结束后点“完成验证，检查恢复”。关闭网页或仅保存会话不会恢复读取。",
+                    fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub, modifier = Modifier.padding(top = 8.dp))
+                NexioActionButton("打开学习通网页处理", enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    webLogin.launch(Intent(context, ChxWebActivity::class.java)
+                        .putExtra(ChxWebActivity.EXTRA_URL, ChxSso.HOME))
                 }
             }
+            if (!connection.verified && requestPause == null) {
+                NexioActionButton("连接学习通", enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { connect() }
+            }
         }
-        if (syncing) {
-            NexioLinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                colors = NexioProgressIndicatorDefaults.progressIndicatorColors(
-                    foregroundColor = ds.accent, backgroundColor = ds.breakBar,
-                ),
+        SectionHeader("课程与作业")
+        AppCard(Modifier.fillMaxWidth()) {
+            ArrowPreference(
+                title = "课程与任务进度", summary = "查看课程及任务点完成情况",
+                enabled = offlinePreview || !busy, onClick = onCourses,
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             )
-        }
-        if (syncMessage.isNotBlank()) {
-            Spacer(Modifier.height(AppUiTokens.CardGap))
-            ChxSyncResult(syncMessage, syncError)
-        }
-        Spacer(Modifier.height(AppUiTokens.CardGap))
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+            SettingDivider()
+            BasicComponent(
+                title = if (syncing) "正在同步作业…" else "同步作业",
+                enabled = canSync, role = Role.Button,
+                summary = when {
+                    requestPause != null -> "读取已暂停，请先完成网页验证并检查恢复"
+                    syncing -> "逐门读取课程，请稍候"
+                    !saved || checkResult == false || authRequired -> "连接后将作业更新到待办"
+                    else -> "更新到待办，保留已有记录"
+                },
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                onClick = {
+                    val account = repo.sessionVersion.value
+                    val learning = repo.chxSessionVersion.value
+                    syncing = true
+                    syncError = false
+                    syncMessage = ""
+                    scope.launch {
+                        try {
+                            val result = repo.chxSyncWorkTodos()
+                            if (isCurrent(account, learning)) {
+                                syncMessage = result
+                                if (chxWorkSyncSummary(result).authRequired) {
+                                    authRequired = true
+                                    checkResult = null
+                                }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (e: Exception) {
+                            if (isCurrent(account, learning)) {
+                                syncError = true
+                                syncMessage = chxWorkSyncError(e)
+                                if (e is AuthFailed || chxWorkSyncSummary(syncMessage, true).authRequired) {
+                                    authRequired = true
+                                    checkResult = null
+                                }
+                            }
+                        } finally {
+                            syncing = false
+                        }
+                    }
+                },
+            )
+            if (syncing) {
+                NexioLinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp),
+                    colors = NexioProgressIndicatorDefaults.progressIndicatorColors(
+                        foregroundColor = ds.accent, backgroundColor = ds.breakBar,
+                    ),
+                )
+            }
+            SettingDivider()
             SwitchPreference(
                 title = "夜间分批同步作业",
                 summary = "22:00–06:00，每30分钟最多读取3门课；请求间隔至少1.5秒。需要已有登录态，验证或限流时暂停，系统可能延迟执行。",
@@ -340,7 +302,11 @@ fun ChxEntryScreen(
                 insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             )
         }
-        Spacer(Modifier.height(AppUiTokens.CardGap))
+        if (syncMessage.isNotBlank()) {
+            SectionHeader("本次同步")
+            ChxSyncResult(syncMessage, syncError)
+        }
+        SectionHeader("连接与帮助")
         if (offlinePreview) {
             FootnoteText("离线演示 · 所有学校服务操作均已禁用。")
             Spacer(Modifier.height(AppUiTokens.CardGap))
@@ -399,7 +365,6 @@ fun ChxEntryScreen(
         }
         Spacer(Modifier.height(16.dp))
     }
-    }
 }
 
 @Composable
@@ -444,7 +409,9 @@ internal fun ChxReadDetails(message: String) {
     ) {
         Text(if (expanded) "收起详情" else "查看详情", fontSize = 14.sp, color = ds.accentText)
     }
-    if (expanded) Text(message, fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub)
+    CardExpand(visible = expanded) {
+        Text(message, fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub)
+    }
 }
 
 /** 仅展示数据层固定的阶段与错误类别，原始网络异常可能包含签名或私密响应。 */
@@ -452,34 +419,6 @@ internal fun chxWorkSyncError(error: Exception): String = when (error) {
     is AuthFailed -> "作业接口要求重新登录学习通，请打开学习通网页完成认证；此前的首页验证不代表作业接口仍有效。"
     is ChxCourseReadException -> "作业同步未完成：${error.message}"
     else -> "作业同步未完成，请检查网络后重试或在学习通网页查看；现有待办已保留。"
-}
-
-@Composable
-private fun ChxActionButton(text: String, enabled: Boolean, subtitle: String, onClick: () -> Unit) {
-    val ds = LocalDs.current
-    NexioButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
-            .semantics { if (!enabled) disabled() },
-        // 与上下的页面级卡片同为主卡圆角。
-        cornerRadius = AppUiTokens.CardCorner,
-        minHeight = 68.dp,
-        insideMargin = PaddingValues(horizontal = AppUiTokens.CardPadding, vertical = 10.dp),
-        colors = ButtonDefaults.buttonColorsPrimary(
-            color = ds.accentSoft,
-            disabledColor = ds.card,
-            contentColor = ds.text,
-            disabledContentColor = ds.sub,
-        ),
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Text(text, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp, fontWeight = FontWeight.Medium,
-                color = if (enabled) ds.text else NexioTheme.colorScheme.disabledOnSurface)
-            Text(subtitle, fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub,
-                modifier = Modifier.padding(top = 4.dp))
-        }
-    }
 }
 
 @Composable

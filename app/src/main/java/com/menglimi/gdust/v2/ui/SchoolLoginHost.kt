@@ -33,12 +33,6 @@ data class SchoolLoginResult(
     }
 }
 
-internal fun acceptsSchoolLoginResult(
-    pendingId: String?, resultId: String?, pendingVersion: Long,
-    resultVersion: Long, currentVersion: Long,
-): Boolean = !pendingId.isNullOrBlank() && pendingId == resultId &&
-    pendingVersion == resultVersion && resultVersion == currentVersion
-
 class SchoolLoginHost internal constructor(
     val result: SchoolLoginResult?,
     val launch: (SchoolService?) -> Unit,

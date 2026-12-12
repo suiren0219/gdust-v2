@@ -19,15 +19,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import com.haooz.nexioui.text.NexioText as M3Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,15 +40,19 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.glance.appwidget.compose
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.BankCards
+import com.haooz.nexioui.icon.extended.Months
+import com.haooz.nexioui.icon.extended.Notes
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.text.NexioText as M3Text
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
@@ -71,6 +71,7 @@ fun WidgetPreviewScreen(onBack: () -> Unit) {
     BackHandler(enabled = selectedCategory != null) { selectedCategory = null }
     NexioPageScaffold(
         title = selectedCategory ?: "桌面小部件",
+        isolateTopBarContent = true,
         onBack = { if (selectedCategory != null) selectedCategory = null else onBack() },
     ) { scaffoldPadding, _, _ ->
         Column(
@@ -90,41 +91,25 @@ fun WidgetPreviewScreen(onBack: () -> Unit) {
                 Modifier.padding(bottom = AppUiTokens.CardGap),
             )
             if (category == null) {
-                groups.forEach { (name, presets) ->
-                    CategoryCard(name, presets.size) { selectedCategory = name }
+                SettingsGroup {
+                    groups.entries.forEachIndexed { index, (name, presets) ->
+                        if (index > 0) SettingDivider()
+                        val (icon, accent) = when {
+                            "课表" in name -> NexioIcons.Months to SettingsAccents.Blue
+                            "电量" in name -> NexioIcons.BankCards to SettingsAccents.Green
+                            else -> NexioIcons.Notes to SettingsAccents.Orange
+                        }
+                        SettingsPreference(name, "${presets.size} 款尺寸 · 选择并添加", icon = icon, accent = accent,
+                            onClick = { selectedCategory = name })
+                    }
                 }
             } else {
                 val presets = groups[category].orEmpty()
-                SectionLabel(category)
+                SectionHeader(category)
                 presets.forEach { preset -> PresetRow(preset, preset.previewSize) }
             }
         }
     }
-}
-
-@Composable
-private fun CategoryCard(title: String, count: Int, onClick: () -> Unit) {
-    val ds = LocalDs.current
-    com.menglimi.gdust.v2.ui.AppCard(
-        modifier = Modifier.fillMaxWidth().padding(bottom = AppUiTokens.CardGap),
-        insideMargin = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        onClick = onClick,
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                M3Text(title, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
-                M3Text("$count 款尺寸 · 选择并添加", fontSize = 13.sp, color = ds.sub,
-                    modifier = Modifier.padding(top = 4.dp))
-            }
-            M3Text("›", fontSize = 24.sp, color = ds.sub, textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(min = 28.dp))
-        }
-    }
-}
-
-@Composable
-private fun SectionLabel(title: String) {
-    SectionHeader(title)
 }
 
 @Composable

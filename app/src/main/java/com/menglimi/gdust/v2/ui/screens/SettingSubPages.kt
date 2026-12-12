@@ -2,36 +2,51 @@ package com.menglimi.gdust.v2.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import com.haooz.nexioui.overscroll.overScrollVertical
-import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
-import com.haooz.nexioui.text.NexioText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.nexioui.arrowpreference.ArrowPreference
+import com.haooz.nexioui.basiccomponent.BasicComponent
+import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
+import com.haooz.nexioui.overscroll.overScrollVertical
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.switchpreference.SwitchPreference
+import com.haooz.nexioui.text.NexioText as Text
+import com.menglimi.gdust.v2.BuildConfig
 import com.menglimi.gdust.v2.data.Repository
+import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
+import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
+import com.menglimi.gdust.v2.ui.hasActiveWallpaper
+import com.menglimi.gdust.v2.ui.wallpaperSurfaceColor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /** 作者署名与主页（改这里一处即可）。 */
 internal const val APP_AUTHOR = "穗稔"
@@ -58,15 +73,81 @@ internal fun openSchoolSite(context: android.content.Context) {
     }
 }
 
+/** 壁纸只影响背景采样，正文区域单独保留主题底衬。 */
+@Composable
+internal fun SettingsCard(
+    modifier: Modifier = Modifier,
+    insideMargin: PaddingValues = PaddingValues(0.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val surface = if (hasActiveWallpaper()) wallpaperSurfaceColor() else Color.Transparent
+    AppCard(modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().background(surface).padding(insideMargin), content = content)
+    }
+}
+
+@Composable
+internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    SettingsCard(content = content)
+    Spacer(Modifier.height(AppUiTokens.CardGap))
+}
+
+/** 所有设置子页共用原生偏好行，禁用态、详情宽度与图标间距保持一致。 */
+@Composable
+internal fun SettingsPreference(
+    title: String,
+    subtitle: String? = null,
+    detail: String? = null,
+    icon: ImageVector? = null,
+    accent: Color = SettingsAccents.Blue,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    switch: Boolean? = null,
+    onSwitch: ((Boolean) -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val ds = LocalDs.current
+    val titleColor = BasicComponentDefaults.titleColor(color = if (danger) ds.danger else ds.text)
+    val summaryColor = BasicComponentDefaults.summaryColor(color = ds.sub)
+    val margins = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+    val leading: (@Composable () -> Unit)? = icon?.let { image ->
+        { AppIconTile(image, if (danger) SettingsAccents.Red else accent, Modifier.padding(end = 16.dp)) }
+    }
+    val trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        detail?.let {
+            Text(it, fontSize = 13.sp, color = ds.sub, textAlign = TextAlign.End,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp))
+        }
+    }
+    when {
+        switch != null && onSwitch != null -> SwitchPreference(
+            modifier = modifier, title = title, summary = subtitle, checked = switch, onCheckedChange = onSwitch,
+            titleColor = titleColor, summaryColor = summaryColor, startAction = leading,
+            endActions = trailing, insideMargin = margins, enabled = enabled,
+        )
+        onClick != null -> ArrowPreference(
+            modifier = modifier, title = title, summary = subtitle, onClick = onClick, titleColor = titleColor,
+            summaryColor = summaryColor, startAction = leading, endActions = trailing,
+            insideMargin = margins, enabled = enabled,
+        )
+        else -> BasicComponent(
+            modifier = modifier, title = title, summary = subtitle, titleColor = titleColor, summaryColor = summaryColor,
+            startAction = leading, endActions = trailing, insideMargin = margins, enabled = enabled,
+        )
+    }
+}
+
 /** 设置二级页通用骨架：NexioUI 可折叠渐进模糊顶栏 + 玻璃返回按钮 + 左缘右滑返回手势 + 弹簧越界回弹。 */
 @Composable
 internal fun SettingSubPage(title: String, subtitle: String, onBack: () -> Unit, content: @Composable () -> Unit) {
-    androidx.activity.compose.BackHandler { onBack() }
+    androidx.activity.compose.BackHandler(enabled = LocalPageActive.current) { onBack() }
 
     NexioPageScaffold(
         title = title,
         onBack = onBack,
         modifier = Modifier.settingsEdgeBack(onBack),
+        isolateTopBarContent = true,
     ) { scaffoldPadding, _, _ ->
         Column(
             Modifier
@@ -90,6 +171,7 @@ internal fun SettingSubPage(title: String, subtitle: String, onBack: () -> Unit,
 @Composable
 fun ProfileScreen(repo: Repository, onBack: () -> Unit, offlinePreview: Boolean = false) {
     val ds = LocalDs.current
+    val preview = offlinePreview || BuildConfig.PREVIEW_TARGET
     val store = repo.store
     val context = LocalContext.current
     val version = remember {
@@ -103,15 +185,15 @@ fun ProfileScreen(repo: Repository, onBack: () -> Unit, offlinePreview: Boolean 
     SettingSubPage("个人信息", "账号与本机数据", onBack) {
         SectionHeader("身份")
         AccountIdentityCard(repo)
-        SettingGroup {
-            SettingOption(title = "生日祝福", subtitle = "仅保存教务返回的月日，生日当天祝福一次；不推算年龄。", detail = birthdayStatus)
+        SettingsGroup {
+            SettingsPreference(title = "生日祝福", subtitle = "仅保存教务返回的月日，生日当天祝福一次；不推算年龄。", detail = birthdayStatus)
             SettingEditor {
                 NexioActionButton(
                     if (birthdayReading) "正在读取…" else "从教务读取生日",
-                    enabled = !offlinePreview && !birthdayReading,
+                    enabled = !preview && !birthdayReading,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    if (offlinePreview) return@NexioActionButton
+                    if (preview) return@NexioActionButton
                     birthdayReading = true
                     scope.launch {
                         try {
@@ -128,22 +210,22 @@ fun ProfileScreen(repo: Repository, onBack: () -> Unit, offlinePreview: Boolean 
             }
         }
         SectionHeader("数据")
-        SettingGroup {
-            SettingOption(title = "课表来源", detail = when (store.scheduleSource) {
+        SettingsGroup {
+            SettingsPreference(title = "课表来源", detail = when (store.scheduleSource) {
                 "zf_term" -> "教务整学期"; "portal_week" -> "门户本周"; else -> "未同步"
             })
             SettingDivider()
-            SettingOption(title = "本地缓存课程", detail = "${store.loadBlocks().size} 张卡")
+            SettingsPreference(title = "本地缓存课程", detail = "${store.loadBlocks().size} 张卡")
             SettingDivider()
-            SettingOption(title = "校历", detail = store.loadCalendar()?.let { "第 ${it.week}/${it.allWeek} 周" } ?: "未同步")
+            SettingsPreference(title = "校历", detail = store.loadCalendar()?.let { "第 ${it.week}/${it.allWeek} 周" } ?: "未同步")
             SettingDivider()
-            SettingOption(
+            SettingsPreference(
                 title = "水电绑定",
                 detail = if (store.hasPowerBinding) store.powerRoomName else "未绑定",
             )
         }
         SectionHeader("隐私")
-        SettingGroup {
+        SettingsGroup {
             Text(
                 "所有数据只存本机加密存储：登录凭证、水电绑定、课表缓存。\n无自建服务器、无账号体系、无遥测；密码不落盘。",
                 fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
@@ -169,25 +251,25 @@ fun AboutScreen(repo: Repository, onBack: () -> Unit) {
     SettingSubPage("关于与更新", "版本 · 更新说明 · 数据链路", onBack) {
         val hostContext = androidx.compose.ui.platform.LocalContext.current
         SectionHeader("版本")
-        SettingGroup {
-            SettingOption(title = "作者", detail = APP_AUTHOR)
+        SettingsGroup {
+            SettingsPreference(title = "作者", detail = APP_AUTHOR)
             SettingDivider()
-            SettingOption(
+            SettingsPreference(
                 title = "项目主页",
                 subtitle = "GitHub · 源码与问题反馈",
                 onClick = { openProjectHomepage(hostContext) },
             )
             SettingDivider()
-            SettingOption(
+            SettingsPreference(
                 title = "学校官网",
                 subtitle = "广东科技学院 · gdust.edu.cn",
                 onClick = { openSchoolSite(hostContext) },
             )
             SettingDivider()
-            SettingOption(title = "当前版本", detail = "$versionName ($versionCode)")
+            SettingsPreference(title = "当前版本", detail = "$versionName ($versionCode)")
         }
         SectionHeader("本版更新")
-        SettingGroup {
+        SettingsGroup {
             Column(Modifier.padding(AppUiTokens.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 UpdateItem("纯 NexioUI + SoftGlass 重构", "全站升级为 NexioUI 折叠渐进模糊顶栏、液态玻璃底栏、弹窗与多档材质切换")
                 UpdateItem("真实学期课表", "教务学期导入按每门课的实际周次保存，分段开课、单双周、调课独立保留")
@@ -199,7 +281,7 @@ fun AboutScreen(repo: Repository, onBack: () -> Unit) {
             }
         }
         SectionHeader("数据链路")
-        SettingGroup {
+        SettingsGroup {
             Text(
                 "课表/校历/通知 → 学校门户（smart-admin-api）\n整学期课表 → 正方教务（经 WebVPN 或校内网）\n水电 → 完美校园智能水电接口\nAI 总结 → 你自填的 OpenAI 兼容端点",
                 fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
@@ -207,7 +289,7 @@ fun AboutScreen(repo: Repository, onBack: () -> Unit) {
             )
         }
         SectionHeader("第三方开源组件")
-        SettingGroup {
+        SettingsGroup {
             Column(Modifier.padding(AppUiTokens.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("NexioUI · Apache-2.0", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ds.text)
                 Text("本应用包含固定版本的 NexioUI 源码。完整许可证与 NOTICE 随应用一并提供。",

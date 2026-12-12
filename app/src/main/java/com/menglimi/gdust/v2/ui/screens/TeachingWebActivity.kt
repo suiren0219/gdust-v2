@@ -3,11 +3,8 @@ package com.menglimi.gdust.v2.ui.screens
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
-import android.content.res.Configuration
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
-import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
@@ -19,9 +16,23 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
+import com.menglimi.gdust.v2.ui.AppTheme
+import com.menglimi.gdust.v2.ui.LocalDs
 import androidx.core.content.ContextCompat
 import com.menglimi.gdust.v2.App
 import com.menglimi.gdust.v2.data.Repository
@@ -49,111 +60,56 @@ class TeachingWebActivity : ComponentActivity() {
 
     private lateinit var repo: Repository
     private lateinit var web: WebView
-    private lateinit var hostLabel: TextView
+    private var pageMessage by mutableStateOf("请先进入教务系统，再点“读取课表”。")
+    private var pageError by mutableStateOf(false)
+    private var pageProgress by mutableIntStateOf(0)
     private var pendingPermission: PermissionRequest? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         repo = (application as App).repo
         val debuggable = applicationInfo.flags and
             android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)
 
-        val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val shellBackgroundColor = (if (dark) 0xFF0E0E10 else 0xFFF7F7F7).toInt()
-        val shellTextColor = (if (dark) 0xFFF2F2F7 else 0xFF000000).toInt()
-        val secondary = (if (dark) 0x9EFFFFFF else 0xFF666666).toInt()
-        val accent = (if (dark) 0xFF7AB0FF else 0xFF3482FF).toInt()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(shellBackgroundColor)
-        }
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            setBackgroundColor(shellBackgroundColor)
-        }
-        val back = TextView(this).apply {
-            text = "‹"
-            contentDescription = "返回"
-            textSize = 30f
-            setTextColor(shellTextColor)
-            gravity = Gravity.CENTER
-            minHeight = dp(48)
-            minWidth = dp(48)
-            setOnClickListener { finishWithResult(RESULT_CANCELED) }
-        }
-        hostLabel = TextView(this).apply {
-            textSize = 13f
-            setTextColor(secondary)
-            setPadding(dp(16), 0, dp(16), dp(12))
-        }
-        val portal = TextView(this).apply {
-            text = "门户"
-            textSize = 15f
-            setTextColor(shellTextColor)
-            gravity = Gravity.CENTER
-            minHeight = dp(48)
-            minWidth = dp(48)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setOnClickListener { web.loadUrl(PORTAL_ENTRY) }
-        }
-        val vpn = TextView(this).apply {
-            text = "WebVPN"
-            textSize = 15f
-            setTextColor(shellTextColor)
-            gravity = Gravity.CENTER
-            minHeight = dp(48)
-            minWidth = dp(48)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setOnClickListener { web.loadUrl(VPN_LOGIN) }
-        }
-        val read = TextView(this).apply {
-            text = "读取课表"
-            textSize = 15f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            minHeight = dp(48)
-            minWidth = dp(48)
-            setPadding(dp(8), dp(8), 0, dp(8))
-            setTextColor(accent)
-            setOnClickListener { tryRead() }
-        }
-        bar.addView(back)
-        bar.addView(portal, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(vpn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(read, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
-        root.addView(
-            bar,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ),
-        )
-
-        root.addView(
-            hostLabel,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-        )
-        androidx.core.view.WindowCompat.getInsetsController(window, root).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
-        }
-
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         web = WebView(this)
         configure(web)
-        root.addView(
-            web,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
-        )
+        val toolbar = ComposeView(this).apply {
+            setContent {
+                AppTheme {
+                    val ds = LocalDs.current
+                    SideEffect {
+                        root.setBackgroundColor(ds.bg.toArgb())
+                        web.setBackgroundColor(ds.bg.toArgb())
+                    }
+                    CampusWebToolbar(
+                        title = "教务网页登录", message = pageMessage, error = pageError,
+                        progress = pageProgress,
+                        onBack = { if (web.canGoBack()) web.goBack() else finishWithResult(RESULT_CANCELED) },
+                        onReload = { web.reload() }, onClose = { finishWithResult(RESULT_CANCELED) },
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SettingActionText("门户", modifier = Modifier.weight(1f), onClick = { web.loadUrl(PORTAL_ENTRY) })
+                            SettingActionText("WebVPN", modifier = Modifier.weight(1f), onClick = { web.loadUrl(VPN_LOGIN) })
+                        }
+                        NexioActionButton("读取课表", modifier = Modifier.fillMaxWidth(), onClick = ::tryRead)
+                    }
+                }
+            }
+        }
+        root.addView(campusWebToolbarContainer(this, toolbar),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
 
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(
                 androidx.core.view.WindowInsetsCompat.Type.systemBars() or
-                    androidx.core.view.WindowInsetsCompat.Type.displayCutout(),
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout() or
+                    androidx.core.view.WindowInsetsCompat.Type.ime(),
             )
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
@@ -193,9 +149,9 @@ class TeachingWebActivity : ComponentActivity() {
             }
 
             "portal.gdust.edu.cn" ->
-                hostLabel.text = "还在学校门户：请先点进「教务系统」，再点读取"
+                pageMessage = "还在学校门户：请先点进「教务系统」，再点读取"
 
-            else -> hostLabel.text = "请在教务系统页面点读取（当前：$host）"
+            else -> pageMessage = "请在教务系统页面点读取（当前：$host）"
         }
     }
 
@@ -205,8 +161,6 @@ class TeachingWebActivity : ComponentActivity() {
         uri.scheme in listOf("https", "http") &&
             (host == "gdust.edu.cn" || host.endsWith(".gdust.edu.cn") || host == "172.16.254.1")
     }.getOrDefault(false)
-
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configure(web: WebView) {
@@ -228,6 +182,12 @@ class TeachingWebActivity : ComponentActivity() {
         web.settings.allowContentAccess = false
 
         web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                pageError = false
+                pageProgress = 0
+                pageMessage = "正在加载 ${Uri.parse(url).host.orEmpty()}…"
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 // 门户二级页、钉钉授权页、SSO 跳转都允许继续
                 val scheme = request.url.scheme.orEmpty().lowercase()
@@ -238,13 +198,15 @@ class TeachingWebActivity : ComponentActivity() {
                         android.content.Intent(android.content.Intent.ACTION_VIEW, request.url),
                     )
                 }
-                hostLabel.text = "已用系统打开 $scheme 链接，返回本页继续"
+                pageMessage = "已用系统打开 $scheme 链接，返回本页继续"
                 return true
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                pageProgress = 100
+                if (pageError) return
                 val host = runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("")
-                hostLabel.text = host
+                pageMessage = host
                 android.util.Log.i("TeachWeb", "onPageFinished $url")
                 // 页面真正进入正方教务后记住入口；Cookie 由 CookieManager 自己持久化
                 if (url.contains("/kbcx/")) runCatching { repo.store.saveWebImport(url) }
@@ -253,7 +215,7 @@ class TeachingWebActivity : ComponentActivity() {
                     "(document.body&&document.body.innerText||'').slice(0,400)",
                 ) { text ->
                     if (text != null && (text.contains("拒绝登录") || text.contains("校园网"))) {
-                        hostLabel.text = "WebVPN 拒绝校园网 IP（学校策略）：请点「门户」从门户进入教务"
+                        pageMessage = "WebVPN 拒绝校园网 IP（学校策略）：请点「门户」从门户进入教务"
                     }
                 }
             }
@@ -264,7 +226,9 @@ class TeachingWebActivity : ComponentActivity() {
                 error: android.net.http.SslError,
             ) {
                 handler.cancel()
-                hostLabel.text = "页面证书验证失败，已停止加载，请联系学校检查证书"
+                pageError = true
+                pageProgress = 100
+                pageMessage = "页面证书验证失败，已停止加载，请联系学校检查证书"
             }
 
             override fun onReceivedError(
@@ -273,7 +237,11 @@ class TeachingWebActivity : ComponentActivity() {
                 error: WebResourceError,
             ) {
                 android.util.Log.w("TeachWeb", "onReceivedError ${error.errorCode} ${request.url}")
-                if (request.isForMainFrame) hostLabel.text = "页面加载失败：${error.description}"
+                if (request.isForMainFrame) {
+                    pageError = true
+                    pageProgress = 100
+                    pageMessage = "页面加载失败，请检查网络后刷新。"
+                }
             }
 
             override fun onReceivedHttpError(
@@ -282,10 +250,19 @@ class TeachingWebActivity : ComponentActivity() {
                 errorResponse: WebResourceResponse,
             ) {
                 android.util.Log.w("TeachWeb", "http ${errorResponse.statusCode} ${request.url}")
+                if (request.isForMainFrame) {
+                    pageError = true
+                    pageProgress = 100
+                    pageMessage = "页面请求失败（HTTP ${errorResponse.statusCode}），请刷新重试。"
+                }
             }
         }
 
         web.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                if (!pageError) pageProgress = newProgress.coerceIn(0, 100)
+            }
+
             override fun onPermissionRequest(request: PermissionRequest) {
                 val wantsCamera = request.resources.any {
                     it == PermissionRequest.RESOURCE_VIDEO_CAPTURE

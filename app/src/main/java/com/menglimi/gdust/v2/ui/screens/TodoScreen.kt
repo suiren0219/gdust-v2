@@ -2,9 +2,7 @@
 package com.menglimi.gdust.v2.ui.screens
 
 import android.widget.Toast
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,8 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -44,7 +43,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -68,9 +66,7 @@ import com.menglimi.gdust.v2.widget.LocalWidgetTodoId
 import androidx.compose.material3.Icon
 import com.haooz.nexioui.button.FlatIconButton
 import com.haooz.nexioui.checkbox.Checkbox
-import com.haooz.nexioui.checkbox.CheckboxDefaults
 import com.haooz.nexioui.icon.NexioIcons
-import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.icon.extended.Delete
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.overscroll.overScrollVertical
@@ -92,7 +88,6 @@ fun TodoScreen(
     onOpenAiHistory: () -> Unit = {},
 ) {
     val store = repo.store
-    val ds = LocalDs.current
     val active = LocalPageActive.current
     var items by remember(store) { mutableStateOf(store.loadTodos()) }
     var todosReady by remember(store, active) { mutableStateOf(false) }
@@ -183,9 +178,6 @@ fun TodoScreen(
                 (android.os.SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0L)
         }
     }
-    val startOfToday = java.time.Instant.ofEpochMilli(nowMs)
-        .atZone(java.time.ZoneId.systemDefault())
-        .toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     fun dismissEditor() {
         showEditor = false
         draft = ""
@@ -223,126 +215,96 @@ fun TodoScreen(
         title = "待办",
         hasBottomBar = true,
     ) { scaffoldPadding, _, _ ->
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding()
-            .overScrollVertical()
-            .scrollEndHaptic(),
-        contentPadding = PaddingValues(
-            start = nexioPagePadding(),
-            end = nexioPagePadding(),
-            top = scaffoldPadding.calculateTopPadding(),
-            bottom = scaffoldPadding.calculateBottomPadding(),
-        ),
-        verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
-    ) {
-        item(key = "todo-heading") {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("待完成 ${groups.pendingCount} · 已完成 ${groups.completed.size}",
-                    fontSize = 14.sp, color = ds.sub)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingActionText("AI 学习助手", onClick = onOpenAi, modifier = Modifier.weight(1f))
-                    SettingActionText("历史对话", onClick = onOpenAiHistory, modifier = Modifier.weight(1f))
-                }
-            }
-        }
-        item(key = "todo-input") {
-            AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                        .clickable(role = Role.Button, onClickLabel = "打开添加待办编辑器") {
-                            draftError = false
-                            showEditor = true
-                        }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("添加待办", fontSize = AppUiTokens.CardTitleSize,
-                            fontWeight = FontWeight.SemiBold, color = ds.accentText)
-                        Text("记录作业、考试或要做的事", fontSize = AppUiTokens.CaptionSize,
-                            color = ds.sub, modifier = Modifier.padding(top = 4.dp))
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .overScrollVertical()
+                .scrollEndHaptic(),
+            contentPadding = PaddingValues(
+                start = nexioPagePadding(),
+                end = nexioPagePadding(),
+                top = scaffoldPadding.calculateTopPadding(),
+                bottom = scaffoldPadding.calculateBottomPadding(),
+            ),
+            verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
+        ) {
+            item(key = "todo-heading") {
+                AppCard(Modifier.fillMaxWidth()) {
+                    SettingOption(title = "待完成 ${groups.pendingCount}", subtitle = "已完成 ${groups.completed.size} 项")
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingActionText("AI 学习助手", onClick = onOpenAi, modifier = Modifier.weight(1f))
+                        SettingActionText("历史对话", onClick = onOpenAiHistory, modifier = Modifier.weight(1f))
                     }
-                    Icon(NexioIcons.ChevronForward, contentDescription = null,
-                        tint = ds.accentText, modifier = Modifier.size(20.dp))
                 }
             }
-        }
-
-        // 考试优先独立成段（跨课程、按截止时间排序）
-        if (exams.isNotEmpty()) {
-            item(key = "head-exam") { TodoGroupHeading("考试", exams.size) }
-            items(exams, key = { "exam-${it.id}" }) { exam ->
-                TodoItemCard(exam, onToggle = { setDone(exam.id, it) }, onDelete = { deleteTodo(exam.id) },
-                    highlighted = highlightedId == exam.id)
-            }
-        }
-
-        // 课程优先分组：课程名作组头，组内有截止按时间升序、无截止垫底；
-        // 课程按「组内最早截止」排序，没截止的课靠后，无课程的归「其他」垫底。
-        byCourse.forEach { (course, courseItems) ->
-            item(key = "head-course-$course") {
-                val overdue = courseItems.count { it.dueAt in 1 until startOfToday }
-                TodoGroupHeading(
-                    title = course,
-                    count = courseItems.size,
-                    suffix = if (overdue > 0) "$overdue 项已逾期" else "",
-                )
-            }
-            items(
-                courseItems,
-                key = { "todo-${it.id}" },
-            ) { item ->
-                TodoItemCard(item, onToggle = { setDone(item.id, it) }, onDelete = { deleteTodo(item.id) },
-                    highlighted = highlightedId == item.id)
-            }
-        }
-        if (groups.pendingCount == 0) {
-            item(key = "todo-empty") {
-                TodoEmptyCard("待办都完成了", "已完成的事项保留在下方，也可以重新勾选。")
-            }
-        }
-        if (groups.completed.isNotEmpty()) {
-            item(key = "head-done") {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth()
-                        .semantics { stateDescription = if (doneExpanded) "已展开" else "已折叠" },
-                    insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                    onClick = { doneExpanded = !doneExpanded },
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("已完成  ${groups.completed.size}", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold,
-                            color = ds.text, modifier = Modifier.weight(1f).semantics { heading() })
-                        Text(if (doneExpanded) "收起" else "展开", fontSize = AppUiTokens.CaptionSize,
-                            color = ds.accentText, modifier = Modifier.padding(start = 12.dp))
-                    }
-                    Text("已完成事项可以随时恢复", fontSize = AppUiTokens.CaptionSize, lineHeight = 20.sp,
-                        color = ds.sub, modifier = Modifier.padding(top = 6.dp))
+            item(key = "todo-input") {
+                AppCard(Modifier.fillMaxWidth()) {
+                    SettingOption("添加待办", "记录作业、考试或要做的事", onClick = {
+                        draftError = false
+                        showEditor = true
+                    })
                 }
             }
-            if (doneExpanded) {
-                items(groups.completed, key = { "done-${it.id}" }) { item ->
+
+            // 考试优先独立成段（跨课程、按截止时间排序）
+            if (exams.isNotEmpty()) {
+                item(key = "head-exam") { TodoGroupHeading("考试", exams.size) }
+                items(exams, key = { "exam-${it.id}" }) { exam ->
+                    TodoItemCard(exam, onToggle = { setDone(exam.id, it) }, onDelete = { deleteTodo(exam.id) },
+                        highlighted = highlightedId == exam.id)
+                }
+            }
+
+            // 课程优先分组：课程名作组头，组内有截止按时间升序、无截止垫底；
+            // 课程按「组内最早截止」排序，没截止的课靠后，无课程的归「其他」垫底。
+            byCourse.forEach { (course, courseItems) ->
+                item(key = "head-course-$course") {
+                    val overdue = courseItems.count { it.dueAt in 1 until nowMs }
+                    TodoGroupHeading(
+                        title = course,
+                        count = courseItems.size,
+                        suffix = if (overdue > 0) "$overdue 项已逾期" else "",
+                    )
+                }
+                items(
+                    courseItems,
+                    key = { "todo-${it.id}" },
+                ) { item ->
                     TodoItemCard(item, onToggle = { setDone(item.id, it) }, onDelete = { deleteTodo(item.id) },
                         highlighted = highlightedId == item.id)
                 }
-                item(key = "clear-done") {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                        onClick = { items = store.updateTodos { c -> c.filterNot { it.done } } },
-                    ) {
-                        Text("清理已完成", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
-                        Text("删除 ${groups.completed.size} 项已完成事项", fontSize = AppUiTokens.CaptionSize, lineHeight = 20.sp,
-                            color = ds.sub, modifier = Modifier.padding(top = 6.dp))
+            }
+            if (groups.pendingCount == 0) {
+                item(key = "todo-empty") {
+                    TodoEmptyCard("待办都完成了", "已完成的事项保留在下方，也可以重新勾选。")
+                }
+            }
+            if (groups.completed.isNotEmpty()) {
+                item(key = "head-done") {
+                    AppCard(Modifier.fillMaxWidth()
+                        .semantics { stateDescription = if (doneExpanded) "已展开" else "已折叠" }) {
+                        SettingOption("已完成 ${groups.completed.size}", "已完成事项可以随时恢复",
+                            detail = if (doneExpanded) "收起" else "展开",
+                            onClick = { doneExpanded = !doneExpanded })
+                    }
+                }
+                if (doneExpanded) {
+                    items(groups.completed, key = { "done-${it.id}" }) { item ->
+                        TodoItemCard(item, onToggle = { setDone(item.id, it) }, onDelete = { deleteTodo(item.id) },
+                            highlighted = highlightedId == item.id)
+                    }
+                    item(key = "clear-done") {
+                        AppCard(Modifier.fillMaxWidth()) {
+                            SettingOption("清理已完成", "删除 ${groups.completed.size} 项已完成事项", danger = true,
+                                onClick = { items = store.updateTodos { current -> current.filterNot { it.done } } })
+                        }
                     }
                 }
             }
         }
-    }
     }
     TodoEditorDialog(
         show = showEditor && active,
@@ -428,97 +390,56 @@ private fun TodoGroupHeading(title: String, count: Int, suffix: String = "") {
 @Composable
 private fun TodoItemCard(item: Todo, onToggle: (Boolean) -> Unit, onDelete: () -> Unit, highlighted: Boolean = false) {
     val ds = LocalDs.current
-    val toggleInteraction = remember { MutableInteractionSource() }
-    val togglePressed by toggleInteraction.collectIsPressedAsState()
-    val deleteInteraction = remember { MutableInteractionSource() }
-    val deletePressed by deleteInteraction.collectIsPressedAsState()
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = AppUiTokens.CardCorner,
-        insideMargin = PaddingValues(AppUiTokens.CardPadding),
-    ) {
-        val label = when (item.kind) {
-            TodoKind.EXAM -> "考试"
-            TodoKind.HOMEWORK -> "作业"
-            TodoKind.GENERAL -> "事项"
-        }
-        Column(
-            Modifier.fillMaxWidth()
-                .toggleable(
-                    value = item.done,
-                    interactionSource = toggleInteraction,
-                    indication = null,
-                    role = Role.Checkbox,
-                    onValueChange = onToggle,
-                )
-                .semantics { stateDescription = if (item.done) "已完成" else "待完成" },
-        ) {
-            Text(
-                buildList {
-                    add(label)
-                    if (item.course.isNotBlank()) add(item.course)
-                }.joinToString(" · "),
-                fontSize = AppUiTokens.CaptionSize,
-                lineHeight = 20.sp,
-                color = if (highlighted || togglePressed) ds.accentText else ds.sub,
-            )
-            Text(item.text, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
-                color = ds.text, textDecoration = if (item.done) TextDecoration.LineThrough else null,
-                modifier = Modifier.padding(top = 8.dp))
-            Text(
-                text = if (item.dueAt > 0L) "${if (item.kind == TodoKind.EXAM) "考试时间" else "截止"} · ${dueFormat.format(Date(item.dueAt))}"
-                else "未设置截止时间",
-                fontSize = 14.sp,
-                lineHeight = 21.sp,
-                color = if (item.dueAt > 0L) ds.text else ds.sub,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp),
+    val haptic = LocalHapticFeedback.current
+    val overdue = !item.done && item.dueAt in 1 until System.currentTimeMillis()
+    val label = when (item.kind) {
+        TodoKind.EXAM -> "考试"
+        TodoKind.HOMEWORK -> "作业"
+        TodoKind.GENERAL -> "事项"
+    }
+    AppCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().background(ds.card).padding(AppUiTokens.CardPadding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                Modifier.weight(1f).heightIn(min = 48.dp)
-                    .toggleable(
-                        value = item.done,
-                        interactionSource = toggleInteraction,
-                        indication = null,
-                        role = Role.Checkbox,
-                        onValueChange = onToggle,
-                    )
-                    .semantics {
-                        contentDescription = if (item.done) "恢复待办：${item.text}" else "完成待办：${item.text}"
-                        stateDescription = if (item.done) "已完成" else "待完成"
-                    },
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.weight(1f).heightIn(min = 48.dp)
+                .toggleable(value = item.done, role = Role.Checkbox, onValueChange = {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onToggle(it)
+                })
+                .semantics {
+                    contentDescription = if (item.done) "恢复待办：${item.text}" else "完成待办：${item.text}"
+                    stateDescription = if (item.done) "已完成" else "待完成"
+                },
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                // 交互由外层负责；关闭控件自身按压缩放，并保持正常的状态颜色。
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Checkbox(
                     state = if (item.done) ToggleableState.On else ToggleableState.Off,
                     onClick = null,
-                    enabled = false,
-                    colors = CheckboxDefaults.colors(
-                        disabledCheckedBackgroundColor = ds.accent,
-                        disabledCheckedForegroundColor = ds.card,
-                        disabledUncheckedBackgroundColor = ds.sub.copy(alpha = 0.18f).compositeOver(ds.card),
-                        disabledUncheckedForegroundColor = ds.sub,
-                    ),
-                    modifier = Modifier.clearAndSetSemantics { },
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
-                Text(if (item.done) "已完成" else "标记完成", fontSize = AppUiTokens.CaptionSize, color = ds.sub)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(listOf(label, item.course).filter { it.isNotBlank() }.joinToString(" · "),
+                        fontSize = AppUiTokens.CaptionSize, color = if (highlighted) ds.accentText else ds.sub)
+                    Text(item.text, fontSize = AppUiTokens.CardTitleSize, lineHeight = 24.sp,
+                        fontWeight = FontWeight.Medium, color = ds.text,
+                        textDecoration = if (item.done) TextDecoration.LineThrough else null)
+                    Text(if (item.done) "已完成 · 点按恢复" else if (highlighted) "已定位此待办" else "点按标记完成",
+                        fontSize = AppUiTokens.CaptionSize, color = if (highlighted) ds.accentText else ds.sub)
+                }
             }
-            FlatIconButton(
-                onClick = onDelete,
-                minWidth = 44.dp,
-                minHeight = 44.dp,
-                modifier = Modifier.semantics { contentDescription = "删除待办：${item.text}" },
-            ) {
-                Icon(NexioIcons.Delete, contentDescription = null, tint = ds.sub, modifier = Modifier.size(22.dp))
+            FlatIconButton(onClick = onDelete, minWidth = 44.dp, minHeight = 44.dp,
+                modifier = Modifier.semantics { contentDescription = "删除待办：${item.text}" }) {
+                Icon(NexioIcons.Delete, null, Modifier.size(22.dp), tint = ds.sub)
             }
         }
+        Text(
+            text = if (item.dueAt <= 0L) "未设置截止时间" else
+                "${if (overdue) "已逾期 · " else ""}${if (item.kind == TodoKind.EXAM) "考试时间" else "截止"} · ${dueFormat.format(Date(item.dueAt))}",
+            fontSize = 14.sp, lineHeight = 21.sp,
+            color = if (overdue) ds.danger else ds.sub,
+            modifier = Modifier.fillMaxWidth().background(ds.card)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        )
     }
 }
 

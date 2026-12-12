@@ -1,21 +1,16 @@
 package com.menglimi.gdust.v2.widget
 
 import android.content.Context
-import android.graphics.Paint
-import android.graphics.Typeface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
-import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.cornerRadius
-import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -27,24 +22,15 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
-import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
+import com.menglimi.gdust.v2.widget.WidgetStyle.Type
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-// Nexio 宿舍电费数值卡：整卡进入电量页，不显示状态环或容量百分比。
+// Nexio 宿舍电量数值卡：整卡进入电量页，不显示状态环或容量百分比。
 class PowerWidget : GdustGlanceWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent {
-            GlanceTheme {
-                RefreshAware {
-                    PowerCard(WidgetDataSource.load(LocalContext.current))
-                }
-            }
-        }
+        provideWidget { PowerCard(WidgetDataSource.load(LocalContext.current)) }
     }
 }
 
@@ -64,7 +50,7 @@ class PowerRangeToggleAction : ActionCallback {
 
 private val POWER_UPDATED_FORMAT = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
-private data class PowerContent(
+internal data class PowerContent(
     val value: String,
     val status: String,
     val room: String,
@@ -110,213 +96,131 @@ private fun powerContent(data: WidgetData): PowerContent {
     )
 }
 
-private fun powerColor(value: Color): ColorProvider = c(value, value)
-private fun powerTitle(dark: Boolean): ColorProvider = powerColor(
-    if (dark) Color(0x80FFFFFF) else Color(0x99000000),
-)
-private fun powerCaption(dark: Boolean): ColorProvider = powerColor(
-    if (dark) Color(0x66FFFFFF) else Color(0x66000000),
-)
-private fun powerRoomColor(dark: Boolean): ColorProvider = powerColor(
-    if (dark) Color(0xE6FFFFFF) else Color.Black,
-)
-private fun powerAccent(dark: Boolean): ColorProvider = powerColor(Color(WidgetStyle.accent(dark)))
-private fun powerDanger(dark: Boolean): ColorProvider = powerColor(Color(WidgetStyle.danger(dark)))
-private fun powerStatusBackground(dark: Boolean, low: Boolean): ColorProvider = powerColor(when {
-    low && dark -> Color(0x33F12522)
-    low -> Color(0x24E94634)
-    dark -> Color(0xFF2B3B54)
-    else -> Color(0xFFEAF2FF)
-})
+internal data class PowerPill(val text: String, val width: Float, val height: Float, val padding: Float)
 
-/** 电量卡固定 12dp 内边距；数字预算扣除单位，测量完整小数后再调整核心字号。 */
-private class PowerMetrics(context: Context, val width: Float, val height: Float) {
-    val scale = context.resources.configuration.fontScale.takeIf { it.isFinite() && it > 0f }
-        ?.coerceAtLeast(1f) ?: 1f
-    private val density = context.resources.displayMetrics.density
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
-
-    fun line(sp: Float): Float = sp * scale * 1.3f
-
-    fun textWidth(text: String, sp: Float): Float {
-        paint.textSize = sp * scale * density
-        return paint.measureText(text) / density
-    }
-
-    fun number(value: String, availableWidth: Float, availableHeight: Float): WidgetPresentation.Metric {
-        val measuredWidth = textWidth(value, 34f).coerceAtLeast(1f)
-        val measuredHeight = maxOf(line(34f), (paint.fontMetrics.bottom - paint.fontMetrics.top) / density)
-        val ratio = minOf(1f, (availableWidth - 1f).coerceAtLeast(1f) / measuredWidth,
-            availableHeight.coerceAtLeast(1f) / measuredHeight.coerceAtLeast(1f))
-        return WidgetPresentation.Metric(value, (34f * ratio).coerceAtLeast(1f))
-    }
-
-    fun pillWidth(text: String): Float = minOf(width, textWidth(text, 11f) + 15f)
-
-    fun pillPadding(text: String): Float {
-        val glyphWidth = text.maxOfOrNull { textWidth(it.toString(), 11f) } ?: 0f
-        return minOf(7f, ((pillWidth(text) - glyphWidth - 1f) / 2f).coerceAtLeast(0f))
-    }
-
-    fun pillLines(text: String): Int {
-        val available = (pillWidth(text) - pillPadding(text) * 2f).coerceAtLeast(1f)
-        var lines = 1
-        var used = 0f
-        text.forEach {
-            val glyphWidth = textWidth(it.toString(), 11f)
-            if (used > 0f && used + glyphWidth > available) {
-                lines++
-                used = glyphWidth
-            } else used += glyphWidth
-        }
-        return lines
-    }
-
-    fun pillHeight(text: String): Float = line(11f) * pillLines(text) + 4f
+internal fun powerPill(content: PowerContent, measure: WidgetMeasure, maxWidth: Float): PowerPill {
+    val padding = if (maxWidth < 60f * measure.scale) 3f else 7f
+    val width = minOf(maxWidth, measure.textWidth(content.status, Type.caption, true) + padding * 2f + 1f)
+    val text = measure.wrap(content.status, Type.caption, width - padding * 2f, true)
+    return PowerPill(text, width, measure.line(Type.caption) * text.lines().size + 4f, padding)
 }
 
 @Composable
 private fun PowerCard(data: WidgetData) {
-    val context = LocalContext.current
-    val size = LocalSize.current
-    val metrics = PowerMetrics(context, (size.width.value - 24f).coerceAtLeast(1f),
-        (size.height.value - 24f).coerceAtLeast(1f))
-    val dark = WidgetStyle.isDark(context)
-    val content = powerContent(data).let {
-        if (metrics.textWidth(it.status, 11f) + 15f <= metrics.width) it
-        else it.copy(status = when (it.status) {
-            "未绑定" -> "未绑"
-            "待查询" -> "待查"
-            "旧读数" -> "旧读"
-            "待核实" -> "待核"
-            else -> it.status
-        })
-    }
-    SolidCard(
-        openTab = 2,
-        padding = 12.dp,
-        backgroundColor = if (dark) WidgetStyle.POWER_CARD_DARK else WidgetStyle.CARD_LIGHT,
-    ) {
-        if (WidgetPresentation.shapeOf(size.width, size.height) == WidgetPresentation.Shape.ROW) {
-            PowerRow(content, metrics, dark)
-        } else {
-            PowerVertical(content, metrics, dark)
-        }
+    val layout = widgetLayout()
+    val measure = widgetMeasure()
+    val dark = dark()
+    val content = powerContent(data)
+    val row = layout.shape == WidgetPresentation.Shape.ROW
+    val pill = powerPill(content, measure, if (row) measure.width / 3f else measure.width)
+    SolidCard(openTab = 2, backgroundColor = if (dark) WidgetStyle.POWER_CARD_DARK else WidgetStyle.CARD_LIGHT) {
+        if (row) PowerRow(content, measure, pill, dark) else PowerVertical(content, measure, pill, dark)
     }
 }
 
-/** 2×2 复制标题/胶囊与底对齐大读数；1×2、1×4 仅收减标题和详情。 */
-@Composable
-private fun PowerVertical(content: PowerContent, metrics: PowerMetrics, dark: Boolean) {
-    val title = if (metrics.width >= 120f * metrics.scale) "宿舍电费" else "电费"
-    val inlineHeader = metrics.textWidth(title, 13f) + metrics.pillWidth(content.status) + 6f <= metrics.width
-    val fullHeaderHeight = if (inlineHeader) maxOf(metrics.line(13f), metrics.pillHeight(content.status))
-        else metrics.line(13f) + 6f + metrics.pillHeight(content.status)
-    val unitWidth = metrics.textWidth("度", 13f) + 4f
-    val wantsStackedUnit = metrics.width < metrics.textWidth(content.value, 34f) + unitWidth + 1f
-    val showUnit = !wantsStackedUnit || metrics.height >=
-        metrics.pillHeight(content.status) + metrics.line(34f) + metrics.line(13f) + 4f
-    val stackedUnit = wantsStackedUnit && showUnit
-    val unitHeight = if (stackedUnit) metrics.line(13f) else 0f
-    val showTitle = metrics.height >= fullHeaderHeight + metrics.line(34f) + unitHeight + 4f
-    val headerHeight = if (showTitle) fullHeaderHeight else metrics.pillHeight(content.status)
-    val bodyHeight = metrics.height - headerHeight - 4f
-    val valueHeight = metrics.line(34f) + unitHeight
-    val showUpdated = bodyHeight >= valueHeight + metrics.line(11f) + 2f
-    val showRoom = showUpdated && bodyHeight >= valueHeight + metrics.line(11f) + 2f + metrics.line(13f) + 8f
-    val metric = metrics.number(content.value,
-        metrics.width - if (showUnit && !stackedUnit) unitWidth else 0f,
-        bodyHeight - unitHeight - (if (showUpdated) metrics.line(11f) + 2f else 0f) -
-            (if (showRoom) metrics.line(13f) + 8f else 0f))
+internal data class PowerVerticalPlan(
+    val title: String, val inlineHeader: Boolean, val inlineUnit: Boolean,
+    val showTitle: Boolean, val showStatus: Boolean, val showUpdated: Boolean, val showRoom: Boolean,
+    val metric: WidgetPresentation.Metric, val room: String, val updated: String, val usedHeight: Float,
+)
 
-    Column(modifier = GlanceModifier.fillMaxSize()) {
-        if (showTitle && inlineHeader) {
-            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                WText(title, 13.sp, true, powerTitle(dark), modifier = GlanceModifier.defaultWeight())
-                PowerStatusPill(content, metrics, dark)
+internal fun powerVerticalPlan(content: PowerContent, measure: WidgetMeasure, pill: PowerPill): PowerVerticalPlan {
+    val title = if (measure.width >= 120f * measure.scale) "宿舍电量" else "电量"
+    val inlineHeader = measure.textWidth(title, Type.title, true) + pill.width + 8f <= measure.width
+    val fullHeader = if (inlineHeader) maxOf(measure.line(Type.title), pill.height) else measure.line(Type.title) + 4f + pill.height
+    val inlineUnit = measure.width >= measure.textWidth(content.value, Type.number, true) + measure.textWidth("度", Type.label) + 4f
+    val unitWidth = if (inlineUnit) measure.textWidth("度", Type.label) + 4f else 0f
+    val unitHeight = if (inlineUnit) 0f else measure.line(Type.label)
+    val valueWidth = measure.width - unitWidth
+    val minimumNumber = measure.wrap(content.value, Type.caption, valueWidth, true)
+    val minimumCore = measure.line(Type.caption) * minimumNumber.lines().size + unitHeight
+    val preferred = measure.number(content.value, valueWidth, measure.height - unitHeight)
+    val preferredCore = measure.line(preferred.sizeSp) * preferred.text.lines().size + unitHeight
+    val showStatus = measure.height >= pill.height + 8f + minimumCore
+    val showTitle = showStatus && measure.height >= fullHeader + 8f + preferredCore
+    val header = if (showTitle) fullHeader + 8f else if (showStatus) pill.height + 8f else 0f
+    val updated = measure.wrap(content.updated, Type.caption)
+    val updatedHeight = measure.line(Type.caption) * updated.lines().size + 2f
+    val room = measure.wrap(content.room, Type.label, bold = true)
+    val roomHeight = measure.line(Type.label) * room.lines().size + 8f
+    val showUpdated = measure.height >= header + preferredCore + updatedHeight
+    val showRoom = showUpdated && measure.height >= header + preferredCore + updatedHeight + roomHeight
+    val detailHeight = (if (showUpdated) updatedHeight else 0f) + (if (showRoom) roomHeight else 0f)
+    val metric = measure.number(content.value, valueWidth, measure.height - header - detailHeight - unitHeight)
+    return PowerVerticalPlan(title, inlineHeader, inlineUnit, showTitle, showStatus, showUpdated, showRoom,
+        metric, room, updated, header + measure.line(metric.sizeSp) * metric.text.lines().size + unitHeight + detailHeight)
+}
+
+/** 窄卡优先完整读数与单位，状态、标题和详情仅占用剩余高度。 */
+@Composable
+private fun PowerVertical(content: PowerContent, measure: WidgetMeasure, pill: PowerPill, dark: Boolean) {
+    val plan = powerVerticalPlan(content, measure, pill)
+    Column(GlanceModifier.fillMaxSize()) {
+        if (plan.showTitle && plan.inlineHeader) {
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                WText(plan.title, Type.title.sp, true, subColor(dark), modifier = GlanceModifier.defaultWeight())
+                PowerStatusPill(content, pill, dark)
             }
-        } else {
-            if (showTitle) {
-                WText(title, 13.sp, true, powerTitle(dark))
-                Spacer(GlanceModifier.height(6.dp))
-            }
-            PowerStatusPill(content, metrics, dark)
+        } else if (plan.showStatus) {
+            if (plan.showTitle) WText(plan.title, Type.title.sp, true, subColor(dark), modifier = GlanceModifier.padding(bottom = 4.dp))
+            PowerStatusPill(content, pill, dark)
         }
-        Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
-            Spacer(GlanceModifier.defaultWeight())
-            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                WText(metric.text, metric.sizeSp.sp, true, powerValueColor(content, dark))
-                if (showUnit && !stackedUnit) PowerUnit(dark)
-            }
-            if (stackedUnit) WText("度", 13.sp, false, powerTitle(dark))
-            if (showRoom) {
-                Text(content.room,
-                    modifier = GlanceModifier.fillMaxWidth().padding(top = 8.dp),
-                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = powerRoomColor(dark)),
-                    maxLines = 1)
-            }
-            if (showUpdated) {
-                WText(content.updated, 11.sp, false, powerCaption(dark),
-                    modifier = GlanceModifier.fillMaxWidth().padding(top = 2.dp))
-            }
-        }
+        if (plan.showStatus) Spacer(GlanceModifier.height(8.dp))
+        Spacer(GlanceModifier.defaultWeight())
+        PowerValue(content, plan.metric, dark, plan.inlineUnit)
+        if (!plan.inlineUnit) WText("度", Type.label.sp, false, subColor(dark))
+        if (plan.showRoom) WText(plan.room, Type.label.sp, true, textColor(dark), maxLines = plan.room.lines().size,
+            modifier = GlanceModifier.fillMaxWidth().padding(top = 8.dp))
+        if (plan.showUpdated) WText(plan.updated, Type.caption.sp, false, mutedColor(dark), maxLines = plan.updated.lines().size,
+            modifier = GlanceModifier.fillMaxWidth().padding(top = 2.dp))
     }
 }
 
-/** 4×1 保留完整读数和状态，空间允许时再展示标题与采样时间。 */
+/** 横条共享同一读数和状态胶囊，详情仅在宽度与高度都足够时展示。 */
 @Composable
-private fun PowerRow(content: PowerContent, metrics: PowerMetrics, dark: Boolean) {
-    val unitWidth = metrics.textWidth("度", 13f) + 4f
-    val pillWidth = metrics.pillWidth(content.status)
-    val valueWidth = metrics.textWidth(content.value, 34f) + unitWidth + 1f
-    val showInfo = metrics.width >= valueWidth + pillWidth + 16f + 80f * metrics.scale
-    val infoWidth = if (showInfo) minOf(120f * metrics.scale, metrics.width - valueWidth - pillWidth - 16f) else 0f
-    val numberArea = metrics.width - pillWidth - 8f - (if (showInfo) infoWidth + 8f else 0f)
-    val showUnit = numberArea >= metrics.textWidth(content.value, 13f) + unitWidth + 1f &&
-        metrics.height >= metrics.line(13f) + 4f
-    val numberWidth = numberArea - if (showUnit) unitWidth else 0f
-    val metric = metrics.number(content.value, numberWidth, metrics.height)
-    Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+private fun PowerRow(content: PowerContent, measure: WidgetMeasure, pill: PowerPill, dark: Boolean) {
+    val unitWidth = measure.textWidth("度", Type.label) + 4f
+    val valueWidth = measure.textWidth(content.value, Type.number, true) + unitWidth + 1f
+    val infoWidth = measure.width - valueWidth - pill.width - 16f
+    val showInfo = infoWidth >= 100f * measure.scale
+    val numberWidth = measure.width - pill.width - 8f - unitWidth - if (showInfo) infoWidth + 8f else 0f
+    val metric = measure.number(content.value, numberWidth, measure.height)
+    Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
         if (showInfo) {
-            Column(modifier = GlanceModifier.width(infoWidth.dp)) {
-                WText("宿舍电费", 13.sp, true, powerTitle(dark))
-                if (metrics.height >= metrics.line(13f) + metrics.line(11f) + 2f) {
-                    WText(content.updated, 11.sp, false, powerCaption(dark), modifier = GlanceModifier.padding(top = 2.dp))
-                }
+            Column(GlanceModifier.width(infoWidth.dp)) {
+                WText("宿舍电量", Type.title.sp, true, subColor(dark))
+                val updated = measure.wrap(content.updated, Type.caption, infoWidth)
+                if (measure.height >= measure.line(Type.title) + measure.line(Type.caption) * updated.lines().size + 2f)
+                    WText(updated, Type.caption.sp, false, mutedColor(dark), maxLines = updated.lines().size,
+                        modifier = GlanceModifier.padding(top = 2.dp))
             }
             Spacer(GlanceModifier.width(8.dp))
         }
-        Row(modifier = GlanceModifier.defaultWeight(), verticalAlignment = Alignment.Bottom) {
-            WText(metric.text, metric.sizeSp.sp, true, powerValueColor(content, dark))
-            if (showUnit) PowerUnit(dark)
-        }
+        Box(GlanceModifier.defaultWeight()) { PowerValue(content, metric, dark, inlineUnit = true) }
         Spacer(GlanceModifier.width(8.dp))
-        PowerStatusPill(content, metrics, dark)
+        PowerStatusPill(content, pill, dark)
     }
 }
 
-private fun powerValueColor(content: PowerContent, dark: Boolean): ColorProvider = when {
-    content.low -> powerDanger(dark)
-    content.hasReading -> powerAccent(dark)
-    else -> powerTitle(dark)
+@Composable
+private fun PowerValue(content: PowerContent, metric: WidgetPresentation.Metric, dark: Boolean, inlineUnit: Boolean) {
+    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        WText(metric.text, metric.sizeSp.sp, true, when {
+            content.low -> dangerColor()
+            content.hasReading -> accentFg(dark)
+            else -> subColor(dark)
+        }, maxLines = metric.text.lines().size)
+        if (inlineUnit) WText("度", Type.label.sp, false, subColor(dark), modifier = GlanceModifier.padding(start = 4.dp, bottom = 2.dp))
+    }
 }
 
 @Composable
-private fun PowerUnit(dark: Boolean) {
-    WText("度", 13.sp, false, powerTitle(dark), modifier = GlanceModifier.padding(start = 4.dp, bottom = 4.dp))
-}
-
-@Composable
-private fun PowerStatusPill(content: PowerContent, metrics: PowerMetrics, dark: Boolean) {
-    Box(
-        modifier = GlanceModifier.width(metrics.pillWidth(content.status).dp)
-            .background(powerStatusBackground(dark, content.low))
-            .cornerRadius(99.dp)
-            .padding(horizontal = metrics.pillPadding(content.status).dp, vertical = 2.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        WText(content.status, 11.sp, true, if (content.low) powerDanger(dark) else powerAccent(dark),
-            maxLines = metrics.pillLines(content.status))
+private fun PowerStatusPill(content: PowerContent, pill: PowerPill, dark: Boolean) {
+    Box(GlanceModifier.width(pill.width.dp)
+        .background(fixedColor(Color(WidgetStyle.statusBackground(dark, content.low))))
+        .cornerRadius(WidgetStyle.pillRadius).padding(horizontal = pill.padding.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center) {
+        WText(pill.text, Type.caption.sp, true, if (content.low) dangerColor() else accentFg(dark), maxLines = pill.text.lines().size)
     }
 }
 

@@ -1,11 +1,17 @@
 package com.menglimi.gdust.v2.ui.screens
 
 import android.annotation.SuppressLint
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import com.menglimi.gdust.v2.ui.AppCard
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
@@ -25,12 +31,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.lifecycleScope
@@ -55,7 +57,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.material3.Icon
 import com.google.gson.JsonParser
-import com.haooz.nexioui.button.Button
 import com.haooz.nexioui.button.FlatIconButton
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Back
@@ -140,51 +141,31 @@ class ChxWebActivity : ComponentActivity() {
                     root.setBackgroundColor(ds.bg.toArgb())
                     web.setBackgroundColor(ds.bg.toArgb())
                 }
-                Column(Modifier.fillMaxWidth().background(ds.bg)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        FlatIconButton(onClick = ::navigateBack, minWidth = 44.dp, minHeight = 44.dp) {
-                            Icon(NexioIcons.Back, "返回上一页", Modifier.size(22.dp), tint = ds.text)
-                        }
-                        Text(hostLabel, color = ds.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
-                        FlatIconButton(onClick = ::reloadPage, minWidth = 44.dp, minHeight = 44.dp) {
-                            Icon(NexioIcons.Refresh, "重新加载网页", Modifier.size(22.dp), tint = ds.text)
-                        }
-                        FlatIconButton(onClick = ::finishBrowsing, minWidth = 44.dp, minHeight = 44.dp) {
-                            Icon(NexioIcons.Close, "关闭网页", Modifier.size(22.dp), tint = ds.text)
-                        }
-                    }
-                    if (pageProgress < 100) {
-                        NexioLinearProgressIndicator(progress = pageProgress / 100f, modifier = Modifier.fillMaxWidth())
-                    }
-                    if (pageMessage.isNotBlank() || pageError != null) {
-                        Column(Modifier.fillMaxWidth().heightIn(max = 144.dp).verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Text(pageError ?: pageMessage, color = if (pageError != null) ds.danger else ds.sub,
-                                fontSize = 13.sp, lineHeight = 20.sp)
-                        }
-                    }
+                CampusWebToolbar(
+                    title = hostLabel,
+                    message = pageError ?: pageMessage,
+                    error = pageError != null,
+                    progress = pageProgress,
+                    onBack = ::navigateBack, onReload = ::reloadPage, onClose = ::finishBrowsing,
+                ) {
                     if (!logout && stopped != null) {
-                        Button(onClick = ::checkRecovery, enabled = !recoveryChecking && recoveryReady(),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Text(if (recoveryChecking) "正在检查受阻业务…" else "完成验证，检查恢复", fontSize = 14.sp)
-                        }
+                        Text("学习通读取已暂停 · 完成网页验证后检查原受阻业务，检查成功前仍保持暂停。",
+                            color = ds.danger, fontSize = 13.sp, lineHeight = 20.sp)
+                        NexioActionButton(
+                            if (recoveryChecking) "正在检查受阻业务…" else "完成验证，检查恢复",
+                            enabled = !recoveryChecking && recoveryReady(),
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = ::checkRecovery,
+                        )
                     }
                     if (!logout && (pageError != null || currentPage?.let(ChxSso::isLoginUrl) == true)) {
-                        Button(onClick = { openLogin(ChxSso.DIRECT_LOGIN) },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Text("使用学习通账号网页登录", fontSize = 14.sp)
-                        }
+                        SettingActionText("使用学习通账号网页登录", onClick = { openLogin(ChxSso.DIRECT_LOGIN) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                     }
                 }
             }
         }
         // AppTheme 内部使用 fillMaxSize；ScrollView 以不限定高度测量工具栏，避免其抢占网页高度。
-        val toolbarContainer = ScrollView(this).apply {
-            isFillViewport = false
-            addView(toolbar, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
+        val toolbarContainer = campusWebToolbarContainer(this, toolbar)
         root.addView(toolbarContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
@@ -451,6 +432,56 @@ class ChxWebActivity : ComponentActivity() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 if (!isFinishing && !isDestroyed && !mainPageFailed) pageProgress = newProgress.coerceIn(0, 100)
             }
+        }
+    }
+}
+
+/** 原生 WebView 使用余高；短屏和键盘下工具区最多占半屏并可滚动。 */
+internal fun campusWebToolbarContainer(context: Context, toolbar: ComposeView): ScrollView =
+    object : ScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val available = View.MeasureSpec.getSize(heightMeasureSpec)
+            val cap = (240 * resources.displayMetrics.density).toInt()
+            val maximum = if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.UNSPECIFIED) cap
+                else minOf(cap, available / 2)
+            super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(maximum, View.MeasureSpec.AT_MOST))
+        }
+    }.apply {
+        isFillViewport = false
+        addView(toolbar, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+@Composable
+internal fun CampusWebToolbar(
+    title: String,
+    message: String,
+    error: Boolean,
+    progress: Int,
+    onBack: () -> Unit,
+    onReload: () -> Unit,
+    onClose: () -> Unit,
+    actions: @Composable ColumnScope.() -> Unit = {},
+) {
+    val ds = LocalDs.current
+    Column(Modifier.fillMaxWidth().background(ds.bg)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlatIconButton(onClick = onBack, minWidth = 44.dp, minHeight = 44.dp) {
+                Icon(NexioIcons.Back, "返回上一页", Modifier.size(22.dp), tint = ds.text)
+            }
+            Text(title, color = ds.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+            FlatIconButton(onClick = onReload, minWidth = 44.dp, minHeight = 44.dp) {
+                Icon(NexioIcons.Refresh, "重新加载网页", Modifier.size(22.dp), tint = ds.text)
+            }
+            FlatIconButton(onClick = onClose, minWidth = 44.dp, minHeight = 44.dp) {
+                Icon(NexioIcons.Close, "关闭网页", Modifier.size(22.dp), tint = ds.text)
+            }
+        }
+        if (progress < 100) NexioLinearProgressIndicator(progress = progress / 100f, modifier = Modifier.fillMaxWidth())
+        AppCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+            insideMargin = PaddingValues(12.dp)) {
+            if (message.isNotBlank()) Text(message, color = if (error) ds.danger else ds.sub, fontSize = 13.sp, lineHeight = 20.sp)
+            actions()
         }
     }
 }

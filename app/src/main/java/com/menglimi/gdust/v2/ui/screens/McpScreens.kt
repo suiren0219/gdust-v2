@@ -7,7 +7,6 @@ import android.content.Context
 import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
-import com.haooz.nexioui.text.NexioText as Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,6 +17,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.Backup
+import com.haooz.nexioui.icon.extended.Link
+import com.haooz.nexioui.text.NexioText as Text
 import com.menglimi.gdust.v2.data.CloudMcpPrefs
 import com.menglimi.gdust.v2.data.CloudMcpRepository
 import com.menglimi.gdust.v2.data.Repository
@@ -43,7 +46,7 @@ fun McpSettingsScreen(
     if (preview) {
         SettingSubPage("MCP", "离线预览 · 本机服务与云端操作已禁用。", onBack) {
             SectionHeader("离线预览")
-            SettingGroup {
+            SettingsGroup {
                 Text("不会读取或保存 MCP 配置，不会启动本机服务，也不会发送远程请求。",
                     color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp,
                     modifier = Modifier.padding(AppUiTokens.CardPadding))
@@ -82,8 +85,9 @@ fun McpSettingsScreen(
     val back = { if (!page.confirming && !localBusy && !runtime.starting) onBack() }
     SettingSubPage("MCP", "手机本机只读服务 · 可选个人课表云", back) {
         SectionHeader("手机本机 MCP")
-        SettingGroup {
-            SettingOption("启用本机 MCP", "仅同一台手机可连接，不向局域网开放。",
+        SettingsGroup {
+            SettingsPreference("启用本机 MCP", "仅同一台手机可连接，不向局域网开放。",
+                icon = NexioIcons.Link, enabled = !localBusy && !runtime.starting && (localEnabled || !localDirty),
                 detail = when { runtime.starting -> "启动中"; runtime.running -> "运行中"; else -> "已停止" },
                 switch = localEnabled, onSwitch = { enabled ->
                     if (!localBusy && !runtime.starting && (!enabled || !localDirty)) {
@@ -99,14 +103,14 @@ fun McpSettingsScreen(
                         }
                     }
                 })
+            SettingDivider()
             SettingEditor {
                 Text("五个只读工具：按周、日期或关键词查课，读取学期与待办。没有修改课表或联网同步工具。", color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(LocalMcpService.url, color = LocalDs.current.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     SettingActionText(text = "复制", onClick = { copySensitive(context, LocalMcpService.url) })
                 }
-                Text("访问 Token（可选）", color = LocalDs.current.text, fontSize = 14.sp)
-                PrivateMcpField(token, { if (it.length <= 4096) token = it }, "不填写则不校验 Token",
+                PrivateMcpField("访问 Token", token, { if (it.length <= 4096) token = it }, "不填写则不校验 Token",
                     enabled = !localBusy && !localEnabled && !runtime.running && !runtime.starting)
                 Text("先关闭服务再修改 Token；填写后所有请求必须提供 Authorization: Bearer Token。", color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
                 NexioActionButton(if (localDirty) "保存 Token" else "Token 已保存", enabled = localDirty && !localBusy && !localEnabled && !runtime.running,
@@ -127,15 +131,15 @@ fun McpSettingsScreen(
             }
         }
         SectionHeader("个人课表云（可选）")
-        SettingGroup {
-            SettingOption("允许连接个人云", "默认关闭。开关和配置保存都不会联网；仅手动操作才发请求。",
+        SettingsGroup {
+            SettingsPreference("允许连接个人云", "默认关闭。开关和配置保存都不会联网；仅手动操作才发请求。",
+                icon = NexioIcons.Backup, accent = SettingsAccents.Purple, enabled = !page.busy,
                 switch = page.draft.enabled, onSwitch = { controller.edit(page.draft.copy(enabled = it)) })
+            SettingDivider()
             SettingEditor {
-                Text("HTTPS 地址（/mcp）", color = LocalDs.current.text, fontSize = 14.sp)
-                PrivateMcpField(page.draft.url, { if (it.length <= 2048) controller.edit(page.draft.copy(url = it)) },
-                    "https://你的个人云/mcp", !page.busy)
-                Text("Bearer Token", color = LocalDs.current.text, fontSize = 14.sp)
-                PrivateMcpField(page.draft.token, { if (it.length <= 4096) controller.edit(page.draft.copy(token = it)) },
+                PrivateMcpField("HTTPS 地址", page.draft.url, { if (it.length <= 2048) controller.edit(page.draft.copy(url = it)) },
+                    "https://你的个人云/mcp", !page.busy, secret = false)
+                PrivateMcpField("Bearer Token", page.draft.token, { if (it.length <= 4096) controller.edit(page.draft.copy(token = it)) },
                     "仅加密保存于本机，不进入备份", !page.busy)
                 McpActions {
                     NexioActionButton(if (page.dirty) "保存配置" else "已保存", !page.busy && page.dirty, Modifier.weight(1f)) { controller.save() }
@@ -143,8 +147,12 @@ fun McpSettingsScreen(
                 }
                 Text(page.error ?: page.message, color = if (page.error == null) LocalDs.current.sub else LocalDs.current.danger,
                     fontSize = 13.sp, lineHeight = 19.sp)
-                Text("上传当前课表", color = LocalDs.current.text, fontSize = 16.sp)
-                Text("先生成预览，确认后才写云端。若云端已有课表，确认会替换那一份。", color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
+            }
+        }
+        SectionHeader("上传当前课表")
+        SettingsGroup {
+            SettingsPreference("上传当前课表", "先预览再确认；确认会替换个人云已有的课表。")
+            SettingEditor {
                 NexioActionButton("预览上传", page.canRequest, Modifier.fillMaxWidth()) { controller.previewUpload() }
                 page.upload?.let { preview ->
                     Text("${preview.courseCount} 门 · 基于云端版本 ${preview.baseRevision}\n${if (preview.replaces) "确认将替换个人云已有课表" else "确认将在个人云新建课表"}",
@@ -155,8 +163,12 @@ fun McpSettingsScreen(
                         NexioActionButton("确认上传", page.canRequest, Modifier.weight(1f)) { controller.confirmUpload() }
                     }
                 }
-                Text("下载为独立课表", color = LocalDs.current.text, fontSize = 16.sp)
-                Text("确认后新建并切换一张本地课表；学校课表和已有独立课表均保留。重名自动加后缀。", color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
+            }
+        }
+        SectionHeader("下载为独立课表")
+        SettingsGroup {
+            SettingsPreference("下载为独立课表", "确认后新建并切换，原课表保留；重名自动加后缀。")
+            SettingEditor {
                 NexioActionButton("预览下载", page.canRequest, Modifier.fillMaxWidth()) { controller.previewDownload() }
                 page.download?.let { preview ->
                     Text("${preview.scheduleName} · ${preview.courseCount} 门 · 云端版本 ${preview.revision}", color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
@@ -179,18 +191,18 @@ private fun McpActions(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-private fun PrivateMcpField(value: String, onChange: (String) -> Unit, hint: String, enabled: Boolean = true) {
+private fun PrivateMcpField(label: String, value: String, onChange: (String) -> Unit, hint: String, enabled: Boolean = true, secret: Boolean = true) {
     var shown by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(shown) { if (shown) { delay(30_000); shown = false } }
     LaunchedEffect(windowFocused, enabled) { if (!windowFocused || !enabled) shown = false }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        NexioField(value, onChange, hint, modifier = Modifier.weight(1f).onFocusChanged {
+        NexioField(value, onChange, label, hint = hint, modifier = Modifier.weight(1f).onFocusChanged {
             if (focused && !it.isFocused) shown = false
             focused = it.isFocused
-        }, visual = if (shown) VisualTransformation.None else PasswordVisualTransformation(), enabled = enabled)
-        SettingActionText(text = if (shown) "隐藏" else "显示", onClick = { shown = !shown }, enabled = enabled)
+        }, visual = if (!secret || shown) VisualTransformation.None else PasswordVisualTransformation(), enabled = enabled)
+        if (secret) SettingActionText(text = if (shown) "隐藏" else "显示", onClick = { shown = !shown }, enabled = enabled)
     }
 }
 

@@ -1,16 +1,10 @@
 package com.menglimi.gdust.v2.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,13 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.menglimi.gdust.v2.BuildConfig
 import com.menglimi.gdust.v2.FileOpenState
 import com.menglimi.gdust.v2.data.CalendarScheduleSync
@@ -45,7 +33,6 @@ import com.menglimi.gdust.v2.data.CourseBlock
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.AuthFailed
 import com.menglimi.gdust.v2.data.SchoolService
-import com.menglimi.gdust.v2.data.ServiceAuthStatus
 import com.menglimi.gdust.v2.data.TeachingSyncFailure
 import com.menglimi.gdust.v2.data.isNetworkDown
 import com.menglimi.gdust.v2.data.syncFailureMessage
@@ -76,8 +63,6 @@ import com.menglimi.gdust.v2.ui.screens.GradesScreen
 import com.menglimi.gdust.v2.ui.screens.AiChatLine
 import com.menglimi.gdust.v2.ui.screens.AiChatScreen
 import com.menglimi.gdust.v2.ui.screens.AiServiceSettingsScreen
-import com.menglimi.gdust.v2.data.ChxSso
-import com.menglimi.gdust.v2.data.Notice
 import com.menglimi.gdust.v2.data.NoticeFeed
 import com.menglimi.gdust.v2.data.readId
 import androidx.compose.runtime.CompositionLocalProvider
@@ -95,27 +80,6 @@ import com.menglimi.gdust.v2.data.AppActivityLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-
-internal fun shouldShowSyncFailureDialog(
-    syncError: String?,
-    syncing: Boolean,
-    schoolLoginMessage: String?,
-    disclaimerShown: Boolean,
-    showBackgroundGuide: Boolean,
-    loginVisible: Boolean,
-    userInitiated: Boolean = true,
-): Boolean = userInitiated && syncError != null && !syncing && schoolLoginMessage == null &&
-    !disclaimerShown && !showBackgroundGuide && !loginVisible
-
-internal fun shouldShowSyncLoadingDialog(
-    syncing: Boolean,
-    syncInBackground: Boolean,
-    showWebImport: Boolean,
-    showBackgroundGuide: Boolean,
-    schoolLoginMessage: String?,
-    loginVisible: Boolean,
-): Boolean = syncing && !syncInBackground && !showWebImport && !showBackgroundGuide &&
-    schoolLoginMessage == null && !loginVisible
 
 /** 首次使用须知：说明本机直连与数据边界，确认一次即可。 */
 private const val DISCLAIMER_TEXT =
@@ -142,7 +106,6 @@ fun AppRoot(
 ) {
     if (BuildConfig.PREVIEW_TARGET) return
     val scope = rememberCoroutineScope()
-    val offlinePreview = BuildConfig.PREVIEW_TARGET
     val wallpaperState = rememberWallpaperState(repo.store)
     val rootBackdrop = rememberAppBackdrop(LocalDs.current.bg)
     LaunchedEffect(repo) { applyNexioMaterial(repo.store.uiStyle) }
@@ -178,12 +141,11 @@ fun AppRoot(
     val connections by repo.serviceConnections.collectAsState()
     val chatAccount = repo.store.jobNumber
     var aiMessagesState by remember(repo, chatAccount) {
-        mutableStateOf(if (offlinePreview) emptyList() else
-            com.menglimi.gdust.v2.ui.screens.restoreAiChat(repo.store.loadAiChatJson()))
+        mutableStateOf(com.menglimi.gdust.v2.ui.screens.restoreAiChat(repo.store.loadAiChatJson()))
     }
     var webReturnVersion by remember { mutableIntStateOf(0) }
     var schoolLoginMessage by remember { mutableStateOf<String?>(null) }
-    val publicNotices = com.menglimi.gdust.v2.data.SchoolNoticeApi()
+    val publicNotices = remember(repo) { com.menglimi.gdust.v2.data.SchoolNoticeApi() }
     val noticeAccount = repo.store.jobNumber
     val noticeFeed = remember(repo, noticeAccount, sessionVersion) {
         NoticeFeed(repo::portalSession, repo::notices, publicNotices::notices,
@@ -391,11 +353,10 @@ fun AppRoot(
     }
     // 设置页当前展开的编辑区（切风格重建时收起即可，不影响页面栈）
     val openSection = remember { mutableStateOf<String?>(null) }
-    val settingsGroup = settingsCategory
     val hasAccount = repo.store.hasSession || repo.store.casTicket.isNotBlank() || repo.hasTeachingSession()
 
     fun loadNotices(source: com.menglimi.gdust.v2.data.NoticeSource = noticeFeed.state.value.source) {
-        if (!offlinePreview) noticeFeed.refresh(scope, source)
+        noticeFeed.refresh(scope, source)
     }
 
     fun openSettings(category: String? = null) {
@@ -543,7 +504,7 @@ fun AppRoot(
     }
     LaunchedEffect(repo, resumed, resumeRevision, checked.value, schoolLogin.inProgress,
         schoolLogin.result?.requestId, automaticSchoolMaintenance) {
-        if (!resumed || !checked.value || offlinePreview || schoolLogin.inProgress || schoolLogin.result != null) return@LaunchedEffect
+        if (!resumed || !checked.value || schoolLogin.inProgress || schoolLogin.result != null) return@LaunchedEffect
         try {
             val ready = repo.maintainForegroundSessions()
             if (SchoolService.PORTAL in ready) {
@@ -631,8 +592,7 @@ fun AppRoot(
     }
 
     LaunchedEffect(sessionVersion, chatAccount) {
-        aiMessagesState = if (offlinePreview) emptyList() else
-            com.menglimi.gdust.v2.ui.screens.restoreAiChat(repo.store.loadAiChatJson())
+        aiMessagesState = com.menglimi.gdust.v2.ui.screens.restoreAiChat(repo.store.loadAiChatJson())
         aiMessages.value = aiMessagesState
         if (sessionVersion != 0L && !repo.store.hasSession) {
             noticeFeed.clear()
@@ -644,7 +604,6 @@ fun AppRoot(
     }
 
     LaunchedEffect(Unit) {
-        if (offlinePreview) return@LaunchedEffect
         // App 打开即刷新桌面小组件（课程/电量可能变了）
         runCatching {
             com.menglimi.gdust.v2.widget.WidgetRefresher.refreshAll(context)
@@ -667,7 +626,7 @@ fun AppRoot(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) {
-            Box(Modifier.fillMaxSize().layerBackdrop(rootBackdrop)) {
+            AppWallpaperBackground(wallpaperState, Modifier.layerBackdrop(rootBackdrop)) {
                 ContinuousPageHost(
                     retainedKeys = buildSet {
                         if (loggedIn.value || tab.intValue == 4) add("main")
@@ -676,7 +635,7 @@ fun AppRoot(
                         if (showChxEntry) add("chx_entry")
                     },
                     resetKey = chatAccount,
-                    wallpaperState = wallpaperState,
+                    backgroundColor = Color.Transparent,
                     targetState = when {
                         !checked.value -> "loading"
                         showBackgroundGuide && !disclaimerShown -> "background_guide"
@@ -702,209 +661,202 @@ fun AppRoot(
                         else -> "main"
                     },
                 ) { state ->
-                    AppWallpaperBackground(wallpaperState) {
-        when (state) {
-            "background_guide" -> BackgroundAccessScreen(onFinish = {
-                repo.store.backgroundGuideCompleted = true
-                showBackgroundGuide = false
-            })
-            "web_import" -> {
-                androidx.activity.compose.BackHandler { showWebImport = false }
-                TermImportScreen(
-                    repo = repo,
-                    onBack = { showWebImport = false },
-                    onImported = { cal, list ->
-                        repo.store.selectSchedule(com.menglimi.gdust.v2.data.ScheduleCatalog.SCHOOL)
-                        calendar = cal
-                        blocks = list
-                        showWebImport = false
-                        showSettings.value = false
-                        loggedIn.value = true
-                        tab.intValue = 1
-                        webImportReport = "网页导入成功：${list.size} 条真实排课，覆盖 ${list.map { it.week }.distinct().size} 周。"
-                    },
-                )
-            }
-            "reminder" -> {
-                androidx.activity.compose.BackHandler { showReminder = false }
-                ReminderScreen(repo = repo, onBack = { showReminder = false })
-            }
-            "todo_reminder" -> {
-                androidx.activity.compose.BackHandler { showTodoReminder = false }
-                com.menglimi.gdust.v2.ui.screens.TodoReminderScreen(repo = repo, onBack = { showTodoReminder = false })
-            }
-            "chx_notifications" -> {
-                androidx.activity.compose.BackHandler { showChxNotifications = false }
-                ChxNotificationScreen(repo = repo, onBack = { showChxNotifications = false })
-            }
-            "grades" -> GradesScreen(repo = repo, onBack = { showGrades = false },
-                onWebLogin = { openServiceLogin(it) }, refreshVersion = webReturnVersion)
-            "chx_courses" -> androidx.compose.runtime.key(webReturnVersion) {
-                ChxCoursesScreen(repo = repo, onBack = { showChxCourses = false },
-                    onLogin = ::openLearningLogin, onOpenCourse = ::openServiceWeb)
-            }
-            "chx_entry" -> {
-                androidx.activity.compose.BackHandler { showChxEntry = false }
-                androidx.compose.runtime.key(webReturnVersion) {
-                    ChxEntryScreen(repo = repo, onBack = { showChxEntry = false },
-                        onCourses = { showChxCourses = true }, onConnect = ::openLearningLogin,
-                        onNotifications = { showChxNotifications = true })
-                }
-            }
-            "notices" -> {
-                androidx.activity.compose.BackHandler { showNotices = false }
-                NoticeScreen(
-                    repo = repo,
-                    notices = notices,
-                    loading = noticesLoading,
-                    error = noticesError,
-                    readIds = readNoticeIds,
-                    updatedAt = noticeState.updatedAt,
-                    onMarkRead = { items -> if (!offlinePreview) repo.store.markNoticesRead(noticeAccount, items) },
-                    onBack = { showNotices = false },
-                    onRefresh = { loadNotices() },
-                    source = noticeState.source,
-                    onSourceChange = { if (!offlinePreview) loadNotices(it) },
-                    onConfigureAi = { if (!offlinePreview) { showNotices = false; showAiSettings = true } },
-                    offlinePreview = offlinePreview,
-                )
-            }
-            "profile" -> {
-                androidx.activity.compose.BackHandler { showProfile = false }
-                ProfileScreen(repo = repo, onBack = { showProfile = false })
-            }
-            "about" -> {
-                androidx.activity.compose.BackHandler { showAbout = false }
-                AboutScreen(repo = repo, onBack = { showAbout = false })
-            }
-            "permission_settings" -> PermissionSettingsScreen(
-                onBack = { showPermissionSettings = false },
-            )
-            "widgets" -> {
-                androidx.activity.compose.BackHandler { showWidgets = false }
-                WidgetPreviewScreen(onBack = { showWidgets = false })
-            }
-            "ai_settings" -> {
-                AiServiceSettingsScreen(
-                    repo = repo,
-                    onBack = { showAiSettings = false },
-                    onOpenNotices = { showNotices = true; loadNotices() },
-                    offlinePreview = offlinePreview,
-                )
-            }
-            "mcp_settings" -> McpSettingsScreen(repo = repo, onBack = { showMcpSettings = false }, offlinePreview = offlinePreview, onImported = {
-                calendar = repo.store.loadCalendar(); blocks = repo.store.loadBlocks()
-                showMcpSettings = false; showSettings.value = false; tab.intValue = 1; loggedIn.value = true
-            })
-            "schedule_library" -> com.menglimi.gdust.v2.ui.screens.ScheduleLibraryScreen(
-                repo,
-                onBack = { showSchedules = false },
-                onSelected = {
-                    calendar = repo.store.loadCalendar()
-                    blocks = repo.store.loadBlocks()
-                },
-                onImportCloud = { showMcpSettings = true },
-                onShareCloud = { if (repo.store.isIndependentSchedule) showMcpSettings = true },
-            )
-            "services" -> CampusServicesScreen(
-                signedIn = hasAccount,
-                accountName = repo.store.realName,
-                onLogin = { showServices = false; showSettings.value = false; loggedIn.value = false },
-                onOpen = ::openCampusService,
-                onBack = { showServices = false },
-            )
-            "login" -> LoginScreen(
-                repo = repo,
-                onLoggedIn = {
-                    loggedIn.value = true
-                    openSchoolLogin()
-                },
-                onOpenSettings = { openSettings() },
-                onPreview = { loggedIn.value = true },
-                onSchoolLogin = ::openSchoolLogin,
-            )
-            "settings" -> settingsPageState.SaveableStateProvider("settings") { SettingsScreen(
-                repo = repo,
-                syncError = syncError,
-                onSync = { sync() },
-                onWebImport = { showWebImport = true },
-                onReminder = { showReminder = true },
-                onBackgroundGuide = { showBackgroundGuide = true },
-                onPermissions = { showPermissionSettings = true },
-                onTodoReminder = { showTodoReminder = true },
-                onChxNotifications = { showChxNotifications = true },
-                onChxEntry = { showChxEntry = true },
-                onGrades = { showGrades = true },
-                onChxCourses = { showChxCourses = true },
-                onSchoolNotices = { if (!offlinePreview) { showNotices = true; loadNotices() } },
-                onFiveEducation = { if (!offlinePreview) openServiceWeb("http://172.16.1.232/index") },
-                onOpenAiService = { if (!offlinePreview) showAiSettings = true },
-                onProfile = { showProfile = true },
-                onAbout = { showAbout = true },
-                onExportBackup = exportLauncher,
-                onImportBackup = { uri -> onOpenFile(uri) },
-                onImportFile = ::chooseFile,
-                onSyncCalendar = { if (!syncingCalendar) confirmCalendar = true },
-                onLogout = { logout() },
-                onReconnectService = { openSchoolLogin() },
-                openGroupState = settingsGroup,
-                onOpenMcp = { if (!offlinePreview) showMcpSettings = true },
-                category = settingsCategory,
-                offlinePreview = offlinePreview,
-                onSchedules = { if (!offlinePreview) showSchedules = true },
-                onShareSchedule = { if (!offlinePreview) showMcpSettings = true },
-                loggedIn = connections.hasRestorableSession || repo.store.hasSession ||
-                    repo.hasTeachingSession() || repo.store.hasChxSession,
-                chxSessionSaved = chxSessionSaved,
-                openSection = openSection,
-                syncing = syncing && syncUserInitiated,
-                onBack = {
-                    showSettings.value = false
-                    settingsCategory.value = null
-                    openSection.value = null
-                    settingsPageState.removeState("settings")
-                },
-            ) }
-            "main" -> MainScaffold(
-                repo = repo,
-                tab = tab.intValue,
-                onTab = { tab.intValue = it },
-                onSettings = { openSettings() },
-                serviceSummary = serviceConnectionSummary(connections) +
-                    if (syncing) "\n${activeSyncService?.label.orEmpty()}课表同步中，可继续使用其他服务" else "",
-                onServiceConnections = { openSettings(SettingsNavigation.categoryFor("profile").title) },
-                onOpenServices = { showServices = true },
-                onService = ::openCampusService,
-                onOpenAiService = { if (!offlinePreview) showAiSettings = true },
-                settingsSelected = showSettings.value,
-                onOpenNotices = { showNotices = true; loadNotices() },
-                notices = notices,
-                unreadCount = notices.count { it.readId !in readNoticeIds },
-                offlinePreview = offlinePreview,
-                onImport = { if (!offlinePreview) showWebImport = true },
-                calendar = calendar,
-                blocks = blocks,
-                syncError = syncError,
-                aiMessages = aiMessagesState,
-                initialAttachment = aiAttachment,
-                onAttachmentConsumed = { aiAttachment = null },
-                onAiMessagesChange = {
-                    if (!offlinePreview && repo.store.jobNumber == chatAccount && repo.isCurrentSession(sessionVersion)) {
-                        aiMessagesState = it
-                        aiMessages.value = it
-                        repo.store.saveAiChatJson(com.menglimi.gdust.v2.ui.screens.encodeAiChat(it))
+                    when (state) {
+                        "background_guide" -> BackgroundAccessScreen(onFinish = {
+                            repo.store.backgroundGuideCompleted = true
+                            showBackgroundGuide = false
+                        })
+                        "web_import" -> {
+                            androidx.activity.compose.BackHandler { showWebImport = false }
+                            TermImportScreen(
+                                repo = repo,
+                                onBack = { showWebImport = false },
+                                onImported = { cal, list ->
+                                    repo.store.selectSchedule(com.menglimi.gdust.v2.data.ScheduleCatalog.SCHOOL)
+                                    calendar = cal
+                                    blocks = list
+                                    showWebImport = false
+                                    showSettings.value = false
+                                    loggedIn.value = true
+                                    tab.intValue = 1
+                                    webImportReport = "网页导入成功：${list.size} 条真实排课，覆盖 ${list.map { it.week }.distinct().size} 周。"
+                                },
+                            )
+                        }
+                        "reminder" -> {
+                            androidx.activity.compose.BackHandler { showReminder = false }
+                            ReminderScreen(repo = repo, onBack = { showReminder = false })
+                        }
+                        "todo_reminder" -> {
+                            androidx.activity.compose.BackHandler { showTodoReminder = false }
+                            com.menglimi.gdust.v2.ui.screens.TodoReminderScreen(repo = repo, onBack = { showTodoReminder = false })
+                        }
+                        "chx_notifications" -> {
+                            androidx.activity.compose.BackHandler { showChxNotifications = false }
+                            ChxNotificationScreen(repo = repo, onBack = { showChxNotifications = false })
+                        }
+                        "grades" -> GradesScreen(repo = repo, onBack = { showGrades = false },
+                            onWebLogin = { openServiceLogin(it) }, refreshVersion = webReturnVersion)
+                        "chx_courses" -> androidx.compose.runtime.key(webReturnVersion) {
+                            ChxCoursesScreen(repo = repo, onBack = { showChxCourses = false },
+                                onLogin = ::openLearningLogin, onOpenCourse = ::openServiceWeb)
+                        }
+                        "chx_entry" -> {
+                            androidx.activity.compose.BackHandler { showChxEntry = false }
+                            androidx.compose.runtime.key(webReturnVersion) {
+                                ChxEntryScreen(repo = repo, onBack = { showChxEntry = false },
+                                    onCourses = { showChxCourses = true }, onConnect = ::openLearningLogin,
+                                    onNotifications = { showChxNotifications = true })
+                            }
+                        }
+                        "notices" -> {
+                            androidx.activity.compose.BackHandler { showNotices = false }
+                            NoticeScreen(
+                                repo = repo,
+                                notices = notices,
+                                loading = noticesLoading,
+                                error = noticesError,
+                                readIds = readNoticeIds,
+                                updatedAt = noticeState.updatedAt,
+                                onMarkRead = { items -> repo.store.markNoticesRead(noticeAccount, items) },
+                                onBack = { showNotices = false },
+                                onRefresh = { loadNotices() },
+                                source = noticeState.source,
+                                onSourceChange = { loadNotices(it) },
+                                onConfigureAi = { showNotices = false; showAiSettings = true },
+                            )
+                        }
+                        "profile" -> {
+                            androidx.activity.compose.BackHandler { showProfile = false }
+                            ProfileScreen(repo = repo, onBack = { showProfile = false })
+                        }
+                        "about" -> {
+                            androidx.activity.compose.BackHandler { showAbout = false }
+                            AboutScreen(repo = repo, onBack = { showAbout = false })
+                        }
+                        "permission_settings" -> PermissionSettingsScreen(
+                            onBack = { showPermissionSettings = false },
+                        )
+                        "widgets" -> {
+                            androidx.activity.compose.BackHandler { showWidgets = false }
+                            WidgetPreviewScreen(onBack = { showWidgets = false })
+                        }
+                        "ai_settings" -> {
+                            AiServiceSettingsScreen(
+                                repo = repo,
+                                onBack = { showAiSettings = false },
+                                onOpenNotices = { showNotices = true; loadNotices() },
+                            )
+                        }
+                        "mcp_settings" -> McpSettingsScreen(repo = repo, onBack = { showMcpSettings = false }, onImported = {
+                            calendar = repo.store.loadCalendar(); blocks = repo.store.loadBlocks()
+                            showMcpSettings = false; showSettings.value = false; tab.intValue = 1; loggedIn.value = true
+                        })
+                        "schedule_library" -> com.menglimi.gdust.v2.ui.screens.ScheduleLibraryScreen(
+                            repo,
+                            onBack = { showSchedules = false },
+                            onSelected = {
+                                calendar = repo.store.loadCalendar()
+                                blocks = repo.store.loadBlocks()
+                            },
+                            onImportCloud = { showMcpSettings = true },
+                            onShareCloud = { if (repo.store.isIndependentSchedule) showMcpSettings = true },
+                        )
+                        "services" -> CampusServicesScreen(
+                            signedIn = hasAccount,
+                            accountName = repo.store.realName,
+                            onLogin = { showServices = false; showSettings.value = false; loggedIn.value = false },
+                            onOpen = ::openCampusService,
+                            onBack = { showServices = false },
+                        )
+                        "login" -> LoginScreen(
+                            repo = repo,
+                            onLoggedIn = {
+                                loggedIn.value = true
+                                openSchoolLogin()
+                            },
+                            onOpenSettings = { openSettings() },
+                            onPreview = { loggedIn.value = true },
+                            onSchoolLogin = ::openSchoolLogin,
+                        )
+                        "settings" -> settingsPageState.SaveableStateProvider("settings") { SettingsScreen(
+                            repo = repo,
+                            syncError = syncError,
+                            onSync = { sync() },
+                            onWebImport = { showWebImport = true },
+                            onReminder = { showReminder = true },
+                            onBackgroundGuide = { showBackgroundGuide = true },
+                            onPermissions = { showPermissionSettings = true },
+                            onTodoReminder = { showTodoReminder = true },
+                            onChxNotifications = { showChxNotifications = true },
+                            onChxEntry = { showChxEntry = true },
+                            onGrades = { showGrades = true },
+                            onChxCourses = { showChxCourses = true },
+                            onSchoolNotices = { showNotices = true; loadNotices() },
+                            onFiveEducation = { openServiceWeb("http://172.16.1.232/index") },
+                            onOpenAiService = { showAiSettings = true },
+                            onProfile = { showProfile = true },
+                            onAbout = { showAbout = true },
+                            onExportBackup = exportLauncher,
+                            onImportBackup = { uri -> onOpenFile(uri) },
+                            onImportFile = ::chooseFile,
+                            onSyncCalendar = { if (!syncingCalendar) confirmCalendar = true },
+                            onLogout = { logout() },
+                            onReconnectService = { openSchoolLogin() },
+                            openGroupState = settingsCategory,
+                            onOpenMcp = { showMcpSettings = true },
+                            category = settingsCategory,
+                            onSchedules = { showSchedules = true },
+                            onShareSchedule = { showMcpSettings = true },
+                            loggedIn = connections.hasRestorableSession || repo.store.hasSession ||
+                                repo.hasTeachingSession() || repo.store.hasChxSession,
+                            chxSessionSaved = chxSessionSaved,
+                            openSection = openSection,
+                            syncing = syncing && syncUserInitiated,
+                            onBack = {
+                                showSettings.value = false
+                                settingsCategory.value = null
+                                openSection.value = null
+                                settingsPageState.removeState("settings")
+                            },
+                        ) }
+                        "main" -> MainScaffold(
+                            repo = repo,
+                            tab = tab.intValue,
+                            onTab = { tab.intValue = it },
+                            onSettings = { openSettings() },
+                            serviceSummary = serviceConnectionSummary(connections) +
+                                if (syncing) "\n${activeSyncService?.label.orEmpty()}课表同步中，可继续使用其他服务" else "",
+                            onServiceConnections = { openSettings(SettingsNavigation.categoryFor("profile").title) },
+                            onOpenServices = { showServices = true },
+                            onService = ::openCampusService,
+                            onOpenAiService = { showAiSettings = true },
+                            settingsSelected = showSettings.value,
+                            onOpenNotices = { showNotices = true; loadNotices() },
+                            unreadCount = notices.count { it.readId !in readNoticeIds },
+                            onImport = { showWebImport = true },
+                            calendar = calendar,
+                            blocks = blocks,
+                            syncError = syncError,
+                            aiMessages = aiMessagesState,
+                            initialAttachment = aiAttachment,
+                            onAttachmentConsumed = { aiAttachment = null },
+                            onAiMessagesChange = {
+                                if (repo.store.jobNumber == chatAccount && repo.isCurrentSession(sessionVersion)) {
+                                    aiMessagesState = it
+                                    aiMessages.value = it
+                                    repo.store.saveAiChatJson(com.menglimi.gdust.v2.ui.screens.encodeAiChat(it))
+                                }
+                            },
+                            onSwitchTerm = { sem ->
+                                val cal = calendar
+                                if (!repo.store.isIndependentSchedule && cal != null && sem != cal.semester) {
+                                    sync(targetSemester = sem)
+                                }
+                            },
+                        )
+                        else -> Box(Modifier.fillMaxSize().background(LocalDs.current.bg))
                     }
-                },
-                onSwitchTerm = { sem ->
-                    val cal = calendar
-                    if (!repo.store.isIndependentSchedule && cal != null && sem != cal.semester) {
-                        sync(targetSemester = sem)
-                    }
-                },
-            )
-            else -> Box(Modifier.fillMaxSize().background(LocalDs.current.bg))
-        }
-        }
                 }
             }
 
@@ -1049,6 +1001,8 @@ fun AppRoot(
     }
 }
 
+private val MainTabKeys = (0..4).toSet()
+
 @Composable
 private fun MainScaffold(
     repo: Repository,
@@ -1064,9 +1018,7 @@ private fun MainScaffold(
     onOpenAiService: () -> Unit,
     settingsSelected: Boolean,
     onOpenNotices: () -> Unit = {},
-    notices: List<Notice> = emptyList(),
     unreadCount: Int = 0,
-    offlinePreview: Boolean = false,
     calendar: CalendarInfo?,
     blocks: List<CourseBlock>,
     syncError: String?,
@@ -1082,68 +1034,66 @@ private fun MainScaffold(
         .getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     // 只采样根路由独立绘制的壁纸层，避免把含玻璃控件的主 Tab 宿主回读成采样源。
     val mainBackdrop = LocalWallpaperBackdrop.current ?: rememberSurfaceBackdrop(LocalDs.current.bg)
-    Box(Modifier.fillMaxSize().background(Color.Transparent)) {
-                ContinuousPageHost(
-                    targetState = tab,
-                    retainedKeys = (0..4).toSet(),
-                    resetKey = chatSessionVersion to repo.store.jobNumber,
-                    backgroundColor = Color.Transparent,
-                ) { page ->
-                when (page) {
-                    0 -> TodayScreen(
+    Box(Modifier.fillMaxSize()) {
+        ContinuousPageHost(
+            targetState = tab,
+            retainedKeys = MainTabKeys,
+            resetKey = chatSessionVersion to repo.store.jobNumber,
+            backgroundColor = Color.Transparent,
+        ) { page ->
+            when (page) {
+                0 -> TodayScreen(
+                    repo = repo,
+                    calendar = calendar,
+                    blocks = blocks,
+                    onOpenNotices = onOpenNotices,
+                    unreadCount = unreadCount,
+                    onOpenSchedule = { onTab(1) },
+                    onImport = onImport,
+                    onOpenServices = onOpenServices,
+                    onService = onService,
+                    hasImportedSchedule = repo.store.scheduleSource == "zf_term" || blocks.isNotEmpty(),
+                    serviceSummary = serviceSummary,
+                    onServices = onServiceConnections,
+                    scheduleSource = repo.store.scheduleSource,
+                )
+                1 -> ScheduleScreen(
+                    repo = repo,
+                    calendar = calendar,
+                    blocks = blocks,
+                    syncError = syncError,
+                    onPrevWeek = {},
+                    onNextWeek = {},
+                    onSwitchTerm = onSwitchTerm,
+                    fullTermImported = repo.store.scheduleSource in setOf("zf_term", "cloud_import"),
+                    onImport = onImport,
+                )
+                2 -> PowerScreen(repo)
+                3 -> TodoScreen(
+                    repo,
+                    onOpenAi = { onTab(4) },
+                    onOpenAiHistory = { openAiHistory = true; onTab(4) },
+                )
+                4 -> androidx.compose.runtime.key(chatSessionVersion, repo.store.jobNumber) {
+                    AiChatScreen(
                         repo = repo,
                         calendar = calendar,
                         blocks = blocks,
-                        onOpenNotices = onOpenNotices,
-                        unreadCount = unreadCount,
-                        onOpenSchedule = { onTab(1) },
-                        onImport = onImport,
-                        onOpenServices = onOpenServices,
-                        onService = onService,
-                        hasImportedSchedule = repo.store.scheduleSource == "zf_term" || blocks.isNotEmpty(),
-                        serviceSummary = serviceSummary,
-                        onServices = onServiceConnections,
-                        scheduleSource = repo.store.scheduleSource,
+                        todos = repo.store.loadTodos(),
+                        messages = aiMessages,
+                        onMessagesChange = onAiMessagesChange,
+                        onInputFocusChanged = { chatInputFocused = it },
+                        onBack = { onTab(3) },
+                        onSettings = onOpenAiService,
+                        openHistory = openAiHistory,
+                        onHistoryOpened = { openAiHistory = false },
+                        initialAttachment = initialAttachment,
+                        onAttachmentConsumed = onAttachmentConsumed,
                     )
-                    1 -> ScheduleScreen(
-                        repo = repo,
-                        calendar = calendar,
-                        blocks = blocks,
-                        syncError = syncError,
-                        onPrevWeek = {},
-                        onNextWeek = {},
-                        onSwitchTerm = onSwitchTerm,
-                        fullTermImported = repo.store.scheduleSource in setOf("zf_term", "cloud_import"),
-                        onImport = onImport,
-                    )
-                    2 -> PowerScreen(repo)
-                    3 -> TodoScreen(
-                        repo,
-                        onOpenAi = { onTab(4) },
-                        onOpenAiHistory = { openAiHistory = true; onTab(4) },
-                    )
-                    4 -> androidx.compose.runtime.key(chatSessionVersion, repo.store.jobNumber) {
-                        AiChatScreen(
-                            repo = repo,
-                            calendar = calendar,
-                            blocks = blocks,
-                            todos = repo.store.loadTodos(),
-                            messages = aiMessages,
-                            onMessagesChange = onAiMessagesChange,
-                            onInputFocusChanged = { chatInputFocused = it },
-                            onBack = { onTab(3) },
-                            onSettings = onOpenAiService,
-                            openHistory = openAiHistory,
-                            onHistoryOpened = { openAiHistory = false },
-                            offlinePreview = offlinePreview,
-                            initialAttachment = initialAttachment,
-                            onAttachmentConsumed = onAttachmentConsumed,
-                        )
-                    }
-                    }
                 }
+            }
+        }
         if (!chatInputFocused && !keyboardVisible) com.menglimi.gdust.v2.ui.nexio.NexioBottomBar(
-
             selectedTab = tab,
             onTabSelected = onTab,
             onSettings = onSettings,

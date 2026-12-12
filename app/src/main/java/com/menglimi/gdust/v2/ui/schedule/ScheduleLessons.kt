@@ -18,6 +18,32 @@ internal fun scheduleDisplayBlocks(blocks: List<CourseBlock>, termStart: LocalDa
         block.copy(week = week, day = day)
     }.distinct()
 
+internal data class CourseTextLayout(val nameLines: Int, val roomLines: Int, val teacherLines: Int)
+
+/** 先为地点和教师留一行，剩余高度给课名；空间不足时依次隐藏教师、地点。 */
+internal fun courseTextLayout(
+    height: Float,
+    nameLine: Float,
+    infoLine: Float,
+    showRoom: Boolean,
+    showTeacher: Boolean,
+    actualNameLines: Int? = null,
+): CourseTextLayout {
+    val available = height.coerceAtLeast(0f)
+    val titleLine = nameLine.coerceAtLeast(1f)
+    val detailLine = infoLine.coerceAtLeast(1f)
+    var room = if (showRoom) 1 else 0
+    var teacher = if (showTeacher) 1 else 0
+    if (available < titleLine + (room + teacher) * (detailLine + 2f)) teacher = 0
+    if (available < titleLine + (room + teacher) * (detailLine + 2f)) room = 0
+    val count = room + teacher
+    val nameLines = ((available - count * (detailLine + 2f)) / titleLine).toInt().coerceAtLeast(1)
+    val infoLines = if (count == 0) 0 else
+        ((available - (actualNameLines ?: nameLines).coerceIn(1, nameLines) * titleLine - count * 2f) /
+            (detailLine * count)).toInt().coerceAtLeast(1)
+    return CourseTextLayout(nameLines, room * infoLines, teacher * infoLines)
+}
+
 internal data class CellLesson(
     val name: String,
     val room: String,

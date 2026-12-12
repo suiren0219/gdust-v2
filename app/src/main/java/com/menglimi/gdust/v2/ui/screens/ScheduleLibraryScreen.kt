@@ -15,6 +15,13 @@ import com.menglimi.gdust.v2.data.IndependentSchedule
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.ScheduleCatalog
 import com.menglimi.gdust.v2.data.ScheduleShareCodec
+import com.haooz.nexioui.basiccomponent.BasicComponent
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.basic.Check
+import androidx.compose.material3.Icon
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import kotlinx.coroutines.CancellationException
@@ -34,6 +41,7 @@ internal fun ScheduleLibraryScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(true) }
     var editor by remember { mutableStateOf<ScheduleDraft?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<IndependentSchedule?>(null) }
     val scope = rememberCoroutineScope()
     suspend fun refresh() { catalog = withContext(Dispatchers.IO) { repo.store.schedules.snapshot() } }
@@ -73,7 +81,7 @@ internal fun ScheduleLibraryScreen(
                 ?: repo.store.schedules.create(draft.name, draft.remarks, draft.calendar)
             if (draft.id == null) repo.store.selectSchedule(item.id)
         }
-        editor = null
+        showEditor = false
         onSelected()
     }
     fun confirmDelete(item: IndependentSchedule) = run {
@@ -83,11 +91,12 @@ internal fun ScheduleLibraryScreen(
     }
     SettingSubPage("课表切换", "学校课表只读 · 独立课表单独保存、编辑和删除", onBack) {
         SettingGroup {
-            SettingOption(
+            ScheduleSelectionRow(
                 "学校课表",
                 "学校同步专用；不可改名、编辑或删除。学校导入与同步始终只更新这一份。",
-                detail = if (catalog.selectedId == ScheduleCatalog.SCHOOL) "当前课表" else "切换到此课表",
-                onClick = { select(ScheduleCatalog.SCHOOL) },
+                selected = catalog.selectedId == ScheduleCatalog.SCHOOL,
+                enabled = !busy,
+                onSelect = { select(ScheduleCatalog.SCHOOL) },
             )
             catalog.schedules.forEach { item ->
                 SettingDivider()
@@ -96,7 +105,7 @@ internal fun ScheduleLibraryScreen(
                     selected = catalog.selectedId == item.id,
                     enabled = !busy,
                     onSelect = { select(item.id) },
-                    onEdit = { editor = item.toDraft() },
+                    onEdit = { editor = item.toDraft(); showEditor = true },
                     onDelete = { deleteTarget = item },
                 )
             }
@@ -111,6 +120,7 @@ internal fun ScheduleLibraryScreen(
                 NexioActionButton("新建独立课表", enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     editor = ScheduleDraft(calendar = defaultCalendar(repo.store.schoolTermStartDate,
                         repo.store.schoolTermWeeks, repo.store.schoolTermCurrentWeek))
+                    showEditor = true
                 }
                 if (onImportCloud != null) {
                     SettingActionText("从个人云导入", enabled = !busy, onClick = onImportCloud,
@@ -141,11 +151,13 @@ internal fun ScheduleLibraryScreen(
     }
 
     ScheduleEditorDialog(
+        show = showEditor,
         draft = editor,
         busy = busy,
         onNameChange = { editor = editor?.copy(name = it.take(128)) },
         onRemarksChange = { editor = editor?.copy(remarks = it.take(ScheduleShareCodec.MAX_REMARKS_LENGTH)) },
-        onDismiss = { if (!busy) editor = null },
+        onDismiss = { if (!busy) showEditor = false },
+        onDismissFinished = { if (!showEditor) editor = null },
         onSave = { draft -> saveDraft(draft) },
     )
     val pendingDelete = deleteTarget
@@ -185,6 +197,25 @@ private fun defaultCalendar(startDate: String, weeks: Int, currentWeek: Int): Ca
 }
 
 @Composable
+private fun ScheduleSelectionRow(
+    title: String,
+    summary: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+) {
+    BasicComponent(
+        title = title, summary = summary, enabled = enabled,
+        modifier = Modifier.semantics { this.selected = selected },
+        onClick = onSelect, onClickLabel = "切换到此课表",
+        endActions = {
+            if (selected) Icon(NexioIcons.Basic.Check, contentDescription = "当前课表",
+                tint = LocalDs.current.accent, modifier = Modifier.size(20.dp))
+        },
+    )
+}
+
+@Composable
 private fun IndependentScheduleRow(
     item: IndependentSchedule,
     selected: Boolean,
@@ -193,13 +224,13 @@ private fun IndependentScheduleRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val detail = if (selected) "当前课表" else "切换到此课表"
     Column {
-        SettingOption(
+        ScheduleSelectionRow(
             item.name,
             "${item.schedule.courseCount} 门课程 · ${item.origin.label}${if (item.revision > 0) " · 云端 v${item.revision}" else ""}${item.schedule.remarks.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()}",
-            detail = detail,
-            onClick = onSelect,
+            selected = selected,
+            enabled = enabled,
+            onSelect = onSelect,
         )
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
@@ -212,22 +243,27 @@ private fun IndependentScheduleRow(
 
 @Composable
 private fun ScheduleEditorDialog(
+    show: Boolean,
     draft: ScheduleDraft?,
     busy: Boolean,
     onNameChange: (String) -> Unit,
     onRemarksChange: (String) -> Unit,
     onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
     onSave: (ScheduleDraft) -> Unit,
 ) {
-    val current = draft ?: return
-    OverlayDialog(show = true, title = if (current.isEditing) "编辑独立课表" else "新建独立课表",
+    OverlayDialog(show = show, title = if (draft?.isEditing == true) "编辑独立课表" else "新建独立课表",
         summary = "学校课表不会被修改；重名会自动添加后缀。",
-        onDismissRequest = onDismiss) {
+        onDismissRequest = onDismiss, onDismissFinished = onDismissFinished) {
+        val current = draft ?: return@OverlayDialog
         val nameValid = current.name.isNotBlank() && current.name.length <= 128
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            NexioField(current.name, onNameChange, "课表名称", hint = "例如：辅修课表")
-            NexioField(current.remarks, onRemarksChange, "备注（可选）", hint = "说明这张课表的用途",
-                keyboardType = KeyboardType.Text)
+            AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(horizontal = 16.dp)) {
+                NexioField(current.name, onNameChange, "课表名称", hint = "例如：辅修课表", enabled = !busy)
+                SettingDivider()
+                NexioField(current.remarks, onRemarksChange, "备注（可选）", hint = "说明这张课表的用途",
+                    keyboardType = KeyboardType.Text, enabled = !busy)
+            }
             Text("${current.remarks.length}/${ScheduleShareCodec.MAX_REMARKS_LENGTH}",
                 color = LocalDs.current.sub, fontSize = 12.sp, modifier = Modifier.align(Alignment.End))
             NexioActionButton(if (busy) "正在保存…" else "保存课表", enabled = !busy && nameValid,

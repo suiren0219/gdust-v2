@@ -160,6 +160,42 @@ class ScheduleLessonsTest {
     }
 
     @Test
+    fun oneSectionCardKeepsLocationAndDropsTeacherBeforeLocation() {
+        val layout = courseTextLayout(38f, 14.2f, 12f, showRoom = true, showTeacher = true)
+        assertEquals(CourseTextLayout(nameLines = 1, roomLines = 1, teacherLines = 0), layout)
+        val large = courseTextLayout(38f, 19.88f, 16.8f, showRoom = true, showTeacher = true)
+        assertEquals(CourseTextLayout(nameLines = 1, roomLines = 0, teacherLines = 0), large)
+    }
+
+    @Test
+    fun shortNamesLeaveRemainingSpaceForRoomAndTeacher() {
+        val layout = courseTextLayout(92f, 14.2f, 12f, true, true, actualNameLines = 1)
+        assertEquals(CourseTextLayout(nameLines = 4, roomLines = 3, teacherLines = 3), layout)
+        val longName = courseTextLayout(92f, 14.2f, 12f, true, true, actualNameLines = 4)
+        assertEquals(CourseTextLayout(nameLines = 4, roomLines = 1, teacherLines = 1), longName)
+    }
+
+    @Test
+    fun scaledCourseTextStaysWithinItsReservedHeight() {
+        for (height in listOf(32f, 38f, 48f, 80f, 92f, 112f)) {
+            for (scale in listOf(0.7f, 0.85f, 1f, 1.15f, 1.3f, 1.4f, 2f)) {
+                for (showRoom in listOf(false, true)) {
+                    for (showTeacher in listOf(false, true)) {
+                        val title = 14.2f * scale
+                        val detail = 12f * scale
+                        val layout = courseTextLayout(height, title, detail, showRoom, showTeacher)
+                        val infoCount = listOf(layout.roomLines, layout.teacherLines).count { it > 0 }
+                        val used = layout.nameLines * title + (layout.roomLines + layout.teacherLines) * detail + infoCount * 2f
+                        assertTrue("height=$height scale=$scale room=$showRoom teacher=$showTeacher", used <= height + 0.001f)
+                        if (!showRoom) assertEquals(0, layout.roomLines)
+                        if (!showTeacher) assertEquals(0, layout.teacherLines)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun weekLabelsRequireActualCompleteCoverageForEveryWeek() {
         assertEquals("每周", formatScheduleWeeks(listOf(4, 2, 1, 3, 3), allWeeks = 4))
         assertEquals("1–2 周、4 周", formatScheduleWeeks(listOf(1, 2, 2, 4), allWeeks = 4))

@@ -208,6 +208,30 @@ class ChxCoursesScreenTest {
         assertFalse(auth.contains("private"))
     }
 
+    @Test fun pauseRemainsVisibleEvenWhenCachedCoursesAndAnErrorExist() {
+        val state = ChxCoursesUiState(0, overview("缓存课程"), loading = true,
+            error = "学习通会话已失效", stale = true, authRequired = true)
+        val result = chxCoursesPresentation(state, paused = true)
+        assertEquals("学习通读取已暂停", result.title)
+        assertTrue(result.danger)
+        assertTrue(result.message.contains("检查成功前保持暂停"))
+    }
+
+    @Test fun partialProgressAuthenticationFailureCannotLookLikeCompleteCourseRead() {
+        val state = ChxCoursesUiState(0, overview("课程列表").copy(progressError = "进度认证失败"), authRequired = true)
+        val result = chxCoursesPresentation(state, paused = false)
+        assertEquals("需要重新连接", result.title)
+        assertTrue(result.danger)
+    }
+
+    @Test fun failedRefreshWithCachedCoursesShowsFailureInsteadOfSuccess() {
+        val state = ChxCoursesUiState(0, overview("缓存课程"), error = "网络失败", stale = true)
+        val result = chxCoursesPresentation(state, paused = false)
+        assertEquals("课程读取失败", result.title)
+        assertTrue(result.message.contains("保留上次"))
+        assertTrue(result.danger)
+    }
+
     private fun overview(name: String) = ChxCourseOverview(
         listOf(ChxCourse("101", "201", "301", name, "示例说明",
             "https://mooc1.chaoxing.com/visit/stucoursemiddle?courseid=201&clazzid=101&cpi=301&ismooc2=1&v=2")),

@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.pow
 import com.menglimi.gdust.v2.data.Store
+import com.menglimi.gdust.v2.data.TodoKind
 
 /**
  * Nexio 小部件 tokens：20dp 实底外壳、课程内卡和日夜配色。
@@ -22,6 +23,8 @@ object WidgetStyle {
 
     /** Nexio 标准桌面外壳圆角。 */
     val radius: Dp = 20.dp
+    val itemRadius: Dp = 12.dp
+    val pillRadius: Dp = 99.dp
 
     /** 以 sp / dp 存储，布局预算与实际渲染共用，放大字体时减内容而不缩小正文。 */
     object Type {
@@ -40,21 +43,24 @@ object WidgetStyle {
         const val narrowCard = 6f
         const val gap = 8f
         const val smallGap = 4f
-        const val row = 34f
+        const val row = 40f
     }
 
     // ── Nexio 色板：列表外底与内卡分层，电量沿用宿舍电费专用色板 ──
     const val BACKGROUND_LIGHT = 0xFFF7F7F7.toInt()
     const val CARD_LIGHT = 0xFFFFFFFF.toInt()
     const val TEXT_LIGHT = 0xFF000000.toInt()
-    const val SUB_LIGHT = 0xFF666666.toInt()
-    const val BACKGROUND_DARK = 0xFF1A1A1A.toInt()
-    const val CARD_DARK = 0xFF1A1A1A.toInt()
-    const val ITEM_DARK = 0xFF262626.toInt()
-    const val POWER_CARD_DARK = 0xFF242424.toInt()
+    const val SUB_LIGHT = 0xFF5F6368.toInt()
+    const val MUTED_LIGHT = 0xFF6B6F76.toInt()
+    const val BACKGROUND_DARK = 0xFF151719.toInt()
+    const val CARD_DARK = 0xFF202124.toInt()
+    const val ITEM_DARK = 0xFF2A2D31.toInt()
+    const val POWER_CARD_DARK = 0xFF23262B.toInt()
     const val TEXT_DARK = 0xFFEEEEEE.toInt()
+    const val SUB_DARK = 0xFFB8BCC4.toInt()
+    const val MUTED_DARK = 0xFF9AA0AA.toInt()
     const val ACCENT_LIGHT = 0xFF3482FF.toInt()
-    const val ACCENT_DARK = 0xFF4788FF.toInt()
+    const val ACCENT_DARK = 0xFF5B95FF.toInt()
     const val DANGER = 0xFFE94634.toInt()
     const val DANGER_DARK = 0xFFF12522.toInt()
     const val STATUS_GREEN = 0xFF30D158.toInt()
@@ -67,12 +73,30 @@ object WidgetStyle {
     fun accent(dark: Boolean): Int = if (dark) ACCENT_DARK else ACCENT_LIGHT
     fun danger(dark: Boolean): Int = if (dark) DANGER_DARK else DANGER
     fun card(dark: Boolean): Int = if (dark) CARD_DARK else CARD_LIGHT
+    fun background(dark: Boolean): Int = if (dark) BACKGROUND_DARK else BACKGROUND_LIGHT
+    fun item(dark: Boolean): Int = if (dark) ITEM_DARK else CARD_LIGHT
 
-    // 基准蓝/红继续画图表；小字用在卡面和柔和徽章底上均达到 4.5:1 的派生色。
-    private val accentTextLight = readableForeground(ACCENT_LIGHT, CARD_LIGHT, blend(ACCENT_LIGHT, CARD_LIGHT, 0.14f))
-    private val accentTextDark = readableForeground(ACCENT_DARK, CARD_DARK, blend(ACCENT_DARK, CARD_DARK, 0.24f))
-    private val dangerTextLight = readableForeground(DANGER, CARD_LIGHT, blend(DANGER, CARD_LIGHT, 0.12f))
-    private val dangerTextDark = readableForeground(DANGER_DARK, CARD_DARK, blend(DANGER_DARK, CARD_DARK, 0.12f))
+    fun todoType(kind: TodoKind, dark: Boolean): Int = when (kind) {
+        TodoKind.EXAM -> if (dark) 0xFFB99AFF.toInt() else 0xFF9B6BFF.toInt()
+        TodoKind.HOMEWORK -> if (dark) 0xFFFFB96B.toInt() else 0xFFFF9F43.toInt()
+        TodoKind.GENERAL -> accent(dark)
+    }
+
+    /** 状态胶囊的实底，避免透明色在不同启动器上合成出不一致的灰度。 */
+    fun statusBackground(dark: Boolean, low: Boolean): Int = blend(
+        if (low) danger(dark) else accent(dark),
+        card(dark),
+        when {
+            low && dark -> 0.24f
+            low -> 0.12f
+            dark -> 0.24f
+            else -> 0.14f
+        },
+    )
+    private val accentTextLight = readableForeground(ACCENT_LIGHT, CARD_LIGHT, statusBackground(false, false))
+    private val accentTextDark = readableForeground(ACCENT_DARK, CARD_DARK, ITEM_DARK, POWER_CARD_DARK, statusBackground(true, false))
+    private val dangerTextLight = readableForeground(DANGER, CARD_LIGHT, statusBackground(false, true))
+    private val dangerTextDark = readableForeground(DANGER_DARK, CARD_DARK, ITEM_DARK, POWER_CARD_DARK, statusBackground(true, true))
 
     fun accentText(dark: Boolean): Int = if (dark) accentTextDark else accentTextLight
     fun dangerText(dark: Boolean): Int = if (dark) dangerTextDark else dangerTextLight
@@ -103,12 +127,11 @@ object WidgetStyle {
     }
 
     fun text(dark: Boolean): Color = if (dark) Color(TEXT_DARK) else Color(TEXT_LIGHT)
-    fun sub(dark: Boolean): Color =
-        if (dark) Color.White.copy(alpha = 0.62f) else Color(SUB_LIGHT)
+    fun sub(dark: Boolean): Color = Color(if (dark) SUB_DARK else SUB_LIGHT)
+    fun muted(dark: Boolean): Color = Color(if (dark) MUTED_DARK else MUTED_LIGHT)
 
-    /** 强调色柔和底（节次胶囊 / 类型徽章 / 切换钮激活态）。 */
-    fun accentSoft(dark: Boolean): Color =
-        Color(accent(dark)).copy(alpha = if (dark) 0.24f else 0.14f)
+    /** 强调色柔和实底（节次胶囊 / 类型徽章 / 切换钮激活态）。 */
+    fun accentSoft(dark: Boolean): Color = Color(statusBackground(dark, false))
 
     /** 卡底 bitmap：兼容旧调用名，但始终绘制纯色实底圆角卡。 */
     fun glassCard(context: Context, widthPx: Int, heightPx: Int, radiusPx: Float): Bitmap =

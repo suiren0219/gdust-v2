@@ -12,7 +12,7 @@ internal object SettingsNavigation {
         SettingsCategory("课表与同步", "学期、可选会话维护与课表切换", setOf("term", "weekend", "autoSync", "maintenanceStatus", "maintenanceReminder", "maintenance", "sync", "webImport", "cachedCourses", "calendar", "schedules", "shareSchedule", "calendarSync")),
         SettingsCategory("提醒", "课程、待办与后台设置", setOf("permissions", "backgroundGuide", "reminder", "todoReminder")),
         SettingsCategory("宿舍电量", "采样节奏与低电量预警", setOf("warn", "interval")),
-        SettingsCategory("外观与数据", "启动页、外观、备份与活动日志", setOf("desktop", "startTab", "widgets", "export", "import", "importFile", ACTIVITY_LOG_ENTRY)),
+        SettingsCategory("外观与数据", "启动页、外观、备份与活动日志", setOf("theme", "monet", "material", "wallpaper", "desktop", "startTab", "widgets", "export", "import", "importFile", ACTIVITY_LOG_ENTRY)),
         SettingsCategory("AI 与 MCP", "模型配置、公告总结与课表工具", setOf("llm", "summary", "mcp")),
         SettingsCategory("关于", "版本、更新与数据来源", setOf("about")),
     )

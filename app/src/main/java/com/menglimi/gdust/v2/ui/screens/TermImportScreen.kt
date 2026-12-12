@@ -2,42 +2,30 @@ package com.menglimi.gdust.v2.ui.screens
 
 import android.app.Activity
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.menglimi.gdust.v2.data.AuthFailed
 import com.menglimi.gdust.v2.data.CalendarInfo
 import com.menglimi.gdust.v2.data.CourseBlock
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.TeachingEndpoints
-import com.haooz.nexioui.overscroll.overScrollVertical
-import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
-import com.menglimi.gdust.v2.ui.NexioPageScaffold
-import com.haooz.nexioui.button.ButtonDefaults
-import com.haooz.nexioui.text.NexioText as Text
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -116,20 +104,20 @@ fun TermImportScreen(
     val ds = LocalDs.current
     val context = LocalContext.current
     val focus = LocalFocusManager.current
-    val isTablet = LocalConfiguration.current.screenWidthDp >= 600
-    val pagePadding = if (isTablet) 20.dp else AppUiTokens.PagePadding
     val sessionVersion by repo.sessionVersion.collectAsState()
     val latestOnImported by rememberUpdatedState(onImported)
-    val cached = remember(repo, sessionVersion) { repo.store.loadCalendar() }
+    val cached = remember(repo, sessionVersion) { repo.store.loadSchoolCalendar() }
     var year by rememberSaveable(sessionVersion) {
         mutableStateOf(cached?.year ?: LocalDate.now().let { if (it.monthValue < 8) it.year - 1 else it.year }.toString())
     }
-    var semester by rememberSaveable(sessionVersion) { mutableStateOf(cached?.semester ?: "3") }
+    var semester by rememberSaveable(sessionVersion) {
+        mutableStateOf(cached?.semester?.takeIf { it == "3" || it == "12" } ?: "3")
+    }
     var start by rememberSaveable(sessionVersion) {
-        mutableStateOf(repo.store.termStartDate.ifBlank { cached?.startDate.orEmpty() })
+        mutableStateOf(repo.store.schoolTermStartDate.ifBlank { cached?.startDate.orEmpty() })
     }
     var weeks by rememberSaveable(sessionVersion) {
-        mutableStateOf((repo.store.termWeeks.takeIf { it > 0 } ?: cached?.allWeek ?: 20).toString())
+        mutableStateOf((repo.store.schoolTermWeeks.takeIf { it > 0 } ?: cached?.allWeek ?: 20).toString())
     }
     var pending by rememberSaveable(stateSaver = PendingTermImportSaver) { mutableStateOf<PendingTermImport?>(null) }
     // 即使用户取消导入，也要等旧 Activity 返回后才能再发起，避免旧结果接管新目标。
@@ -162,8 +150,6 @@ fun TermImportScreen(
         cancelImport()
         onBack()
     }
-
-    BackHandler { leaveScreen() }
 
     val schoolLogin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (!awaitingLoginResult) return@rememberLauncherForActivityResult
@@ -305,24 +291,7 @@ fun TermImportScreen(
         }
     }
 
-    NexioPageScaffold(
-        title = "教务学期导入",
-        onBack = ::leaveScreen,
-    ) { scaffoldPadding, _, _ ->
-    Column(
-        Modifier
-            .fillMaxSize()
-            .imePadding()
-            .overScrollVertical()
-            .scrollEndHaptic()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = pagePadding)
-            .padding(top = scaffoldPadding.calculateTopPadding(), bottom = scaffoldPadding.calculateBottomPadding()),
-    ) {
-        PageSubtitle(
-            "选择学期与开学日期，读取成功后更新当前课表。",
-            modifier = Modifier.padding(bottom = AppUiTokens.CardGap),
-        )
+    SettingSubPage("教务学期导入", "选择学期与开学日期，读取成功后更新学校课表。", ::leaveScreen) {
         val request = pending
         if (request != null) {
             val reading = request.readStartedAt > 0L
@@ -335,12 +304,10 @@ fun TermImportScreen(
                 )
             }
             Spacer(Modifier.height(AppUiTokens.CardGap))
-            AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                Text("本次导入", color = ds.sub, fontSize = AppUiTokens.CaptionSize)
-                Text(request.target.termLabel(), color = ds.text, fontSize = AppUiTokens.CardTitleSize,
-                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-                Text("第一周周一 ${request.target.startDate} · 共 ${request.target.allWeek} 周",
-                    color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp))
+            AppCard(Modifier.fillMaxWidth()) {
+                BasicComponent(title = "本次导入", summary = request.target.termLabel())
+                SettingDivider()
+                BasicComponent(title = "第一周周一 ${request.target.startDate}", summary = "共 ${request.target.allWeek} 周")
             }
         } else {
             SectionHeader("学期设置")
@@ -386,6 +353,5 @@ fun TermImportScreen(
             )
         }
         Spacer(Modifier.height(16.dp))
-    }
     }
 }

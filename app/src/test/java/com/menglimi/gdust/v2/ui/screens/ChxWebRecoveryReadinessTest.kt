@@ -41,6 +41,22 @@ class ChxWebRecoveryReadinessTest {
         assertFalse(ready(candidateCookie = "_uid=; JSESSIONID=synthetic"))
     }
 
+    @Test fun rejectsSpoofedHostsUserInfoAndUnexpectedPorts() {
+        listOf(
+            "https://mooc2-ans.chaoxing.com.example.invalid/course",
+            "https://example.invalid@mooc2-ans.chaoxing.com/course",
+            "https://mooc2-ans.chaoxing.com:8443/course",
+            "javascript:alert(1)", "file:///course", "not a url",
+        ).forEach { assertFalse(it, ready(url = it)) }
+        assertFalse(ready(url = null))
+    }
+
+    @Test fun encodedAndMixedCaseChallengePathsRemainBlocked() {
+        listOf("LOGIN", "%76erify", "validate", "%63aptcha").forEach { path ->
+            assertFalse(path, ready(url = "https://mooc2-ans.chaoxing.com/$path"))
+        }
+    }
+
     @Test fun rejectsUntrustedCleartextAndPathTraversalPages() {
         assertFalse(ready(url = "https://example.invalid/course"))
         assertFalse(ready(url = "http://mooc2-ans.chaoxing.com/course"))

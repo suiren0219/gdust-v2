@@ -1,57 +1,39 @@
 package com.menglimi.gdust.v2.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Icon
-import com.haooz.nexioui.basiccomponent.BasicComponent
-import com.haooz.nexioui.button.FlatIconButton
-import com.haooz.nexioui.icon.NexioIcons
-import com.haooz.nexioui.icon.extended.ChevronForward
-import com.haooz.nexioui.icon.extended.Close
-import com.haooz.nexioui.icon.extended.Search
+import com.haooz.nexioui.arrowpreference.ArrowPreference
+import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
 import com.haooz.nexioui.overscroll.overScrollVertical
+import com.haooz.nexioui.progressindicator.LinearProgressIndicator
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
-import com.haooz.nexioui.switch.Switch
+import com.haooz.nexioui.searchbar.InputField
 import com.haooz.nexioui.text.NexioText as Text
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppUiTokens
@@ -87,8 +69,8 @@ fun CampusServicesScreen(
 ) {
     val ds = LocalDs.current
     val focus = LocalFocusManager.current
-    val topPadding = if (LocalConfiguration.current.screenWidthDp >= 600) 24.dp else 12.dp
     var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
     val search = query.trim()
     val services = CampusService.entries.filter {
         search.isBlank() || "${it.title} ${it.description} ${it.group}".contains(search, ignoreCase = true)
@@ -114,30 +96,14 @@ fun CampusServicesScreen(
             PageSubtitle("学习、生活与提醒，都在这里")
         }
         item {
-            AppCard(insideMargin = PaddingValues(0.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(NexioIcons.Search, null, Modifier.size(22.dp), tint = ds.sub)
-                    BasicTextField(
-                        value = query, onValueChange = { query = it }, singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(color = ds.text, fontSize = 16.sp),
-                        cursorBrush = SolidColor(ds.accent),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                        modifier = Modifier.weight(1f).padding(14.dp).semantics { contentDescription = "搜索校园服务" },
-                        decorationBox = { input ->
-                            Box {
-                                if (query.isEmpty()) Text("搜索服务、成绩、提醒…", fontSize = 14.sp, color = ds.sub)
-                                input()
-                            }
-                        },
-                    )
-                    if (query.isNotEmpty()) FlatIconButton(onClick = { query = "" }, minWidth = 44.dp, minHeight = 44.dp) {
-                        Icon(NexioIcons.Close, "清除搜索", Modifier.size(20.dp), tint = ds.sub)
-                    }
-                }
+            CompositionLocalProvider(LocalContentColor provides ds.text) {
+                InputField(
+                    query = query, onQueryChange = { query = it },
+                    onSearch = { focus.clearFocus() },
+                    expanded = searching, onExpandedChange = { searching = it },
+                    label = "搜索服务、成绩、提醒…",
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "搜索校园服务" },
+                )
             }
         }
         if (search.isBlank()) item {
@@ -155,7 +121,8 @@ fun CampusServicesScreen(
                 Column {
                     SectionHeader(group)
                     DashboardCard {
-                        entries.forEach { service ->
+                        entries.forEachIndexed { index, service ->
+                            if (index > 0) SettingDivider()
                             ServiceActionRow(service.title, service.description, onClick = { onOpen(service) })
                         }
                     }
@@ -163,11 +130,7 @@ fun CampusServicesScreen(
             }
         }
         if (services.isEmpty()) item {
-            DashboardCard(insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                Text("没有找到相关服务", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = ds.text)
-                Text("试试“课表”“学习通”或“提醒”。", fontSize = 14.sp, color = ds.sub,
-                    modifier = Modifier.padding(top = 8.dp))
-            }
+            CampusStatusCard("没有找到相关服务", "试试“课表”“学习通”或“提醒”。")
         }
         item { Spacer(Modifier.height(4.dp)) }
     }
@@ -191,29 +154,7 @@ internal fun NexioSettingOption(
     onSwitch: ((Boolean) -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    val ds = LocalDs.current
-    val haptic = LocalHapticFeedback.current
-    val click = onClick ?: if (switch != null && onSwitch != null) ({
-        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        onSwitch(!switch)
-    }) else null
-    BasicComponent(
-        onClick = click,
-        role = if (switch != null && onSwitch != null) Role.Switch else if (click != null) Role.Button else null,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        endActions = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (detail != null) Text(detail, fontSize = 13.sp, color = ds.sub,
-                    textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 128.dp))
-                if (switch != null && onSwitch != null) Switch(switch, onSwitch)
-                else if (click != null) Icon(NexioIcons.ChevronForward, null, Modifier.size(18.dp), tint = ds.sub)
-            }
-        },
-    ) {
-        Text(title, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = if (danger) ds.danger else ds.text)
-        if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 14.sp, lineHeight = 20.sp,
-            color = ds.sub, modifier = Modifier.padding(top = 4.dp))
-    }
+    SettingOption(title, subtitle, detail, danger, switch, onSwitch, onClick)
 }
 
 /** 通过共享 AppCard 使用 NexioUI 连续圆角与统一按压反馈。 */
@@ -240,18 +181,36 @@ internal fun ServiceActionRow(
     detail: String? = null,
 ) {
     val ds = LocalDs.current
-    BasicComponent(
+    ArrowPreference(
+        title = title,
+        summary = description,
         onClick = onClick,
-        role = Role.Button,
+        titleColor = BasicComponentDefaults.titleColor(color = ds.text),
+        summaryColor = BasicComponentDefaults.summaryColor(color = ds.sub),
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         endActions = {
-            Icon(NexioIcons.ChevronForward, null, Modifier.size(18.dp), tint = ds.sub)
+            if (detail != null) Text(detail, fontSize = 13.sp, color = ds.accentText,
+                textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 120.dp))
         },
-    ) {
-        Text(title, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
-        Text(description, fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
-            modifier = Modifier.padding(top = 4.dp))
-        if (detail != null) Text(detail, fontSize = 13.sp, color = ds.accentText,
-            modifier = Modifier.padding(top = 4.dp))
+    )
+}
+
+/** 校园业务共用状态区，加载、空态与错误只保留一份布局。 */
+@Composable
+internal fun CampusStatusCard(
+    title: String,
+    message: String,
+    danger: Boolean = false,
+    loading: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
+    val ds = LocalDs.current
+    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+        Text(title, fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold,
+            color = if (danger) ds.danger else ds.text)
+        if (message.isNotBlank()) Text(message, fontSize = 14.sp, lineHeight = 21.sp, color = ds.sub,
+            modifier = Modifier.padding(top = 8.dp))
+        if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+        content()
     }
 }

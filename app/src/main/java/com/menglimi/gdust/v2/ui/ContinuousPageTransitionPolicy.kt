@@ -15,9 +15,10 @@ internal fun continuousPageTransitionSource(
     hasOutgoingSnapshot: Boolean,
     visibility: Float,
 ): ContinuousPageTransitionSource = when {
-    !active || !hasBackground || !motionScale.isFinite() || motionScale <= 0f -> ContinuousPageTransitionSource.Direct
+    !active || !hasBackground || !motionScale.isFinite() || motionScale <= 0f ||
+        !visibility.isFinite() -> ContinuousPageTransitionSource.Direct
     hasOutgoingSnapshot -> ContinuousPageTransitionSource.ExistingSnapshot
-    visibility.isFinite() && visibility > 0f -> ContinuousPageTransitionSource.CurrentPage
+    visibility > 0f -> ContinuousPageTransitionSource.CurrentPage
     else -> ContinuousPageTransitionSource.Background
 }
 

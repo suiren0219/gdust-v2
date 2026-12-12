@@ -24,7 +24,8 @@ enum class AppMaterialStyle(
 }
 
 fun applyNexioMaterial(uiStyleKey: String?) {
-    NexioMaterial.level = AppMaterialStyle.fromKey(uiStyleKey).level
+    val level = AppMaterialStyle.fromKey(uiStyleKey).level
+    if (NexioMaterial.level != level) NexioMaterial.level = level
 }
 
 /** 统一应用主题入口，全部业务页面与弹层共享 NexioTheme + SoftGlass。 */

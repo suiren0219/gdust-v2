@@ -1,14 +1,10 @@
 package com.menglimi.gdust.v2.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -28,10 +24,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
-import com.haooz.nexioui.overscroll.overScrollVertical
-import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
-import com.haooz.nexioui.switchpreference.SwitchPreference
 import com.haooz.nexioui.text.NexioText as Text
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.BuildConfig
@@ -39,7 +31,6 @@ import com.menglimi.gdust.v2.data.AppActivityLog
 import com.menglimi.gdust.v2.ui.AppUiTokens
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
-import com.menglimi.gdust.v2.ui.NexioPageScaffold
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -154,123 +145,102 @@ fun ActivityLogScreen(onBack: () -> Unit, offlinePreview: Boolean = false) {
         }
     }
 
-    BackHandler(enabled = active) { onBack() }
-    NexioPageScaffold(
-        title = "活动日志",
-        onBack = onBack,
-        modifier = Modifier.settingsEdgeBack(onBack),
-        isolateTopBarContent = true,
-    ) { padding, _, _ ->
-        Column(
-            Modifier.fillMaxSize()
-                .overScrollVertical()
-                .scrollEndHaptic()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = nexioPagePadding())
-                .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
-        ) {
-            PageSubtitle(
-                if (preview) "离线预览不读取或修改本机活动日志。" else "可选的本机诊断，用于排查崩溃、会话维护、同步、任务与通知问题。",
-                Modifier.padding(bottom = AppUiTokens.CardGap),
-            )
-            SettingGroup {
-                SwitchPreference(
-                    title = "记录活动日志",
-                    summary = when {
-                        preview -> "离线预览不可用"
-                        !loaded && busy -> "正在读取开关状态…"
-                        !loaded -> "未能读取状态，请刷新后重试"
-                        view.enabled -> "已开启，仅本机限量保存"
-                        else -> "默认关闭；已有记录仍可查看、导出和清空"
-                    },
-                    checked = view.enabled,
-                    enabled = canAct && loaded,
-                    titleColor = BasicComponentDefaults.titleColor(color = ds.text),
-                    summaryColor = BasicComponentDefaults.summaryColor(color = ds.sub),
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    onCheckedChange = { enabled ->
-                        if (canAct) {
-                            if (enabled) showEnableConsent = true
-                            else scope.launch {
-                                updateLog("已关闭记录，已有历史保留。") {
-                                    AppActivityLog.setEnabled(context, false)
-                                    check(!AppActivityLog.isEnabled(context))
-                                }
+    SettingSubPage("活动日志",
+        if (preview) "离线预览不读取或修改本机活动日志。" else "本机诊断 · 查看、导出与清空记录", onBack) {
+        SettingsGroup {
+            SettingsPreference(
+                title = "记录活动日志",
+                subtitle = when {
+                    preview -> "离线预览不可用"
+                    !loaded && busy -> "正在读取开关状态…"
+                    !loaded -> "未能读取状态，请刷新后重试"
+                    view.enabled -> "已开启，仅本机限量保存"
+                    else -> "默认关闭；已有记录仍可查看、导出和清空"
+                },
+                switch = view.enabled,
+                enabled = canAct && loaded,
+                onSwitch = { enabled ->
+                    if (canAct) {
+                        if (enabled) showEnableConsent = true
+                        else scope.launch {
+                            updateLog("已关闭记录，已有历史保留。") {
+                                AppActivityLog.setEnabled(context, false)
+                                check(!AppActivityLog.isEnabled(context))
                             }
                         }
-                    },
+                    }
+                },
+            )
+            SettingDivider()
+            SettingEditor {
+                Text(
+                    "只保留必要的诊断元数据、崩溃类型与有界脱敏堆栈，不记录凭据或通知正文，不自动上传。原生崩溃和系统杀进程不保证捕获。",
+                    fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
                 )
-                SettingDivider()
-                SettingEditor {
-                    Text(
-                        "只保留必要的诊断元数据、崩溃类型与有界脱敏堆栈，不记录凭据或通知正文，不自动上传。原生崩溃和系统杀进程不保证捕获。",
-                        fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SettingActionText(
-                            text = "刷新", enabled = canAct, modifier = Modifier.weight(1f),
-                            onClick = { if (canAct) scope.launch { updateLog("已刷新最近记录。") } },
-                        )
-                        NexioActionButton(
-                            text = "导出 TXT", enabled = canAct, modifier = Modifier.weight(1f),
-                            onClick = {
-                                if (canAct) {
-                                    exportPending = true
-                                    try {
-                                        exportLauncher.launch("gdust-activity-log-${java.time.LocalDate.now()}.txt")
-                                    } catch (_: Exception) {
-                                        exportPending = false
-                                        report = "无法打开保存位置，请稍后重试。"
-                                        reportError = true
-                                    }
-                                }
-                            },
-                        )
-                    }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SettingActionText(
-                        text = "清空本机日志", enabled = canAct,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { if (canAct) showClearConsent = true },
+                        text = "刷新", enabled = canAct, modifier = Modifier.weight(1f),
+                        onClick = { if (canAct) scope.launch { updateLog("已刷新最近记录。") } },
                     )
-                    if (busy || exportPending) {
-                        Text(if (exportPending) "请选择导出位置…" else "正在处理…", fontSize = 13.sp, color = ds.sub)
-                    }
-                    report?.let {
-                        Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = if (reportError) ds.danger else ds.text)
-                    }
+                    NexioActionButton(
+                        text = "导出 TXT", enabled = canAct, modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (canAct) {
+                                exportPending = true
+                                try {
+                                    exportLauncher.launch("gdust-activity-log-${java.time.LocalDate.now()}.txt")
+                                } catch (_: Exception) {
+                                    exportPending = false
+                                    report = "无法打开保存位置，请稍后重试。"
+                                    reportError = true
+                                }
+                            }
+                        },
+                    )
+                }
+                SettingActionText(
+                    text = "清空本机日志", enabled = canAct,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { if (canAct) showClearConsent = true },
+                )
+                if (busy || exportPending) {
+                    Text(if (exportPending) "请选择导出位置…" else "正在处理…", fontSize = 13.sp, color = ds.sub)
+                }
+                report?.let {
+                    Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = if (reportError) ds.danger else ds.text)
                 }
             }
-            SectionHeader("最近记录")
-            SettingGroup {
-                SettingEditor {
-                    Text(
-                        if (view.truncated) "仅显示最近 200 行且不超过 24,000 字符；导出包含完整的本机有界快照。"
-                        else "可长按选择文字；手动刷新读取最新记录。",
-                        fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
-                    )
-                    val shape = remember { ContinuousRoundedRectangle(AppUiTokens.ItemCorner) }
-                    SelectionContainer {
-                        Text(
-                            text = when {
-                                preview -> "离线预览不读取主日志。"
-                                !loaded && busy -> "正在读取日志…"
-                                !loaded -> "日志未加载，请点击刷新重试。"
-                                view.text.isBlank() -> "暂无可显示的记录；若预期有历史，请重试刷新。"
-                                else -> view.text
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                                .heightIn(min = 120.dp, max = 360.dp)
-                                .clip(shape).background(ds.inset)
-                                .verticalScroll(rememberScrollState())
-                                .padding(12.dp),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp, lineHeight = 18.sp, color = ds.text,
-                        )
-                    }
-                }
-            }
-            FootnoteText("关闭只停止新增记录；清空只删除应用内日志，不会删除已经手动导出的文件。")
         }
+        SectionHeader("最近记录")
+        SettingsGroup {
+            SettingEditor {
+                Text(
+                    if (view.truncated) "仅显示最近 200 行且不超过 24,000 字符；导出包含完整的本机有界快照。"
+                    else "可长按选择文字；手动刷新读取最新记录。",
+                    fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
+                )
+                val shape = remember { ContinuousRoundedRectangle(AppUiTokens.ItemCorner) }
+                SelectionContainer {
+                    Text(
+                        text = when {
+                            preview -> "离线预览不读取主日志。"
+                            !loaded && busy -> "正在读取日志…"
+                            !loaded -> "日志未加载，请点击刷新重试。"
+                            view.text.isBlank() -> "暂无可显示的记录；若预期有历史，请重试刷新。"
+                            else -> view.text
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 360.dp)
+                            .clip(shape).background(ds.inset)
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp, lineHeight = 18.sp, color = ds.text,
+                    )
+                }
+            }
+        }
+        FootnoteText("关闭只停止新增记录；清空只删除应用内日志，不会删除已经手动导出的文件。")
     }
 
     if (active && !preview && showEnableConsent) {

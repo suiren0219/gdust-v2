@@ -1,9 +1,6 @@
 package com.menglimi.gdust.v2.ui.screens
 
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.text.NexioText as Text
 import androidx.compose.runtime.Composable
@@ -27,10 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -137,30 +132,12 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, source: GradeSo
     SettingSubPage("学期成绩", "按学年与学期查询学校成绩", onBack) {
         SettingGroup {
             SettingEditor {
-                SegmentedChoice(GradeSource.entries.map { it.name to it.label }, source.name,
-                    { onSourceChange(GradeSource.valueOf(it)) })
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("起始学年", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = ds.text)
-                    BasicTextField(
-                        value = year,
-                        onValueChange = { value -> year = value.filter { it in '0'..'9' }.take(4) },
-                        singleLine = true,
-                        textStyle = TextStyle(color = ds.text, fontSize = 17.sp,
-                            fontWeight = FontWeight.Medium, textAlign = TextAlign.End),
-                        cursorBrush = SolidColor(ds.accent),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f).padding(start = 16.dp)
-                            .padding(vertical = 14.dp).semantics { contentDescription = "起始学年" },
-                        decorationBox = { input ->
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                                if (year.isEmpty()) Text("例如 2026，表示 2026–2027 学年", fontSize = 13.sp,
-                                    color = ds.sub, textAlign = TextAlign.End, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
-                                input()
-                            }
-                        },
-                    )
-                }
+                SegmentedChoice(GradeSource.entries.map { it to it.label }, source, onSourceChange)
+                NexioField(
+                    value = year,
+                    onValueChange = { value -> year = value.filter { it in '0'..'9' }.take(4) },
+                    placeholder = "起始学年", hint = "例如 2026", keyboardType = KeyboardType.Number,
+                )
                 if (selection.valid) {
                     Text("${year}–${year.toInt() + 1} 学年", fontSize = 13.sp, color = ds.sub)
                 }
@@ -212,26 +189,26 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, source: GradeSo
         }
 
         if (visibleReport != null) {
-            visibleReport.averageGradePoint?.takeIf { it.isNotBlank() }?.let { gpa ->
-                FootnoteText("学校返回的平均学分绩点：$gpa", modifier = Modifier.padding(bottom = 8.dp))
-            }
-            SectionHeader(if (error != null || loading) "上次查询结果" else "成绩明细")
-            if (visibleReport.entries.isEmpty()) {
-                AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                    Text("该学期暂无成绩。", color = ds.sub, fontSize = 14.sp)
+            SectionHeader(if (error != null || loading) "上次查询汇总" else "学期汇总")
+            val credits = visibleReport.entries.map { it.credits.trim().toBigDecimalOrNull() }
+            val totalCredits = if (credits.all { it != null }) credits.filterNotNull()
+                .fold(java.math.BigDecimal.ZERO, java.math.BigDecimal::add).stripTrailingZeros().toPlainString() else "—"
+            AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    GradeMetric("平均学分绩点", visibleReport.averageGradePoint.orEmpty(), Modifier.weight(1f))
+                    GradeMetric("课程学分合计", totalCredits, Modifier.weight(1f))
                 }
+                Text("GPA 按学校返回值展示；学分为本页课程相加，不代表已获学分，缺值时不估算。",
+                    fontSize = 13.sp, lineHeight = 20.sp, color = ds.sub, modifier = Modifier.padding(top = 12.dp))
+            }
+            SectionHeader(if (error != null || loading) "上次查询结果" else "成绩明细", trailing = "${visibleReport.total} 门")
+            if (visibleReport.entries.isEmpty()) {
+                CampusStatusCard("该学期暂无成绩", "可稍后刷新，或切换学期查询。")
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
-                    visibleReport.entries.chunked(2).forEach { row ->
-                        Row(
-                            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                            horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
-                        ) {
-                            row.forEach { grade ->
-                                GradeCourseCard(grade, Modifier.weight(1f).fillMaxHeight()) { selected = grade }
-                            }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
-                        }
+                AppCard(Modifier.fillMaxWidth()) {
+                    visibleReport.entries.forEachIndexed { index, grade ->
+                        if (index > 0) SettingDivider()
+                        GradeCourseRow(grade) { selected = grade }
                     }
                 }
             }
@@ -242,18 +219,23 @@ private fun GradeContent(repo: Repository, sessionVersion: Long, source: GradeSo
 }
 
 @Composable
-private fun GradeCourseCard(grade: TeachingGrade, modifier: Modifier, onClick: () -> Unit) {
+private fun GradeCourseRow(grade: TeachingGrade, onClick: () -> Unit) {
     val ds = LocalDs.current
-    AppCard(modifier, insideMargin = PaddingValues(AppUiTokens.CardPadding), onClick = onClick) {
+    BasicComponent(
+        onClick = onClick, role = androidx.compose.ui.semantics.Role.Button,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        endActions = {
+            Column(Modifier.widthIn(min = 72.dp, max = 112.dp), horizontalAlignment = Alignment.End) {
+                Text("成绩", color = ds.sub, fontSize = 13.sp)
+                Text(grade.score.gradeText(), color = ds.text, fontSize = AppUiTokens.StatusSize,
+                    lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End)
+            }
+        },
+    ) {
         Text(grade.courseName.gradeText(), color = ds.text, fontSize = 17.sp,
-            lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2,
-            overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(16.dp))
-        Text("成绩", color = ds.sub, fontSize = 13.sp)
-        GradeValueText(grade.score)
-        Spacer(Modifier.height(12.dp))
-        Text("学分 ${grade.credits.gradeText()}", color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp)
-        Text("绩点 ${grade.gradePoint.gradeText()}", color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp)
+            lineHeight = 24.sp, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text("学分 ${grade.credits.gradeText()} · 绩点 ${grade.gradePoint.gradeText()}",
+            color = ds.sub, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
@@ -308,8 +290,15 @@ private fun GradeDetails(grade: TeachingGrade, onBack: () -> Unit) {
 
 @Composable
 private fun GradeMetricCard(label: String, value: String, modifier: Modifier) {
-    val ds = LocalDs.current
     AppCard(modifier, insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+        GradeMetric(label, value)
+    }
+}
+
+@Composable
+private fun GradeMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    val ds = LocalDs.current
+    Column(modifier) {
         Text(label, color = ds.sub, fontSize = 13.sp)
         Spacer(Modifier.height(8.dp))
         GradeValueText(value)
