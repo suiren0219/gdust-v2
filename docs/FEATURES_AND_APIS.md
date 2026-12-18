@@ -4,7 +4,7 @@
 
 ### 校园 JSON 课表功能包接入（本批未提交改动）
 
-源码基线为 `origin/main @ d001aea`，分支 `feat/campus-json-sync-20261217`；本批变更尚未提交、未推送、未发布。学校整学期课表现接入 GDUST campus-pack v2 的受限 `timetable` 子集：按需从 GitHub 索引及 JSON 取包，失败时尝试 Gitee；截至本次线上核验，索引和 GDUST 包版本为 `1.2.0`，本地内置资源同步为仅支持课表字段的 `1.2.0` 投影。下载按七天刷新间隔、六小时失败重试间隔复用校验缓存；无有效远程包时依次回退缓存和内置 JSON。包只声明现有 A11 正方 POST 请求与 `kbList` 字段映射，不执行远程脚本、登录步骤或 `prepare` 校历推断；学年、学期仍取 gdust `CalendarInfo`，课程仍走 `ZfScheduleParser`。
+源码基线为 `origin/main @ d001aea`，分支 `feat/campus-json-sync-20261217`（PR #32）；版本号已提升至 `20261218-180218`（versionCode `20261218`），等待 tag 云端构建与正式发布。学校整学期课表现接入 GDUST campus-pack v2 的受限 `timetable` 子集：按需从 GitHub 索引及 JSON 取包，失败时尝试 Gitee；截至本次线上核验，索引和 GDUST 包版本为 `1.2.0`，本地内置资源同步为仅支持课表字段的 `1.2.0` 投影。下载按七天刷新间隔、六小时失败重试间隔复用校验缓存；无有效远程包时依次回退缓存和内置 JSON。包只声明现有 A11 正方 POST 请求与 `kbList` 字段映射，不执行远程脚本、登录步骤或 `prepare` 校历推断；学年、学期仍取 gdust `CalendarInfo`，课程仍走 `ZfScheduleParser`。
 
 远程配置下载使用无 Cookie 客户端，不发送学校 Cookie、门户 TOKEN 或个人课表；远程地址、路径、能力及字段表达式受限校验，下载重定向逐跳限于允许的 HTTPS 主机。实际教务 Cookie 仍仅用于允许的教务课表地址，保留现有统一登录、会话校验及四小时目标 WorkManager 同步；没有新增学校业务 API、认证方式、权限或独立后台 Worker。本批运行 `:app:testProductionDebugUnitTest`、`:app:testPreviewDebugUnitTest`，双变体均为 95 套／977 项，失败／错误／跳过均为 0；`:app:assembleProductionDebug` 与 `:app:assemblePreviewDebug` 成功。已只读核验 GitHub/Gitee 公开索引与 GDUST 1.2.0 包；`farm_api36` 已覆盖安装 `productionDebug` 并完成课表页启动／UI 树验收，未访问学校教务服务或执行真实账号同步。上游 `edu-ai-dock` 根目录及 `campus-packs` 目录未检出许可证／SPDX 声明；本地只保留 GDUST timetable 能力投影，公开发布前仍需确认其再分发许可。
 
@@ -101,9 +101,9 @@ PR 与 tag 发布准备（2026-12-09）：基线 `main@be61db9ea0e9d8fc15e8d06bc
 | --- | --- |
 | 核查日期 | 2026-12-18；本批校园 JSON 课表功能包接入位于隔离工作树，尚未发布 |
 | 仓库 | `suiren0219/gdust-v2`；本轮未修改 vendor 控件库 |
-| 核查源码基线 | `origin/main @ d001aea010db8784fe14b8434bde4836d8ae759e` 加分支 `feat/campus-json-sync-20261217` 本批未提交改动 |
-| 当前分支 | `feat/campus-json-sync-20261217`；本批工作树改动尚未提交、未推送，不代表目标 `main` 已具备此功能 |
-| 版本状态 | 当前已发布正式版仍为 `20261212-161500` / versionCode `20261217`；本批未改版本号，未生成或发布新 Release |
+| 核查源码基线 | `origin/main @ d001aea010db8784fe14b8434bde4836d8ae759e` 加 PR #32 提交（含 `20261218-180218` 版本提升） |
+| 当前分支 | `feat/campus-json-sync-20261217`（PR #32 待合并）；不代表目标 `main` 已具备此功能 |
+| 版本状态 | 上一已发布正式版为 `20261212-161500` / versionCode `20261217`；本批候选 `20261218-180218` / `20261218`，tag 构建、正式签名与发布尚未完成 |
 | 构建配置 | 最低 API 33、目标 API 35、SDK 37；JDK 21、Gradle 9.7.1 |
 | 模块边界 | 根工程含 `:app`、`:nexio-ui`、`:chaoxing-core`；`:app` 已彻底移除 vendored `top.yukonga.miuix` / `com.kyant.backdrop` 及旧 Miuix / capsule / shapes 依赖；`nexio/` 保留 Nexio 最新跨端独立子工程，`legacy/kedian/` 保留旧合体 App/CLI 形态；两者尚未统一数据，不能据此宣称所有功能已迁入主 App；独立学习与电量应用由 `independent-apps/` 分别构建 |
 | 验证方法 | `:app:testProductionDebugUnitTest`、`:app:testPreviewDebugUnitTest` 各 95 套／977 项，失败／错误／跳过均为 0；`:app:assembleProductionDebug`、`:app:assemblePreviewDebug` 成功。内置 JSON 可解析；本批最终 `git diff --check` 通过。已只读核验 GitHub/Gitee 公开索引与 GDUST 1.2.0 包；`farm_api36` 已覆盖安装 `productionDebug` 并完成启动／课表页 UI 树验收，未访问学校教务服务。上一正式 tag 的测试、发布与设备结果仅属于历史批次，不代表本分支。 |
@@ -328,7 +328,7 @@ AI 地址会清理末尾斜杠并规范化根路径；无路径时默认 `/v1`�
 
 ### GDUST 校园 JSON 适配包接入（2026-12-18，隔离工作树改动）
 
-基线为 `origin/main @ d001aea010db8784fe14b8434bde4836d8ae759e`，分支 `feat/campus-json-sync-20261217`，本批源码及文档尚未提交、未推送、未发布。新增 `GdustTimetablePackRepository`、`GdustTimetablePack`、`GdustJsonTimetableClient` 与内置 `gdust-timetable.json`；通过严格校验的 GitHub/Gitee 公开配置索引与适配包加载，实际整学期请求仍走 A11。远程 JSON 只解释允许的 POST、表单和字段映射，不执行表达式引擎、登录脚本或包内校历推断；远程配置客户端无 Cookie，HTTPS 重定向目标逐跳校验，超限响应停止读取。
+基线为 `origin/main @ d001aea010db8784fe14b8434bde4836d8ae759e`，分支 `feat/campus-json-sync-20261217`（PR #32），版本已提升至 `20261218-180218` / code `20261218`，等待 tag 云端构建与正式签名发布。新增 `GdustTimetablePackRepository`、`GdustTimetablePack`、`GdustJsonTimetableClient` 与内置 `gdust-timetable.json`；通过严格校验的 GitHub/Gitee 公开配置索引与适配包加载，实际整学期请求仍走 A11。远程 JSON 只解释允许的 POST、表单和字段映射，不执行表达式引擎、登录脚本或包内校历推断；远程配置客户端无 Cookie，HTTPS 重定向目标逐跳校验，超限响应停止读取。
 
 - **双变体单测与 Debug 构建**：最终命令 `gradle --no-daemon --max-workers=1 --no-parallel :app:testProductionDebugUnitTest :app:testPreviewDebugUnitTest :app:assembleProductionDebug :app:assemblePreviewDebug` 成功；productionDebug、previewDebug 单测各 **95 套／977 项**，失败／错误／跳过均为 0；两个 Debug APK 均成功构建。前两次编译分别暴露请求头集合声明和字段映射类型错误，已修正后完整重跑通过。
 - **静态核对**：内置 JSON 以 Python JSON parser 解析成功；本批最终 `git diff --check` 通过。
@@ -605,7 +605,7 @@ ANR 证据校正：`ApplicationExitInfo` 诊断入口没有返回主线程栈，
 
 | 日期 | 源码基线/变更范围 | 核对及维护结果 |
 | --- | --- | --- |
-| 2026-12-18（校园 JSON 课表功能包接入） | `feat/campus-json-sync-20261217`；基于 `origin/main @ d001aea010db8784fe14b8434bde4836d8ae759e`，本批工作树未提交改动 | 核对并更新 F02/F03/A11、5.1 主机及辅助配置分发范围：整学期读取使用受限 GDUST campus-pack v2 timetable 子集构造既有正方 POST、映射 kbList；GitHub 优先/Gitee 备用，成功缓存 7 天、失败重试间隔 6 小时、缓存后退回内置包。远程配置无教务 Cookie／门户 TOKEN，新增 `cacheDir/campus-packs/gdust.json` 与 `campus_pack_cache` 时间戳，不新增学校业务 API、认证方式、权限或独立后台 Worker；四小时 WorkManager 目标不变。双变体各 95 套／977 项单测及两个 Debug 构建成功，失败／错误／跳过均为 0；GitHub/Gitee 公开索引与 GDUST 1.2.0 包已只读核验；`farm_api36` 已完成 `productionDebug` 覆盖安装、冷启动和课表页 UI 树验收，学校教务服务未访问。未提交、未推送、未发布。 |
+| 2026-12-18（校园 JSON 课表功能包接入） | `feat/campus-json-sync-20261217`；基于 `origin/main @ d001aea010db8784fe14b8434bde4836d8ae759e`，含 PR #32 与 `20261218-180218` 版本提升 | 核对并更新 F02/F03/A11、5.1 主机及辅助配置分发范围：整学期读取使用受限 GDUST campus-pack v2 timetable 子集构造既有正方 POST、映射 kbList；GitHub 优先/Gitee 备用，成功缓存 7 天、失败重试间隔 6 小时、缓存后退回内置包。远程配置无教务 Cookie／门户 TOKEN，新增 `cacheDir/campus-packs/gdust.json` 与 `campus_pack_cache` 时间戳，不新增学校业务 API、认证方式、权限或独立后台 Worker；四小时 WorkManager 目标不变。双变体各 95 套／977 项单测及两个 Debug 构建成功，失败／错误／跳过均为 0；GitHub/Gitee 公开索引与 GDUST 1.2.0 包已只读核验；`farm_api36` 已完成 `productionDebug` 覆盖安装、冷启动和课表页 UI 树验收，学校教务服务未访问。已提交并推送至 PR #32，等待合并与 tag 构建。 |
 | 2026-12-12（正式发布日志与卡片外观同步） | `main`；基于正式提交 `164077313e2900b32a40f1056b300577c922a8c2`，tag `20261212-161500` / code `20261217` | 同步 `CHANGELOG.md`、`README.md`、`docs/EXTENDING.md` 与本清单，记录全面 Nexio UI 重构、7 套卡片外观方案与光学微调、`Actions #48951292748` 云端验证结果（双变体各 93 套／968 项、核心库 12 套／120 项，0 失败）、本机 v3 签名与 16 KiB 对齐（991 个载荷文件一致）、`farm_api36` 覆盖升级（1899 ms COLD）及 `20261212-161500` 正式 Release 与六附件下载入口。本次仅更新四份文档，未改动源码，不重新构建或操作设备；保留真机／Launcher 小部件与真实联网业务待验证边界。 |
 | 2026-12-10（正式发布日志同步） | `docs/release-changelog-20261210`；基于正式提交 `3be7fa5b83f60e1a5792d53c90a0e43742a6a0c6`，版本 `20261210-164000` / code `20261216` | 新增主应用 CHANGELOG，同步 README、开发指南及本清单的正式发布状态、APK 下载入口和验包记录；核对 F02/F05/F13/F15/F16、G06/G08 与第 6 节，保留历史候选记录及未验证边界。本次仅改四份文档，无业务功能、接口、鉴权、默认值、权限、后台调度、存储或模块边界变化；未重新构建或操作设备。 |
 | 2026-12-10（发布整合文档交接） | `chore/release-20261210-164000`；已发布 `ac4ba68d802b6a59319be1ce3f690300f6ace567` 与本地检查点 `d922e1476be0ce12f44ff89dd7f31b811feb3780`，加本次整合中的改动；候选 `20261210-164000` / code `20261216` | 同步 README、开发指南、本清单及界面规范的当前版本、基线、状态和有效范围；更新 F01/F02/F03/F05/F13/F15/F16/F20/F24、G05/G06/G07/G08 及 A05/A08–A11 条件。纳入日志、可选学校维护、session 保护、首页静态底衬、12 份卡片统一与 3 份公告降噪源码／测试；旧 20 个工作树无有效独立增量回迁。移除现行规范中的 AppCard color／glassOpacity、课程及 AI 透明度和首页边框特例，保留局部语义与卡外文字保护；公告过滤只改展示投影。检查点 859／859、core 120 与旧验证按历史保留；本次文档交接未新增构建、测试或设备操作；整合验证结果见文首与第 6 节，云端构建、正式签名包覆盖升级与回下载待发布验包，状态以 Releases 及相应运行记录为准。 |
