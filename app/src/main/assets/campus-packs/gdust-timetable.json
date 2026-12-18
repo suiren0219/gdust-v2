@@ -1,0 +1,47 @@
+{
+  "protocol_version": 2,
+  "id": "gdust",
+  "name": "广东科技学院教务（WebVPN）",
+  "version": "1.2.0",
+  "capabilities": [
+    {
+      "id": "timetable",
+      "kind": "timetable",
+      "request": {
+        "method": "POST",
+        "url": "trim(baseUrl) + '/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151'",
+        "headers": {
+          "X-Requested-With": "'XMLHttpRequest'",
+          "Accept": "'application/json, text/javascript, */*; q=0.01'",
+          "Referer": "trim(baseUrl) + '/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151'"
+        },
+        "body": [
+          ["xnm", "xnmValue"],
+          ["xqm", "xqmValue"],
+          ["kzlx", "'ck'"],
+          ["xsdm", "''"],
+          ["kclbdm", "''"]
+        ]
+      },
+      "once": true,
+      "probe": false,
+      "totalWeeks": "int(weekCount)",
+      "term": "termName",
+      "maxSections": "10",
+      "startDate": "trim(str(semesterStartDate))",
+      "timeSlots": "timeSlotList",
+      "rows": "let list = body['kbList']; filter(len(list) > 0 ? list : [], fn(r) { len(trim(str(pick(r, ['kcmc'])))) > 0 && len(trim(str(pick(r, ['xm'])))) > 0 && len(trim(str(pick(r, ['cdmc'])))) > 0 && len(trim(str(pick(r, ['xqj'])))) > 0 && len(trim(str(pick(r, ['jcs'])))) > 0 && len(trim(str(pick(r, ['zcd'])))) > 0 })",
+      "row": {
+        "name": "trim(str(pick(row, ['kcmc'])))",
+        "code": "''",
+        "group": "''",
+        "teacher": "trim(str(pick(row, ['xm'])))",
+        "room": "trim(str(pick(row, ['cdmc'])))",
+        "sections": "sections(replace(str(pick(row, ['jcs'])), '节', ''), '')",
+        "note": "''",
+        "day": "int(pick(row, ['xqj']))",
+        "weeks": "weekRanges(pick(row, ['zcd']))"
+      }
+    }
+  ]
+}

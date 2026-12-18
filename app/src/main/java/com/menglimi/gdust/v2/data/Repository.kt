@@ -1076,6 +1076,7 @@ class Repository(context: Context) {
     val chxRequestPause = chxRequests.pause
     private val api = GdustApi()
     private val teachingSso = TeachingSsoClient()
+    private val gdustTimetablePackRepository = GdustTimetablePackRepository(app)
     /** 登录后教务会话 Cookie 持久化在这里；后续同步、续租、定时任务共用。 */
     val teachingCookies = PersistentCookieJar(context)
 
@@ -1700,7 +1701,11 @@ class Repository(context: Context) {
             if (TeachingEndpoints.isLandingPage(page)) {
                 fetchWebTerm(cal, page, version)
             } else if (hasDirectCookie) {
-                teachingSso.fetchWithCookies(cal, teachingSessionJar(version))
+                teachingSso.fetchWithCookies(
+                    cal,
+                    teachingSessionJar(version),
+                    gdustTimetablePackRepository.load(),
+                )
             } else {
                 throw AuthFailed(401, "教务会话已失效，请完成学校统一登录。")
             }
@@ -1745,7 +1750,7 @@ class Repository(context: Context) {
         }
     }
 
-    /** 请求头由 CookieManager 按接口的 Domain/Path/Secure 匹配，并接回学校轮换的 Set-Cookie。 */
+    /** 使用 JSON 适配包读取课表；SessionHttpClient 限定请求地址并复用网页 Cookie。 */
     private suspend fun fetchWebTerm(cal: CalendarInfo, page: String, version: Long): List<CourseBlock> {
         val probeJob = currentCoroutineContext()[Job]
         fun checkSession() {
@@ -1755,18 +1760,20 @@ class Repository(context: Context) {
             }
         }
         checkSession()
-        val request = teachingProbeRequest(page, cal)
-            ?: throw AuthFailed(401, "还没有教务网页会话，请先完成学校统一登录。")
-        val client = SessionHttpClient(allowedUrl = { it == request.url }, checkSession = ::checkSession,
-            webCookieMutex = webCleanupMutex)
-        val response = client.execute(request)
-        when (teachingSessionEvidence(response)) {
-            false -> throw AuthFailed(401, "教务登录已失效，请完成学校统一登录。")
-            null -> error("教务未返回可验证的课表数据，请稍后重试。")
-            true -> Unit
+        if (!TeachingEndpoints.isLandingPage(page)) {
+            throw AuthFailed(401, "还没有教务网页会话，请先完成学校统一登录。")
         }
+        val base = TeachingEndpoints.baseForPage(page)
+            ?: throw AuthFailed(401, "还没有教务网页会话，请先完成学校统一登录。")
+        val pack = gdustTimetablePackRepository.load()
+        val client = SessionHttpClient(
+            allowedUrl = { pack.allowsRequest(base, it) },
+            checkSession = ::checkSession,
+            webCookieMutex = webCleanupMutex,
+        )
+        val result = GdustJsonTimetableClient(pack, client::execute).sync(base, cal)
         checkSession()
-        return ZfScheduleParser.parse(response.body, cal)
+        return result.blocks
     }
 
     /** 是否已有任一教务会话（直连 Cookie 或网页登录会话）。 */

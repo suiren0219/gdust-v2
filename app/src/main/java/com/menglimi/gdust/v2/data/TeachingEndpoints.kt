@@ -39,5 +39,14 @@ internal object TeachingEndpoints {
             url.fragment == null && url.encodedPath in gradePaths.map { parsed.encodedPath.trimEnd('/') + it }
     }
 
+    fun allowsTimetableRequest(base: String, url: HttpUrl): Boolean {
+        val normalizedBase = base.trimEnd('/')
+        val knownBase = bases.firstOrNull { it.trimEnd('/') == normalizedBase }
+            ?.toHttpUrlOrNull() ?: return false
+        val expectedPath = knownBase.encodedPath.trimEnd('/') + "/kbcx/xskbcx_cxXsgrkb.html"
+        return sameOrigin(knownBase, url) && url.username.isEmpty() && url.password.isEmpty() &&
+            url.fragment == null && url.encodedPath == expectedPath && url.encodedQuery == "gnmkdm=N2151"
+    }
+
     private fun sameOrigin(a: HttpUrl, b: HttpUrl) = a.scheme == b.scheme && a.host == b.host && a.port == b.port
 }
