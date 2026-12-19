@@ -96,8 +96,6 @@ import com.menglimi.gdust.v2.ui.screens.AiServiceSettingsScreen
 import com.menglimi.gdust.v2.ui.screens.LoginScreen
 import com.menglimi.gdust.v2.ui.screens.CampusService
 import com.menglimi.gdust.v2.ui.screens.CampusServicesScreen
-import com.menglimi.gdust.v2.ui.screens.ChxCoursesScreen
-import com.menglimi.gdust.v2.ui.screens.ChxEntryScreen
 import com.menglimi.gdust.v2.ui.screens.NoticeScreen
 import com.menglimi.gdust.v2.data.Notice
 import com.menglimi.gdust.v2.data.NoticeSource
@@ -200,7 +198,7 @@ private class PreviewContext(base: Context) : ContextWrapper(base) {
         cache.edit()
             .putString("ui_style", restored?.getString("preview_material") ?: request.material.key)
             .putString("theme_mode", restored?.getString("preview_theme") ?: request.theme.key)
-            .putBoolean("monet_enabled", restored?.getBoolean("preview_monet", false) ?: false)
+            .putBoolean("monet_enabled", restored?.getBoolean("preview_monet", request.monet) ?: request.monet)
             .putString("card_refraction", restored?.getString("preview_card_refraction") ?: appearance.refraction.key)
             .putBoolean("card_edge_rim", restored?.getBoolean("preview_card_edge_rim", appearance.edgeRim) ?: appearance.edgeRim)
             .putFloat("card_blur_px", restored?.getFloat("preview_card_blur_px", appearance.cardBlurPx) ?: appearance.cardBlurPx)
@@ -308,7 +306,7 @@ private class PreviewAppearancePreferences(private val delegate: SharedPreferenc
 }
 
 private val mainPages = listOf("today", "schedule", "power", "todo")
-private val previewPages = mainPages + listOf("history", "widgets", "settings", "permission_settings", "profile", "about", "widget_render", "term_import", "identity", "identity_pending", "birthday", "desktop", "learning_result", "schedule_loading", "services", "service_status", "chx_entry", "chx_courses", "notices", "ai", "ai_settings", "login", "surfaces")
+private val previewPages = mainPages + listOf("history", "widgets", "settings", "appearance_editor", "permission_settings", "profile", "about", "widget_render", "term_import", "identity", "identity_pending", "birthday", "desktop", "learning_result", "schedule_loading", "services", "service_status", "chx_entry", "chx_courses", "notices", "ai", "ai_settings", "login", "surfaces")
 
 /** Intent：screen/route；material 支持全部 AppMaterialStyle；card_* 光学参数仅驻留隔离内存，主题默认 SYSTEM。 */
 private data class PreviewRequest(
@@ -321,6 +319,7 @@ private data class PreviewRequest(
     val material: AppMaterialStyle = AppMaterialStyle.SOFT,
     val cardAppearance: CardAppearanceConfig = CardAppearanceConfig(style = material),
     val theme: AppThemeMode = AppThemeMode.SYSTEM,
+    val monet: Boolean = false,
     val wallpaper: String = "none",
     val revision: Int = 0,
 ) {
@@ -328,12 +327,12 @@ private data class PreviewRequest(
         fun from(intent: Intent): PreviewRequest {
             val route = (intent.getStringExtra("screen") ?: intent.getStringExtra("route"))?.lowercase(Locale.ROOT)
             val material = AppMaterialStyle.fromKey(intent.getStringExtra("material"))
+            val defaults = CardAppearanceConfig.presetDefaults(material)
             fun boundedFloat(key: String, default: Float, min: Float, max: Float): Float =
                 intent.getFloatExtra(key, default).takeIf { it.isFinite() }?.coerceIn(min, max) ?: default
             return PreviewRequest(
                 screen = when (route) {
                     "cards" -> "surfaces"
-                    "appearance_editor" -> "settings"
                     else -> route?.takeIf { it in previewPages } ?: "today"
                 },
                 kind = intent.getStringExtra("kind")?.lowercase(Locale.ROOT)
@@ -342,16 +341,15 @@ private data class PreviewRequest(
                     ?.takeIf { it in listOf("wide", "medium", "tall", "row") } ?: "wide",
                 width = intent.getIntExtra("width", 0).takeIf { it in 57..420 } ?: 0,
                 height = intent.getIntExtra("height", 0).takeIf { it in 48..600 } ?: 0,
-                section = if (route == "appearance_editor") "material"
-                    else intent.getStringExtra("open_section") ?: intent.getStringExtra("section"),
+                section = intent.getStringExtra("open_section") ?: intent.getStringExtra("section"),
                 material = material,
                 cardAppearance = CardAppearanceConfig(
                     style = material,
-                    refraction = CardRefractionLevel.fromKey(intent.getStringExtra("card_refraction")),
-                    edgeRim = intent.getBooleanExtra("card_edge_rim", true),
-                    cardBlurPx = boundedFloat("card_blur_px", CardAppearanceConfig.DEFAULT_CARD_BLUR_PX,
+                    refraction = intent.getStringExtra("card_refraction")?.let { CardRefractionLevel.fromKey(it) } ?: defaults.refraction,
+                    edgeRim = intent.getBooleanExtra("card_edge_rim", defaults.edgeRim),
+                    cardBlurPx = boundedFloat("card_blur_px", defaults.cardBlurPx,
                         CardAppearanceConfig.MIN_CARD_BLUR_PX, CardAppearanceConfig.MAX_CARD_BLUR_PX),
-                    cardSurfaceAlpha = boundedFloat("card_surface_alpha", CardAppearanceConfig.DEFAULT_CARD_SURFACE_ALPHA,
+                    cardSurfaceAlpha = boundedFloat("card_surface_alpha", defaults.cardSurfaceAlpha,
                         CardAppearanceConfig.MIN_CARD_SURFACE_ALPHA, CardAppearanceConfig.MAX_CARD_SURFACE_ALPHA),
                     courseTextColor = CardTextColorMode.fromKey(intent.getStringExtra("card_text_color")),
                 ),
@@ -360,6 +358,7 @@ private data class PreviewRequest(
                 } ?: if (intent.hasExtra("dark")) {
                     if (intent.getBooleanExtra("dark", false)) AppThemeMode.DARK else AppThemeMode.LIGHT
                 } else AppThemeMode.SYSTEM,
+                monet = intent.getBooleanExtra("monet", false),
                 wallpaper = when (intent.getStringExtra("wallpaper")?.lowercase(Locale.ROOT)) {
                     "demo", "contrast" -> "demo"
                     "calm" -> "calm"
@@ -583,6 +582,22 @@ private fun PreviewPages(repo: Repository, request: PreviewRequest) {
                 }
                 "birthday" -> com.menglimi.gdust.v2.ui.screens.BirthdayDialog(onDismiss = back)
                 "desktop" -> com.menglimi.gdust.v2.ui.screens.DesktopAppearanceScreen(onBack = back)
+                "appearance_editor" -> {
+                    val appearance = com.menglimi.gdust.v2.ui.rememberAppAppearance().value
+                    com.menglimi.gdust.v2.ui.screens.CardAppearanceScreen(
+                        config = appearance.cardAppearance,
+                        wallpaperState = com.menglimi.gdust.v2.ui.LocalWallpaperState.current,
+                        monetEnabled = appearance.monetEnabled,
+                        onUpdate = { com.menglimi.gdust.v2.ui.persistCardAppearanceConfig(context, it) },
+                        onReset = { com.menglimi.gdust.v2.ui.resetCardAppearanceConfig(context) },
+                        onBack = back,
+                        onOpenWallpaper = {
+                            settingsCategory.value = "外观与数据"
+                            openSection.value = "wallpaper"
+                            screen = "settings"
+                        },
+                    )
+                }
                 "learning_result" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     com.menglimi.gdust.v2.ui.screens.ChxSyncResult(
                         "部分完成：检查了 12 门课（42 门读取失败：\n22 门：课程跳转暂不支持\n19 门：作业列表结构无法识别\n1 门：请求未完成），新增 3 条、更新 5 条，未交 6 条", false)

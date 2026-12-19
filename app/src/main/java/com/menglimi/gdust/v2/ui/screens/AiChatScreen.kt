@@ -41,15 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -70,11 +61,10 @@ import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Settings
-import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText as Text
-import com.haooz.softglass.glass.CustomizeFill
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.data.AiChatMessage
 import com.menglimi.gdust.v2.data.CalendarInfo
 import com.menglimi.gdust.v2.data.CourseBlock
@@ -86,23 +76,20 @@ import com.menglimi.gdust.v2.data.readIncomingFile
 import com.menglimi.gdust.v2.data.Todo
 import com.menglimi.gdust.v2.data.UniversityKnowledge
 import com.menglimi.gdust.v2.data.buildStudentContext
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.ui.AppCard
 import com.menglimi.gdust.v2.ui.AppMaterialStyle
-import com.menglimi.gdust.v2.ui.LocalCardAppearance
-import com.menglimi.gdust.v2.ui.LocalWallpaperState
-import com.menglimi.gdust.v2.ui.appCardMaterialAlpha
-import com.menglimi.gdust.v2.ui.readableWallpaperSurfaceAlpha
-import com.menglimi.gdust.v2.ui.textContrast
-import com.menglimi.gdust.v2.ui.wallpaperBackgrounds
 import com.menglimi.gdust.v2.ui.AppUiTokens
+import com.menglimi.gdust.v2.ui.LocalCardAppearance
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
+import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
+import com.menglimi.gdust.v2.ui.nexio.bottomBarClearance
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Conversation rows are kept by AppRoot so changing tabs doesn't erase the current chat. */
@@ -356,6 +343,7 @@ fun AiChatScreen(
             else -> onBack()
         }
     }
+    val bottomClearance = bottomBarClearance(extraGap = 10.dp)
     NexioPageScaffold(
         title = if (readOnlyHistory) "历史对话" else "AI 对话",
         showLargeTitle = false,
@@ -363,16 +351,22 @@ fun AiChatScreen(
         onBack = { goBack() },
         hasBottomBar = !keyboardVisible,
         endAction = if (readOnlyHistory) null else { backdrop, alpha, shadow ->
-            IconButton(icon = NexioIcons.Settings, contentDescription = "AI 服务配置", onClick = onSettings,
-                buttonHeight = 48.dp, containerColor = ds.card, fill = CustomizeFill(ds.card), iconTint = ds.text,
-                backdrop = backdrop, backdropAlpha = alpha, shadowAlpha = shadow)
+            NexioTopBarGlassIconButton(
+                icon = NexioIcons.Settings,
+                contentDescription = "AI 服务配置",
+                onClick = onSettings,
+                backdrop = backdrop,
+                backdropAlpha = alpha,
+                shadowAlpha = shadow,
+            )
         },
     ) { scaffoldPadding, _, _ ->
         BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
             val attachmentMaxHeight = maxHeight * 0.25f
             Column(Modifier.fillMaxSize().padding(
                 top = scaffoldPadding.calculateTopPadding(),
-                bottom = if (keyboardVisible) 8.dp else scaffoldPadding.calculateBottomPadding())) {
+                bottom = if (keyboardVisible) 8.dp else bottomClearance,
+            )) {
                 AppCard(Modifier.fillMaxWidth().padding(horizontal = pagePadding)) {
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -473,6 +467,31 @@ fun AiChatScreen(
                         }
                     }
                 }
+                if (historyError.isNotBlank()) {
+                    AppCard(
+                        Modifier.fillMaxWidth().padding(horizontal = pagePadding).padding(bottom = 8.dp),
+                        insideMargin = PaddingValues(horizontal = AppUiTokens.CardPadding, vertical = 10.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                historyError,
+                                modifier = Modifier.weight(1f),
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                color = ds.danger,
+                            )
+                            SettingActionText(
+                                text = "关闭",
+                                onClick = { historyError = "" },
+                                insideMargin = PaddingValues(horizontal = 12.dp),
+                            )
+                        }
+                    }
+                }
                 if (readOnlyHistory) {
                     AppCard(Modifier.fillMaxWidth().padding(horizontal = pagePadding)) {
                         SettingOption("只读回看", "历史对话不会附加到当前请求。", detail = "返回当前",
@@ -480,7 +499,7 @@ fun AiChatScreen(
                     }
                 } else {
                     AppCard(Modifier.fillMaxWidth().padding(horizontal = pagePadding)) {
-                        Column(Modifier.fillMaxWidth().background(ds.card)) {
+                        Column(Modifier.fillMaxWidth()) {
                             Column(Modifier.fillMaxWidth().heightIn(max = attachmentMaxHeight)
                                 .verticalScroll(rememberScrollState())) {
                                 FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -552,14 +571,6 @@ fun AiChatScreen(
                         }
                     }
                 }
-                if (historyError.isNotBlank()) {
-                    AppCard(
-                        Modifier.fillMaxWidth().padding(horizontal = pagePadding, vertical = 8.dp),
-                    ) {
-                        Text(historyError, Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            fontSize = 14.sp, lineHeight = 20.sp, color = ds.danger)
-                    }
-                }
                 if (showNewChatConfirmation) NexioConfirmDialog(
                     show = showNewChatConfirmation,
                     title = "开启新对话",
@@ -573,93 +584,96 @@ fun AiChatScreen(
     }
 }
 
+private val aiHistoryTimeFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.getDefault())
+
 private fun historyTime(time: Long): String =
-    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(time))
+    Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(aiHistoryTimeFormatter)
 
 @Composable
 private fun AiInfoCard(title: String, summary: String? = null) {
-    AppCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().aiCardAppearance()) { SettingOption(title, summary) }
-    }
-}
-
-@Composable
-private fun Modifier.aiCardAppearance(): Modifier {
-    val cardConfig = LocalCardAppearance.current
-    if (cardConfig.style != AppMaterialStyle.PAPER_FLAT && cardConfig.style != AppMaterialStyle.TINTED_GLASS &&
-        (cardConfig.style != AppMaterialStyle.CRYSTAL_RIM || !cardConfig.edgeRim)) return this
     val ds = LocalDs.current
-    val accent = if (cardConfig.style == AppMaterialStyle.TINTED_GLASS) SettingsAccents.Purple else ds.accent
-    val wallpaperDim = LocalWallpaperState.current?.takeIf { it.bitmap != null }?.dim
-    val tintAlpha = remember(cardConfig.style, accent, ds, wallpaperDim) {
-        if (cardConfig.style != AppMaterialStyle.TINTED_GLASS) 0f else {
-            val alpha = wallpaperDim?.let {
-                readableWallpaperSurfaceAlpha(ds.card, ds, appCardMaterialAlpha(ds.isDark), it)
-            } ?: 1f
-            val surfaces = wallpaperDim?.let { dim -> wallpaperBackgrounds(ds.isDark, dim).map {
-                ds.card.copy(alpha = alpha).compositeOver(it)
-            } }.orEmpty() + ds.card
-            val foregrounds = listOf(ds.text, ds.sub)
-            var strength = 0.06f
-            // 色晕位于文字下层，并按深浅色壁纸包络收敛到可读强度。
-            while (strength > 0f && surfaces.any { surface -> foregrounds.any {
-                textContrast(it, accent.copy(alpha = strength).compositeOver(surface)) <
-                    minOf(4.6f, textContrast(it, surface))
-            } }) strength = (strength - 0.005f).coerceAtLeast(0f)
-            strength
-        }
-    }
-    val shape = remember { ContinuousRoundedRectangle(AppUiTokens.CardCorner) }
-    return clip(shape).drawWithContent {
-        if (cardConfig.style == AppMaterialStyle.TINTED_GLASS && tintAlpha > 0f) {
-            drawRect(Brush.linearGradient(listOf(accent.copy(alpha = tintAlpha),
-                accent.copy(alpha = tintAlpha * 0.25f), accent.copy(alpha = 0f)),
-                start = Offset.Zero, end = Offset(size.width, size.height)))
-        }
-        drawContent()
-        if (cardConfig.style == AppMaterialStyle.PAPER_FLAT) {
-            val stripHeight = (size.height - 36.dp.toPx()).coerceIn(0f, 72.dp.toPx())
-            drawRoundRect(accent, topLeft = Offset(6.dp.toPx(), 18.dp.toPx()),
-                size = Size(3.5.dp.toPx(), stripHeight), cornerRadius = CornerRadius(1.75.dp.toPx()))
-        } else if (cardConfig.style == AppMaterialStyle.CRYSTAL_RIM) {
-            inset(0.75.dp.toPx()) {
-                drawOutline(shape.createOutline(size, layoutDirection, this),
-                    brush = Brush.linearGradient(listOf(Color.White.copy(alpha = if (ds.isDark) 0.52f else 0.76f),
-                        accent.copy(alpha = 0.20f), Color.Transparent, accent.copy(alpha = 0.28f)),
-                        start = Offset.Zero, end = Offset(size.width, size.height)), style = Stroke(0.75.dp.toPx()))
-            }
-        }
+    val cardConfig = LocalCardAppearance.current
+    val stripClearance = if (cardConfig.style.usesAccentStrip) 4.dp else 0.dp
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        accentStripColor = ds.accent,
+        cardTintColor = if (cardConfig.style == AppMaterialStyle.TINTED_GLASS) SettingsAccents.Purple else ds.accent,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(start = stripClearance)) { SettingOption(title, summary) }
     }
 }
 
 @Composable
 private fun AiMessageBubble(line: AiChatLine) {
     val ds = LocalDs.current
+    val cardConfig = LocalCardAppearance.current
     val mine = line.role == "user"
     val display = remember(line) { line.display() }
     var expanded by rememberSaveable(line.id, line.content) { mutableStateOf(false) }
     val foreground = if (mine) Color.White else ds.text
+    val bubbleShape = remember { ContinuousRoundedRectangle(AppUiTokens.CardCorner) }
+    val stripClearance = if (!mine && cardConfig.style.usesAccentStrip) 4.dp else 0.dp
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        AppCard(Modifier.fillMaxWidth(if (mine) 0.9f else 1f).widthIn(max = 620.dp)) {
-            Column(Modifier.fillMaxWidth().then(if (mine) Modifier else Modifier.aiCardAppearance())) {
-                Column(Modifier.fillMaxWidth().then(if (mine) Modifier.background(ds.primaryAction) else Modifier)
-                    .padding(AppUiTokens.CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (mine) "我" else "AI 助手", fontSize = AppUiTokens.CaptionSize,
-                        fontWeight = FontWeight.Medium, color = foreground)
+        if (mine && display.attachment == null) {
+            Box(
+                Modifier
+                    .fillMaxWidth(0.9f)
+                    .widthIn(max = 620.dp)
+                    .clip(bubbleShape)
+                    .background(ds.primaryAction),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(AppUiTokens.CardPadding),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("我", fontSize = AppUiTokens.CaptionSize, fontWeight = FontWeight.Medium, color = foreground)
                     SelectionContainer {
                         Text(display.text, fontSize = 17.sp, lineHeight = 25.sp, color = foreground)
                     }
                 }
-                display.attachment?.let { name ->
-                    Column(Modifier.fillMaxWidth().then(if (mine) Modifier.background(ds.card) else Modifier)) {
-                        SettingOption("引用附件", name, detail = if (expanded) "收起" else "查看",
-                            onClick = { expanded = !expanded })
-                        CardExpand(expanded) {
-                            SelectionContainer {
-                                Text(display.reference.ifBlank { "历史仅保存附件摘要。" },
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)
-                                        .verticalScroll(rememberScrollState()).padding(16.dp),
-                                    fontSize = 14.sp, lineHeight = 21.sp, color = ds.text)
+            }
+        } else {
+            AppCard(
+                modifier = Modifier.fillMaxWidth(if (mine) 0.9f else 1f).widthIn(max = 620.dp),
+                accentStripColor = if (mine) null else ds.accent,
+                cardTintColor = if (mine) null else if (cardConfig.style == AppMaterialStyle.TINTED_GLASS) SettingsAccents.Purple else ds.accent,
+            ) {
+                Column(Modifier.fillMaxWidth().padding(start = stripClearance)) {
+                    Column(
+                        Modifier.fillMaxWidth().then(if (mine) Modifier.background(ds.primaryAction) else Modifier)
+                            .padding(AppUiTokens.CardPadding),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            if (mine) "我" else "AI 助手",
+                            fontSize = AppUiTokens.CaptionSize,
+                            fontWeight = FontWeight.Medium,
+                            color = foreground,
+                        )
+                        SelectionContainer {
+                            Text(display.text, fontSize = 17.sp, lineHeight = 25.sp, color = foreground)
+                        }
+                    }
+                    display.attachment?.let { name ->
+                        Column(Modifier.fillMaxWidth()) {
+                            SettingOption(
+                                "引用附件",
+                                name,
+                                detail = if (expanded) "收起" else "查看",
+                                onClick = { expanded = !expanded },
+                            )
+                            CardExpand(expanded) {
+                                SelectionContainer {
+                                    Text(
+                                        display.reference.ifBlank { "历史仅保存附件摘要。" },
+                                        modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)
+                                            .verticalScroll(rememberScrollState()).padding(16.dp),
+                                        fontSize = 14.sp,
+                                        lineHeight = 21.sp,
+                                        color = ds.text,
+                                    )
+                                }
                             }
                         }
                     }

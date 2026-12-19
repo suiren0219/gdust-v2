@@ -77,6 +77,7 @@ import com.haooz.softglass.platform.isSoftGlassShaderAvailable
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.platform.isRuntimeShaderEffectSupported
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.menglimi.gdust.v2.ui.nexio.bottomBarClearance
 
 object AppUiTokens {
     val PagePadding = 16.dp
@@ -90,6 +91,8 @@ object AppUiTokens {
     val PreferenceHorizontalPadding = 16.dp
     val PreferenceVerticalPadding = 14.dp
     val BottomBarClearance = 96.dp
+    const val StackedWidthDp = 328f
+    const val StackedFontScale = 1.3f
 
     /** 卡片外的页面说明、分组标题与脚注相对页面边距的缩进，与折叠大标题左缘对齐。 */
     val TextInset = 12.dp
@@ -118,6 +121,44 @@ internal fun Modifier.appCardSurface(
     protectWallpaperText: Boolean = true,
 ): Modifier = appCardSurface(cornerRadius, color, protectWallpaperText, null, null, null)
 
+/** 统一解析七套卡片外观的表面基色，供实装卡片与工坊预览共用。 */
+internal fun resolveCardSurfaceColors(
+    base: Color,
+    ds: Ds,
+    style: AppMaterialStyle,
+    tint: Color,
+    canSampleGlass: Boolean,
+): List<Color> = when (style) {
+    AppMaterialStyle.TINTED_GLASS -> {
+        // 先向中性净玻收敛再叠双色水彩，莫奈模式下不与主题底色打架发浑。
+        val cleanBase = lerp(
+            base,
+            if (ds.isDark) Color(0xFF1B1E24) else Color(0xFFFCFDFF),
+            if (canSampleGlass) 0.45f else 0.25f,
+        )
+        val neighbor = shiftHarmoniousHue(tint, 24f)
+        listOf(
+            tint.copy(alpha = if (ds.isDark) 0.16f else 0.11f).compositeOver(cleanBase),
+            neighbor.copy(alpha = if (ds.isDark) 0.24f else 0.17f).compositeOver(cleanBase),
+        )
+    }
+    AppMaterialStyle.CRYSTAL_RIM -> listOf(
+        lerp(base, if (ds.isDark) Color(0xFF14181F) else Color(0xFFFBFCFF), 0.35f),
+    )
+    AppMaterialStyle.LIQUID -> listOf(
+        lerp(base, lerp(if (ds.isDark) ds.inset else Color(0xFFFCFDFF), tint, 0.10f), 0.14f),
+    )
+    AppMaterialStyle.FROSTED -> listOf(
+        lerp(base, if (ds.isDark) Color(0xFF282A2E) else Color(0xFFFDFDFE), 0.26f),
+    )
+    AppMaterialStyle.PAPER_FLAT -> listOf(
+        // 高权重锚定温润纸感，开启莫奈时只由强调色条呼应主题而不染脏纸面。
+        if (ds.isDark) lerp(base, Color(0xFF23211E), 0.80f)
+        else lerp(base, Color(0xFFFAF6EE), 0.84f),
+    )
+    else -> listOf(base)
+}
+
 @Composable
 internal fun Modifier.appCardSurface(
     cornerRadius: Dp,
@@ -126,6 +167,9 @@ internal fun Modifier.appCardSurface(
     accentStripColor: Color? = null,
     cardTintColor: Color? = null,
     styleOverride: CardAppearanceConfig? = null,
+    extraForegrounds: List<Color> = emptyList(),
+    accentStripWidth: Dp = 3.dp,
+    accentStripInset: Dp = 4.dp,
 ): Modifier {
     val ds = LocalDs.current
     val cardConfig = styleOverride ?: LocalCardAppearance.current
@@ -140,25 +184,13 @@ internal fun Modifier.appCardSurface(
     val canUseShader = canSampleGlass && style.usesGlassShader &&
         isSoftGlassShaderAvailable() && isRuntimeShaderEffectSupported()
     val tint = (cardTintColor ?: ds.accent).let { if (it == Color.Unspecified) ds.accent else it }
-    val surfaceColors = remember(base, ds, style, tint) {
-        when (style) {
-            AppMaterialStyle.TINTED_GLASS -> listOf(
-                tint.copy(alpha = if (ds.isDark) 0.14f else 0.10f).compositeOver(base),
-                tint.copy(alpha = if (ds.isDark) 0.22f else 0.16f).compositeOver(base),
-            )
-            AppMaterialStyle.LIQUID -> listOf(lerp(base, lerp(ds.inset, ds.accent, 0.12f), 0.08f))
-            AppMaterialStyle.FROSTED -> listOf(lerp(base, if (ds.isDark) ds.inset else Color.White, 0.12f))
-            AppMaterialStyle.PAPER_FLAT -> listOf(
-                if (ds.isDark) lerp(lerp(base, ds.inset, 0.18f), Color(0xFFFFF9F0), 0.025f)
-                else lerp(base, Color(0xFFFFF9F0), 0.18f),
-            )
-            else -> listOf(base)
-        }
+    val surfaceColors = remember(base, ds, style, tint, canSampleGlass) {
+        resolveCardSurfaceColors(base, ds, style, tint, canSampleGlass)
     }
-    // 用相同 alpha 保护整个渐变，两个端点均进入对比度护栏。
-    val surfaceAlpha = remember(surfaceColors, ds, cardConfig, wallpaperDim, protectWallpaperText, canSampleGlass) {
+    // 用相同 alpha 保护整个渐变，两个端点与可选业务前景色均一步进入单层对比度护栏。
+    val surfaceAlpha = remember(surfaceColors, ds, cardConfig, wallpaperDim, protectWallpaperText, canSampleGlass, extraForegrounds) {
         surfaceColors.maxOf {
-            appCardSurfaceAlpha(it, ds, cardConfig, wallpaperDim, protectWallpaperText, canSampleGlass)
+            appCardSurfaceAlpha(it, ds, cardConfig, wallpaperDim, protectWallpaperText, canSampleGlass, extraForegrounds)
         }
     }
     val surfaceBrush = remember(surfaceColors, surfaceAlpha) {
@@ -167,14 +199,7 @@ internal fun Modifier.appCardSurface(
     }
     var surface = clip(shape)
     if (canSampleGlass) {
-        val blurSigma = cardConfig.cardBlurPx.coerceIn(
-            CardAppearanceConfig.MIN_CARD_BLUR_PX, CardAppearanceConfig.MAX_CARD_BLUR_PX,
-        )
-        val sigma = when (style) {
-            AppMaterialStyle.LIQUID, AppMaterialStyle.CRYSTAL_RIM -> blurSigma * 0.65f
-            AppMaterialStyle.FROSTED -> maxOf(blurSigma, 14f)
-            else -> blurSigma
-        }
+        val sigma = effectiveCardBlurSigma(cardConfig)
         val opticalStyle = remember(cardConfig, cornerRadius, sigma) {
             cardGlassStyle(cardConfig, cornerRadius, sigma)
         }
@@ -216,44 +241,47 @@ internal fun Modifier.appCardSurface(
     } else {
         surface = surface.background(surfaceBrush, shape)
     }
-    val showRim = cardConfig.edgeRim && (wallpaperDim != null || style == AppMaterialStyle.CRYSTAL_RIM)
+    val showRim = cardConfig.edgeRim && (wallpaperDim != null || style == AppMaterialStyle.CRYSTAL_RIM || style == AppMaterialStyle.TINTED_GLASS)
     surface = when {
         style == AppMaterialStyle.PAPER_FLAT -> surface.border(
-            0.5.dp, ds.text.copy(alpha = if (ds.isDark) 0.10f else 0.06f), shape,
+            0.5.dp, ds.text.copy(alpha = if (ds.isDark) 0.09f else 0.06f), shape,
         )
-        style == AppMaterialStyle.CRYSTAL_RIM && showRim -> surface.cardCrystalRim(shape, ds)
+        style == AppMaterialStyle.FROSTED && wallpaperDim != null -> surface.border(
+            0.5.dp, Color.White.copy(alpha = if (ds.isDark) 0.10f else 0.28f), shape,
+        )
+        style == AppMaterialStyle.CRYSTAL_RIM && showRim -> surface.cardCrystalRim(shape, ds, tint)
         style.usesGlassShader && showRim -> {
             val isLiquid = style == AppMaterialStyle.LIQUID
             val highlight = remember(ds.isDark, style, tint) {
                 val light = Color.White.copy(alpha = when {
-                    isLiquid && ds.isDark -> 0.36f
-                    isLiquid -> 0.62f
-                    ds.isDark -> 0.22f
-                    else -> 0.46f
+                    isLiquid && ds.isDark -> 0.42f
+                    isLiquid -> 0.70f
+                    ds.isDark -> 0.24f
+                    else -> 0.48f
                 })
                 Brush.linearGradient(listOf(
                     light,
                     when {
-                        style.usesColorTint -> tint.copy(alpha = 0.22f)
-                        isLiquid -> ds.accent.copy(alpha = if (ds.isDark) 0.16f else 0.14f)
-                        else -> light.copy(alpha = 0.04f)
+                        style.usesColorTint -> tint.copy(alpha = 0.28f)
+                        isLiquid -> tint.copy(alpha = if (ds.isDark) 0.20f else 0.16f)
+                        else -> light.copy(alpha = 0.05f)
                     },
-                    Color.White.copy(alpha = if (isLiquid) (if (ds.isDark) 0.14f else 0.24f) else (if (ds.isDark) 0.08f else 0.16f)),
+                    Color.White.copy(alpha = if (isLiquid) (if (ds.isDark) 0.18f else 0.30f) else (if (ds.isDark) 0.08f else 0.18f)),
                 ))
             }
-            surface.border(if (isLiquid) 0.75.dp else 0.5.dp, highlight, shape)
+            surface.border(if (isLiquid) 0.85.dp else 0.5.dp, highlight, shape)
         }
         else -> surface
     }
     return if (style.usesAccentStrip && accentStripColor != null && accentStripColor != Color.Unspecified) {
         surface.drawWithContent {
             drawContent()
-            val stripWidth = minOf(3.dp.toPx(), size.width)
-            val verticalInset = 12.dp.toPx()
+            val stripWidth = minOf(accentStripWidth.toPx(), size.width)
+            val verticalInset = minOf(12.dp.toPx(), size.height * 0.22f)
             val stripHeight = (size.height - verticalInset * 2f).coerceAtLeast(0f)
             if (stripWidth > 0f && stripHeight > 0f) {
                 // 保持在连续圆角内侧且与正文留出舒展呼吸距，不改变正文内边距。
-                val left = minOf(3.dp.toPx(), (size.width - stripWidth).coerceAtLeast(0f))
+                val left = minOf(accentStripInset.toPx(), (size.width - stripWidth).coerceAtLeast(0f))
                 drawRoundRect(
                     color = accentStripColor,
                     topLeft = Offset(left, verticalInset),
@@ -263,6 +291,15 @@ internal fun Modifier.appCardSurface(
             }
         }
     } else surface
+}
+
+private fun shiftHarmoniousHue(color: Color, degrees: Float): Color {
+    val argb = android.graphics.Color.argb(
+        (color.alpha * 255).toInt(), (color.red * 255).toInt(),
+        (color.green * 255).toInt(), (color.blue * 255).toInt(),
+    )
+    val hct = com.materialkolor.hct.Hct.fromInt(argb)
+    return Color(com.materialkolor.hct.Hct.from((hct.hue + degrees) % 360.0, hct.chroma.coerceAtLeast(18.0), hct.tone).toInt())
 }
 
 private fun cardGlassStyle(config: CardAppearanceConfig, cornerRadius: Dp, sigma: Float): SoftGlassStyle {
@@ -297,22 +334,22 @@ private fun cardGlassStyle(config: CardAppearanceConfig, cornerRadius: Dp, sigma
 }
 
 /** 两层边缘均落在卡片内侧，保留连续曲率，无额外投影。 */
-private fun Modifier.cardCrystalRim(shape: Shape, ds: Ds): Modifier = drawWithContent {
+internal fun Modifier.cardCrystalRim(shape: Shape, ds: Ds, accent: Color = ds.accent): Modifier = drawWithContent {
     drawContent()
     val outer = Brush.linearGradient(
-        0f to Color.White.copy(alpha = if (ds.isDark) 0.62f else 0.86f),
-        0.28f to ds.accent.copy(alpha = 0.42f),
+        0f to Color.White.copy(alpha = if (ds.isDark) 0.66f else 0.88f),
+        0.28f to accent.copy(alpha = 0.44f),
         0.58f to Color.Transparent,
-        1f to Color.White.copy(alpha = if (ds.isDark) 0.20f else 0.36f),
+        1f to Color.White.copy(alpha = if (ds.isDark) 0.22f else 0.38f),
     )
     val outerWidth = 1.dp.toPx()
     inset(outerWidth / 2f) {
         drawOutline(shape.createOutline(size, layoutDirection, this), outer, style = Stroke(outerWidth))
     }
     val inner = Brush.linearGradient(
-        0f to ds.accent.copy(alpha = 0.24f),
+        0f to accent.copy(alpha = 0.26f),
         0.48f to Color.Transparent,
-        1f to Color.White.copy(alpha = if (ds.isDark) 0.28f else 0.42f),
+        1f to Color.White.copy(alpha = if (ds.isDark) 0.30f else 0.44f),
         start = Offset(size.width, 0f),
         end = Offset(0f, size.height),
     )
@@ -424,7 +461,7 @@ fun NexioPageScaffold(
     var topBarHeight by remember { mutableStateOf(if (showLargeTitle == false) 56.dp else 108.dp) }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPadding = if (hasBottomBar) AppUiTokens.BottomBarClearance + navBottom else navBottom + 24.dp
+    val bottomPadding = if (hasBottomBar) bottomBarClearance(16.dp) else navBottom + 24.dp
     val contentPadding = PaddingValues(
         // 独立视口已在滚动区域外避让顶栏，正文只保留原有的 8dp 间距。
         top = if (isolateTopBarContent) 8.dp else statusTop + topBarHeight + 8.dp,
@@ -464,13 +501,16 @@ fun NexioPageScaffold(
 
                 val hasWallpaper = hasActiveWallpaper()
                 val topBarContentHeight = statusTop + topBarHeight
-                val topBarBlurHeight = topBarContentHeight + 48.dp
+                // 独立正文视口已在顶栏底边裁切，遮罩仅收口 8dp，不再向下侵占正文顶部控件 48dp。
+                val topBarBlurHeight = topBarContentHeight + if (isolateTopBarContent) 8.dp else 48.dp
                 val topBarSurface = remember(ds, hasWallpaper) {
                     if (hasWallpaper) ds.card.copy(alpha = wallpaperTopBarSurfaceAlpha(ds)) else Color.Transparent
                 }
                 val topBarScrim = remember(topBarSurface, topBarContentHeight, topBarBlurHeight) {
                     val color = topBarSurface
-                    val hold = topBarContentHeight.value / topBarBlurHeight.value
+                    val hold = if (topBarBlurHeight > 0.dp) {
+                        (topBarContentHeight.value / topBarBlurHeight.value).coerceIn(0f, 1f)
+                    } else 1f
                     Brush.verticalGradient(
                         0f to color,
                         hold to color,

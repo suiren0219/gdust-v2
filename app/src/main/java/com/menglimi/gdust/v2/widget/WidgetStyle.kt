@@ -28,6 +28,8 @@ internal data class WidgetPalette(
     val background: Int,
     val item: Int,
     val powerCard: Int,
+    val accentText: Int = WidgetStyle.accentText(dark),
+    val statusBg: Int = WidgetStyle.statusBackground(dark, false),
 )
 
 /**
@@ -96,7 +98,9 @@ object WidgetStyle {
         val dark = isDark(context)
         val material = AppMaterialStyle.fromKey(store.uiStyle)
         val seed = if (store.monetEnabled) {
-            runCatching { Color(context.getColor(android.R.color.system_accent1_500)) }.getOrNull()
+            val prefs = context.applicationContext.getSharedPreferences("gdust_cache", Context.MODE_PRIVATE)
+            com.menglimi.gdust.v2.ui.readPersistedWallpaperSeed(prefs)
+                ?: runCatching { Color(context.getColor(android.R.color.system_accent1_500)) }.getOrNull()
         } else null
         val accent = nexioColors(dark, seed).primary.toArgb()
         fun surface(base: Int, tint: Float): Int = readableSurface(when (material) {
@@ -120,8 +124,25 @@ object WidgetStyle {
         }
         val powerCard = if (material == AppMaterialStyle.CRYSTAL_RIM || material == AppMaterialStyle.PAPER_FLAT)
             card else if (dark) POWER_CARD_DARK else CARD_LIGHT
-        return WidgetPalette(material, dark, accent,
-            surface(card, 0.035f), surface(background, 0.045f), surface(item, 0.02f), surface(powerCard, 0.035f))
+        val finalCard = surface(card, 0.035f)
+        val finalBackground = surface(background, 0.045f)
+        val finalItem = surface(item, 0.02f)
+        val finalPowerCard = surface(powerCard, 0.035f)
+        val statusBg = dynamicStatusBackground(accent, finalCard, dark)
+        val dynamicAccentText = readableForeground(
+            accent, finalCard, finalBackground, finalItem, finalPowerCard, statusBg,
+        )
+        return WidgetPalette(
+            material = material,
+            dark = dark,
+            accent = accent,
+            card = finalCard,
+            background = finalBackground,
+            item = finalItem,
+            powerCard = finalPowerCard,
+            accentText = dynamicAccentText,
+            statusBg = statusBg,
+        )
     }
 
     /** 复用既有文字色；极淡染色也须守住辅助字和强调字的 4.5:1 对比度。 */
@@ -130,15 +151,31 @@ object WidgetStyle {
             accentText(dark), dangerText(dark))
         val target = if (dark) TEXT_LIGHT else CARD_LIGHT
         return (0..100).asSequence().map { blend(target, base, it / 100f) }
-            .first { color -> foregrounds.all { contrastRatio(it, color) >= 4.5 } }
+            .firstOrNull { color -> foregrounds.all { contrastRatio(it, color) >= 4.5 } }
+            ?: target
     }
+
+    /** 动态状态胶囊与进行中课程浅底：确保常规主/副文字均满足 >= 4.5:1 对比度。 */
+    internal fun dynamicStatusBackground(accent: Int, card: Int, dark: Boolean): Int {
+        val base = blend(accent, card, if (dark) 0.24f else 0.14f)
+        val foregrounds = listOf(text(dark).toArgb(), sub(dark).toArgb())
+        if (foregrounds.all { contrastRatio(it, base) >= 4.5 }) return base
+        return (0..100).asSequence()
+            .map { blend(card, base, it / 100f) }
+            .firstOrNull { bg -> foregrounds.all { contrastRatio(it, bg) >= 4.5 } }
+            ?: card
+    }
+
+    internal fun statusBackground(palette: WidgetPalette, low: Boolean): Int =
+        if (low) statusBackground(palette.dark, true) else palette.statusBg
 
     internal fun informationAccent(base: Int, palette: WidgetPalette): Int {
         if (palette.material != AppMaterialStyle.PAPER_FLAT) return base
         val target = if (palette.dark) CARD_LIGHT else TEXT_LIGHT
-        val surfaces = listOf(palette.card, palette.background, palette.item, statusBackground(palette.dark, false))
+        val surfaces = listOf(palette.card, palette.background, palette.item, palette.statusBg)
         return (0..100).asSequence().map { blend(target, base, it / 100f) }
-            .first { color -> surfaces.all { contrastRatio(color, it) >= 3.0 } }
+            .firstOrNull { color -> surfaces.all { contrastRatio(color, it) >= 3.0 } }
+            ?: target
     }
 
     fun todoType(kind: TodoKind, dark: Boolean): Int = when (kind) {
@@ -188,7 +225,8 @@ object WidgetStyle {
     private fun readableForeground(base: Int, vararg backgrounds: Int): Int {
         val target = if (contrastRatio(TEXT_LIGHT, backgrounds.first()) >= 4.5) TEXT_LIGHT else 0xFFFFFFFF.toInt()
         return (0..100).asSequence().map { blend(target, base, it / 100f) }
-            .first { color -> backgrounds.all { contrastRatio(color, it) >= 4.5 } }
+            .firstOrNull { color -> backgrounds.all { contrastRatio(color, it) >= 4.5 } }
+            ?: target
     }
 
     fun text(dark: Boolean): Color = if (dark) Color(TEXT_DARK) else Color(TEXT_LIGHT)
@@ -279,8 +317,9 @@ object WidgetStyle {
         warnTh: Float,
     ): Bitmap? {
         if (widthPx <= 0 || heightPx <= 0) return null
-        val dark = isDark(context)
-        val accent = accent(dark)
+        val palette = palette(context)
+        val dark = palette.dark
+        val accent = palette.accent
         val danger = danger(dark)
         val d = { dp: Float -> dp * context.resources.displayMetrics.density }
         val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
@@ -343,7 +382,7 @@ object WidgetStyle {
             close()
         }
         val areaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accentSoft(dark).toArgb()
+            color = palette.statusBg
         }
         canvas.drawPath(area, areaPaint)
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -400,7 +439,7 @@ object WidgetStyle {
         canvas.drawCircle(x(last.time), y(last.odd), d(3f), dot)
         if (plotBottom - plotTop >= textHeight * 2) {
             val valuePaint = Paint(textPaint).apply {
-                color = accentText(dark)
+                color = palette.accentText
                 isFakeBoldText = true
                 textAlign = Paint.Align.RIGHT
             }
@@ -413,14 +452,15 @@ object WidgetStyle {
     /** 勾选圆圈：未完成为描边圆环，完成为实底对勾（用于待办条子）。 */
     fun checkbox(context: Context, checked: Boolean, sizePx: Int): Bitmap? {
         if (sizePx <= 0) return null
-        val dark = isDark(context)
+        val palette = palette(context)
+        val dark = palette.dark
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val d = { dp: Float -> dp * context.resources.displayMetrics.density }
         val c = sizePx / 2f
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         if (checked) {
-            paint.color = accent(dark)
+            paint.color = palette.accent
             canvas.drawCircle(c, c, c - d(1f), paint)
             paint.color = android.graphics.Color.WHITE
             paint.style = Paint.Style.STROKE

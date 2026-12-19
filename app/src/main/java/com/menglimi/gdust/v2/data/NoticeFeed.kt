@@ -1,6 +1,7 @@
 package com.menglimi.gdust.v2.data
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -8,6 +9,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal data class PortalSession(val account: String, val token: String, val version: Long) {
     override fun toString(): String = "PortalSession([redacted])"
@@ -29,6 +31,8 @@ internal class NoticeFeed(
     private val clock: () -> Long = System::currentTimeMillis,
     private val loadSnapshot: (NoticeSource) -> DataSnapshot<List<Notice>>? = { null },
     private val saveSnapshot: (NoticeSource, DataSnapshot<List<Notice>>) -> Unit = { _, _ -> },
+    private val ioDispatcher: CoroutineDispatcher? = null,
+    private val commitSnapshot: ((PortalSession?, NoticeSource, DataSnapshot<List<Notice>>) -> Unit)? = null,
 ) {
     private val mutableState = MutableStateFlow(NoticeFeedState())
     val state = mutableState.asStateFlow()
@@ -52,7 +56,7 @@ internal class NoticeFeed(
         mutableState.value = mutableState.value.copy(loading = false)
     }
 
-    /** 打开/切换来源不触发 I/O；切源中断旧刷新，换号时恢复当前账号快照。 */
+    /** 打开/切换来源不触发网络 I/O；当配置 [ioDispatcher] 时仅读取内存缓存，避免主线程读加密存储。 */
     fun select(source: NoticeSource) {
         val session = currentSession()
         val previous = mutableState.value
@@ -67,15 +71,59 @@ internal class NoticeFeed(
         }
         selected = true
         mutableState.value = if (ownerChanged) {
-            restoreSnapshot(source) ?: NoticeFeedState(source = source)
+            if (ioDispatcher == null) restoreSnapshot(source) ?: NoticeFeedState(source = source)
+            else NoticeFeedState(source = source)
         } else {
-            cache[source] ?: restoreSnapshot(source) ?: NoticeFeedState(source = source)
+            cache[source]
+                ?: (if (ioDispatcher == null) restoreSnapshot(source) else null)
+                ?: NoticeFeedState(source = source)
         }
     }
 
-    /** 应用创建时同步恢复默认源，使首帧 UI 不等待联网刷新。 */
+    /** 应用创建时同步恢复默认源，供非 IO 调度器的单元测试复用。 */
     fun restoreInitial(source: NoticeSource = state.value.source) {
         select(source)
+    }
+
+    /** 异步从加密存储恢复快照，避免组合期或主线程阻塞。 */
+    suspend fun restoreInitialAsync(source: NoticeSource = state.value.source) {
+        val dispatcher = ioDispatcher
+        if (dispatcher == null) {
+            select(source)
+            return
+        }
+        val initialVersion = requestVersion
+        val session = withContext(dispatcher) { currentSession() }
+        currentCoroutineContext().ensureActive()
+        if (initialVersion != requestVersion) return
+        val previous = mutableState.value
+        if (selected && session == owner && source == previous.source && previous.updatedAt > 0L) return
+        val ownerChanged = !selected || session != owner
+        cancelRequest()
+        val version = requestVersion
+        if (ownerChanged) {
+            cache.clear()
+            owner = session
+        } else {
+            cache[previous.source] = previous.copy(loading = false)
+        }
+        selected = true
+        val cached = if (ownerChanged) null else cache[source]
+        if (cached != null) {
+            mutableState.value = cached
+            return
+        }
+        mutableState.value = NoticeFeedState(source = source)
+        val (restored, latestSession) = withContext(dispatcher) {
+            restoreSnapshot(source) to currentSession()
+        }
+        currentCoroutineContext().ensureActive()
+        if (restored != null && version == requestVersion && session == latestSession &&
+            owner == session && mutableState.value.source == source
+        ) {
+            cache[source] = restored
+            mutableState.value = restored
+        }
     }
 
     private fun restoreSnapshot(source: NoticeSource): NoticeFeedState? {
@@ -98,11 +146,21 @@ internal class NoticeFeed(
             mutableState.value = mutableState.value.copy(error = "请先登录学校门户后再获取${source.noticeLabel}。")
             return
         }
+        val dispatcher = ioDispatcher
+        val needDiskRestore = dispatcher != null && source !in cache && mutableState.value.updatedAt == 0L
         mutableState.value = mutableState.value.copy(loading = true, error = null)
         fun canPublish() = version == requestVersion && session == currentSession() &&
             source == mutableState.value.source
         request = scope.launch {
             try {
+                if (needDiskRestore) {
+                    val restored = withContext(checkNotNull(dispatcher)) { restoreSnapshot(source) }
+                    currentCoroutineContext().ensureActive()
+                    if (restored != null && canPublish()) {
+                        cache[source] = restored
+                        mutableState.value = restored.copy(loading = true, error = null)
+                    }
+                }
                 val notices = if (source == NoticeSource.ACADEMIC) fetchAcademic()
                     else fetch(checkNotNull(session), source)
                 val displayed = NoticeNoiseFilter.project(notices, source)
@@ -112,12 +170,24 @@ internal class NoticeFeed(
                     val snapshot = DataSnapshot(notices, updatedAt)
                     currentCoroutineContext().ensureActive()
                     if (canPublish()) {
-                        saveSnapshot(source, snapshot)
+                        fun persistSnapshot() {
+                            val commit = commitSnapshot
+                            if (commit != null) commit(session, source, snapshot)
+                            else saveSnapshot(source, snapshot)
+                        }
+                        val dispatcher = ioDispatcher
+                        if (dispatcher != null) {
+                            withContext(dispatcher) { persistSnapshot() }
+                        } else {
+                            persistSnapshot()
+                        }
                         currentCoroutineContext().ensureActive()
                         if (!canPublish()) return@launch
-                        mutableState.value = NoticeFeedState(
+                        val published = NoticeFeedState(
                             source = source, notices = displayed, updatedAt = updatedAt,
                         )
+                        cache[source] = published
+                        mutableState.value = published
                     }
                 }
             } catch (e: CancellationException) {

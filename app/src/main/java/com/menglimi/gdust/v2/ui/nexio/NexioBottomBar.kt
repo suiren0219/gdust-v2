@@ -12,7 +12,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.haooz.nexioui.bottombar.BottomBar
 import com.haooz.nexioui.bottombar.BottomBarDefaults
 import com.haooz.nexioui.bottombar.BottomBarItem
@@ -52,9 +55,13 @@ fun NexioBottomBar(
     }
     val resolvedIndex = when {
         settingsSelected -> 4
-        selectedTab == 4 -> 3
-        else -> selectedTab.coerceIn(0, 3)
+        selectedTab in 0..3 -> selectedTab
+        else -> 3
     }
+    val showSelection = settingsSelected || selectedTab in 0..3
+    val fontScale = LocalDensity.current.fontScale
+    val barHeight = bottomBarHeight()
+    val labelSize = if (fontScale > 1.3f) 10.sp else BottomBarDefaults.LabelFontSize
 
     // 未选中图标使用主题正文色，透明度由 BottomBar 统一处理。
     val colors = NexioTheme.colorScheme
@@ -87,11 +94,12 @@ fun NexioBottomBar(
                     },
                     backdrop = chromeBackdrop,
                     modifier = Modifier.widthIn(max = 520.dp),
-                    height = BottomBarDefaults.Height,
+                    height = barHeight,
                     tabWidthFraction = 1f / items.size,
                     iconSize = BottomBarDefaults.IconSize,
-                    labelFontSize = BottomBarDefaults.LabelFontSize,
+                    labelFontSize = labelSize,
                     selectedTint = LocalDs.current.accent,
+                    showSelection = showSelection,
                 )
             }
         }
@@ -101,3 +109,12 @@ fun NexioBottomBar(
 @Composable
 fun bottomFloatingPadding() =
     maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 2.dp, 22.dp)
+
+@Composable
+fun bottomBarHeight(): Dp =
+    if (LocalDensity.current.fontScale > 1.3f) 64.dp else BottomBarDefaults.Height
+
+/** 统一全站悬浮底栏避让高度，手势导航与三键导航精确匹配实际占用。 */
+@Composable
+fun bottomBarClearance(extraGap: Dp = 16.dp): Dp =
+    bottomBarHeight() + bottomFloatingPadding() + extraGap

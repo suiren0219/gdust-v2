@@ -1,5 +1,10 @@
 package com.menglimi.gdust.v2.ui.screens
 
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,8 +29,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,18 +41,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -73,58 +70,103 @@ import com.menglimi.gdust.v2.data.PowerRoom
 import com.menglimi.gdust.v2.data.PowerSample
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.isNetworkDown
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.menglimi.gdust.v2.ui.AppCard
-import com.menglimi.gdust.v2.ui.AppMaterialStyle
-import com.menglimi.gdust.v2.ui.LocalCardAppearance
-import com.menglimi.gdust.v2.ui.LocalWallpaperState
-import com.menglimi.gdust.v2.ui.appCardMaterialAlpha
-import com.menglimi.gdust.v2.ui.readableWallpaperSurfaceAlpha
-import com.menglimi.gdust.v2.ui.textContrast
-import com.menglimi.gdust.v2.ui.wallpaperBackgrounds
 import com.menglimi.gdust.v2.ui.AppUiTokens
+import com.menglimi.gdust.v2.ui.LocalCardAppearance
 import com.menglimi.gdust.v2.ui.LocalDs
 import com.menglimi.gdust.v2.ui.LocalPageActive
 import com.menglimi.gdust.v2.ui.NexioPageScaffold
-import com.haooz.nexioui.iconbutton.IconButton
-import com.haooz.softglass.glass.CustomizeFill
+import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import com.menglimi.gdust.v2.work.PowerWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val powerUpdatedFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.CHINA)
+
+private val powerCacheWatchKeys = setOf(
+    "power_query_preset",
+    "sample_interval",
+    "warn_th",
+    "warn_drop",
+    "samples",
+)
+
+private val powerWorkerWatchKeys = setOf(
+    "cached_detail",
+    "last_sample",
+    "cached_binding",
+    "account",
+    "code",
+    "verify",
+    "name",
+    "threshold",
+    "drop_rate",
+    "interval",
+    "query_preset",
+)
 
 /** Nexio 分组卡片；查询、绑定与采样沿用原有数据链路。 */
 @Composable
-fun PowerScreen(repo: Repository) {
+fun PowerScreen(repo: Repository, onOpenHistory: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val active = LocalPageActive.current
     val ds = LocalDs.current
-    val preferenceSummary = BasicComponentDefaults.summaryColor(color = ds.sub)
+    val preferenceSummary = BasicComponentDefaults.summaryColor(color = nexioSupportingTextColor())
     val scope = rememberCoroutineScope()
     val store = repo.store
 
-    var account by remember { mutableStateOf(store.powerAccount) }
-    var code by remember { mutableStateOf(store.powerCode.takeIf { it > 0 }?.toString() ?: "") }
+    var account by remember(store) { mutableStateOf(store.powerAccount) }
+    var code by remember(store) { mutableStateOf(store.powerCode.takeIf { it > 0 }?.toString() ?: "") }
     var rooms by remember { mutableStateOf<List<PowerRoom>>(emptyList()) }
-    val initialReading = remember { PowerWorker.cachedReading(ctx) }
-    var detail by remember { mutableStateOf<PowerDetail?>(initialReading?.detail) }
+    val initialReading = remember(store, ctx) { PowerWorker.cachedReading(ctx) }
+    var detail by remember(store) { mutableStateOf<PowerDetail?>(initialReading?.detail) }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     var netDown by remember { mutableStateOf(false) }
     var intervalSaved by remember { mutableStateOf(false) }
-    var sampleIntervalLocal by remember { mutableStateOf(store.sampleIntervalMinutes) }
-    var queryPreset by remember { mutableStateOf(store.powerQueryPreset) }
-    var hasBinding by remember { mutableStateOf(store.hasPowerBinding) }
+    var sampleIntervalLocal by remember(store) { mutableStateOf(store.sampleIntervalMinutes) }
+    var queryPreset by remember(store) { mutableStateOf(store.powerQueryPreset) }
+    var warnThresholdLocal by remember(store) { mutableStateOf(store.warnThreshold) }
+    var warnDropRateLocal by remember(store) { mutableStateOf(store.warnDropRate) }
+    var hasBinding by remember(store) { mutableStateOf(store.hasPowerBinding) }
     var editingBinding by remember { mutableStateOf(false) }
-    var roomName by remember { mutableStateOf(store.powerRoomName) }
+    var roomName by remember(store) { mutableStateOf(store.powerRoomName) }
     var roomQueryAccount by remember { mutableStateOf("") }
     var roomQueryCode by remember { mutableStateOf(0) }
-    var updatedAt by remember { mutableStateOf(initialReading?.updatedAt) }
+    var updatedAt by remember(store) { mutableStateOf(initialReading?.updatedAt) }
+    var samples by remember(store) { mutableStateOf(store.loadSamples().sortedBy { it.time }) }
     var showHistory by remember { mutableStateOf(false) }
 
+    fun syncFromStore() {
+        val bound = store.hasPowerBinding
+        val nextPreset = store.powerQueryPreset
+        val nextInterval = store.sampleIntervalMinutes
+        if (nextPreset != queryPreset || nextInterval != sampleIntervalLocal) {
+            intervalSaved = false
+        }
+        hasBinding = bound
+        roomName = store.powerRoomName
+        if (!editingBinding) {
+            account = store.powerAccount
+            code = store.powerCode.takeIf { it > 0 }?.toString() ?: ""
+        }
+        queryPreset = nextPreset
+        sampleIntervalLocal = nextInterval
+        warnThresholdLocal = store.warnThreshold
+        warnDropRateLocal = store.warnDropRate
+        val reading = PowerWorker.cachedReading(ctx)
+        detail = reading?.detail
+        updatedAt = reading?.updatedAt
+        samples = store.loadSamples().sortedBy { it.time }
+    }
+
     fun refresh(force: Boolean = true) {
-        if (!hasBinding || busy) return
+        if (!store.hasPowerBinding || busy) return
         busy = true
         msg = ""
         netDown = false
@@ -134,6 +176,7 @@ fun PowerScreen(repo: Repository) {
                     detail = result.detail
                     updatedAt = result.updatedAt
                 }
+                samples = store.loadSamples().sortedBy { it.time }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -145,36 +188,97 @@ fun PowerScreen(repo: Repository) {
         }
     }
 
-    LaunchedEffect(active) {
-        if (active && queryPreset != PowerQueryPreset.MANUAL) refresh(force = false)
+    DisposableEffect(store, ctx, active) {
+        if (!active) return@DisposableEffect onDispose {}
+        syncFromStore()
+        val appCtx = ctx.applicationContext
+        val cachePrefs = appCtx.getSharedPreferences("gdust_cache", Context.MODE_PRIVATE)
+        val powerPrefs = appCtx.getSharedPreferences("gdust_power", Context.MODE_PRIVATE)
+        val looper = runCatching { Looper.getMainLooper() }.getOrNull()
+        val handler = looper?.let { Handler(it) }
+        val refreshTask = Runnable { syncFromStore() }
+        fun scheduleSync() {
+            if (handler == null || Looper.myLooper() == looper) {
+                refreshTask.run()
+            } else {
+                handler.removeCallbacks(refreshTask)
+                handler.post(refreshTask)
+            }
+        }
+        val cacheListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key in powerCacheWatchKeys) scheduleSync()
+        }
+        val powerListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key in powerWorkerWatchKeys) scheduleSync()
+        }
+        cachePrefs.registerOnSharedPreferenceChangeListener(cacheListener)
+        powerPrefs.registerOnSharedPreferenceChangeListener(powerListener)
+        onDispose {
+            cachePrefs.unregisterOnSharedPreferenceChangeListener(cacheListener)
+            powerPrefs.unregisterOnSharedPreferenceChangeListener(powerListener)
+            handler?.removeCallbacks(refreshTask)
+        }
     }
-    val samples = remember(detail, busy, roomName) { store.loadSamples().sortedBy { it.time } }
+
+    LaunchedEffect(active) {
+        if (active) {
+            syncFromStore()
+            if (store.hasPowerBinding && store.powerQueryPreset != PowerQueryPreset.MANUAL) {
+                refresh(force = false)
+            }
+        }
+    }
+
+    BackHandler(enabled = active && editingBinding) {
+        editingBinding = false
+        account = store.powerAccount
+        code = store.powerCode.takeIf { it > 0 }?.toString() ?: ""
+        rooms = emptyList()
+        msg = ""
+    }
+
     val powerSamples = remember(samples) { samples.map { PowerSample(it.time, it.odd) } }
-    val now = System.currentTimeMillis()
+    val policyNow = remember(powerSamples, updatedAt, active) { System.currentTimeMillis() }
     val weekUsage = remember(detail, updatedAt) {
         preparePowerWeekUsage(
             detail?.weekUse.orEmpty(),
             updatedAt?.let { Instant.ofEpochMilli(it).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate() },
         )
     }
-    val estimate = PowerQueryPolicy.estimate(powerSamples, now)
-    val queryPlan = PowerQueryPolicy.plan(queryPreset, sampleIntervalLocal, powerSamples, now,
-        store.warnThreshold.toDouble(), store.warnDropRate.toDouble())
+    val estimate = remember(powerSamples, policyNow) {
+        PowerQueryPolicy.estimate(powerSamples, policyNow)
+    }
+    val queryPlan = remember(queryPreset, sampleIntervalLocal, powerSamples, policyNow, warnThresholdLocal, warnDropRateLocal) {
+        PowerQueryPolicy.plan(
+            queryPreset,
+            sampleIntervalLocal,
+            powerSamples,
+            policyNow,
+            warnThresholdLocal.toDouble(),
+            warnDropRateLocal.toDouble(),
+        )
+    }
+    val updatedAtText = remember(updatedAt) {
+        updatedAt?.let {
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(powerUpdatedFormatter)
+        }
+    }
+    val presetOptions = remember { PowerQueryPreset.entries.map { it to it.title } }
+    val intervalOptions = remember { listOf(15, 30, 60, 120).map { it to "${it}分" } }
+
     if (showHistory) {
-        PowerHistoryScreen(repo, onBack = { showHistory = false })
+        PowerHistoryScreen(repo, onBack = { showHistory = false }, hasBottomBar = true)
         return
     }
     val pullState = remember { PullToRefreshState() }
+    val canRefresh = hasBinding && !editingBinding
 
     NexioPageScaffold(
         title = "宿舍电费",
         hasBottomBar = true,
-        endAction = if (hasBinding && !editingBinding) {
+        endAction = if (canRefresh) {
             { backdrop, bAlpha, sAlpha ->
-                IconButton(
-                    buttonHeight = 48.dp,
-                    containerColor = ds.card,
-                    fill = CustomizeFill(ds.card),
+                NexioTopBarGlassIconButton(
                     icon = NexioIcons.Refresh,
                     contentDescription = "刷新电量",
                     onClick = { refresh() },
@@ -188,10 +292,23 @@ fun PowerScreen(repo: Repository) {
         } else null,
     ) { scaffoldPadding, _, _ ->
         PullToRefreshBox(
-            isRefreshing = busy && hasBinding && !editingBinding,
-            onRefresh = { if (!editingBinding) refresh() },
+            isRefreshing = busy && canRefresh,
+            onRefresh = { if (canRefresh) refresh() },
             state = pullState,
             modifier = Modifier.fillMaxSize(),
+            indicator = {
+                if (canRefresh) {
+                    PullToRefreshDefaults.Indicator(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = scaffoldPadding.calculateTopPadding()),
+                        isRefreshing = busy,
+                        state = pullState,
+                        containerColor = ds.card,
+                        color = ds.accent,
+                    )
+                }
+            },
         ) {
             Column(
                 Modifier.fillMaxSize().imePadding().overScrollVertical().scrollEndHaptic()
@@ -202,126 +319,195 @@ fun PowerScreen(repo: Repository) {
             ) {
                 PageSubtitle(if (hasBinding) roomName.ifBlank { "已绑定宿舍" } else "绑定宿舍，查看宿舍电量")
                 if (msg.isNotEmpty()) {
-                    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                        Text("查询未完成", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.danger)
-                        Text(msg, fontSize = 14.sp, lineHeight = 21.sp, color = ds.sub, modifier = Modifier.padding(top = 8.dp))
-                        if (hasBinding && !editingBinding) {
-                            NexioActionButton("重新查询", enabled = !busy, modifier = Modifier.padding(top = 12.dp)) { refresh() }
-                        }
-                    }
+                    NexioStateCard(
+                        title = "查询未完成",
+                        message = msg,
+                        isError = true,
+                        actionText = if (canRefresh && !busy) "重新查询" else null,
+                        onAction = if (canRefresh && !busy) { { refresh() } } else null,
+                    )
                 }
 
-                if (hasBinding && !editingBinding) {
-                    val lowPower = detail?.odd?.let { it < store.warnThreshold } == true
-                    PowerBalanceCard(if (lowPower) SettingsAccents.Orange else ds.success) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("剩余电量", fontSize = AppUiTokens.CaptionSize, color = ds.sub, modifier = Modifier.weight(1f))
-                            PowerStatus(
-                                when {
-                                    lowPower -> "电量偏低"
-                                    busy -> "更新中"
-                                    msg.isNotEmpty() -> "更新失败"
-                                    detail != null -> "已绑定"
-                                    else -> "待查询"
-                                },
-                                warning = lowPower || msg.isNotEmpty(),
-                            )
-                        }
-                        PowerReading(detail?.odd?.let { "%.1f".format(it) } ?: "—", "度", prominent = true,
-                            warning = lowPower, modifier = Modifier.padding(vertical = 8.dp))
-                        Text(
-                            when {
-                                busy -> "正在更新电量"
-                                msg.isNotEmpty() && detail != null -> "更新失败，保留上次查询结果"
-                                updatedAt != null -> "最近查询 " + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
-                                    .format(java.util.Date(updatedAt!!))
-                                queryPreset == PowerQueryPreset.MANUAL -> "手动模式，点击刷新查询"
-                                else -> "等待查询"
+                if (canRefresh) {
+                    if (detail == null && !busy && msg.isEmpty()) {
+                        NexioStateCard(
+                            title = "尚未获取电量读数",
+                            message = if (queryPreset == PowerQueryPreset.MANUAL) {
+                                "当前为手动查询模式，点击下方按钮即可查询最新宿舍电量。"
+                            } else {
+                                "暂无本机电量缓存，点击下方按钮立即查询。"
                             },
-                            fontSize = AppUiTokens.CaptionSize, color = ds.sub,
+                            actionText = "立即查询",
+                            onAction = { refresh() },
                         )
-                        if (lowPower) {
-                            Text("低于预警阈值 ${store.warnThreshold} 度，请及时充值。", fontSize = AppUiTokens.CaptionSize,
-                                color = ds.danger, modifier = Modifier.padding(top = 8.dp))
-                        }
-                    }
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val metrics: @Composable (Modifier) -> Unit = { modifier ->
-                            PowerMetric("今日用电", detail?.todayUse?.let { "%.1f".format(it) } ?: "—", "度", modifier)
-                            PowerMetric("粗估可用", estimate.daysLeft?.let { "约 %.1f".format(it) } ?: "—", "天", modifier,
-                                warning = estimate.daysLeft?.let { it < 3 } == true)
-                        }
-                        if (maxWidth < 360.dp || LocalDensity.current.fontScale > 1.2f) {
-                            Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
-                                metrics(Modifier.fillMaxWidth())
-                            }
+                    } else {
+                        val lowPower = detail?.odd?.let { it < warnThresholdLocal } == true
+                        val thresholdLabel = if (warnThresholdLocal % 1f == 0f) {
+                            warnThresholdLocal.toInt().toString()
                         } else {
-                            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
-                                metrics(Modifier.weight(1f).fillMaxHeight())
-                            }
+                            "%.1f".format(Locale.US, warnThresholdLocal)
                         }
-                    }
-                    FootnoteText("粗估可用：${estimate.state.explanation}")
-                    if (weekUsage.days.isNotEmpty()) PowerWeekUsageCard(weekUsage)
-
-                    SectionHeader("查询与采样")
-                    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-                        Text("查询预设", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
-                        SegmentedChoice(
-                            options = PowerQueryPreset.entries.map { it to it.title },
-                            selected = queryPreset,
-                            onSelect = {
-                                queryPreset = it
-                                store.powerQueryPreset = it
-                                intervalSaved = true
-                            },
-                            modifier = Modifier.padding(top = 12.dp),
-                        )
-                        Text(queryPreset.description, fontSize = 14.sp, lineHeight = 20.sp, color = ds.sub,
-                            modifier = Modifier.padding(top = 8.dp))
-                        CardExpand(visible = queryPreset == PowerQueryPreset.CUSTOM) {
-                            Column(Modifier.padding(top = 12.dp)) {
-                                SegmentedChoice(
-                                    options = listOf(15, 30, 60, 120).map { it to "${it}分" },
-                                    selected = sampleIntervalLocal,
-                                    onSelect = {
-                                        sampleIntervalLocal = it
-                                        store.sampleIntervalMinutes = it
-                                        intervalSaved = true
+                        PowerBalanceCard(if (lowPower) SettingsAccents.Orange else ds.success) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("剩余电量", fontSize = AppUiTokens.CaptionSize, color = ds.sub, modifier = Modifier.weight(1f))
+                                PowerStatus(
+                                    when {
+                                        lowPower -> "电量偏低"
+                                        busy -> "更新中"
+                                        msg.isNotEmpty() -> "更新失败"
+                                        detail != null -> "已绑定"
+                                        else -> "待查询"
                                     },
+                                    warning = lowPower || msg.isNotEmpty(),
+                                )
+                            }
+                            PowerReading(
+                                detail?.odd?.let { "%.1f".format(it) } ?: "—",
+                                "度",
+                                prominent = true,
+                                warning = lowPower,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                            Text(
+                                when {
+                                    busy -> "正在更新电量"
+                                    msg.isNotEmpty() && detail != null -> "更新失败，保留上次查询结果"
+                                    updatedAtText != null -> "最近查询 $updatedAtText"
+                                    queryPreset == PowerQueryPreset.MANUAL -> "手动模式，点击刷新查询"
+                                    else -> "等待查询"
+                                },
+                                fontSize = AppUiTokens.CaptionSize,
+                                color = ds.sub,
+                            )
+                            if (lowPower) {
+                                Text(
+                                    "低于预警阈值 $thresholdLabel 度，请及时充值。",
+                                    fontSize = AppUiTokens.CaptionSize,
+                                    color = ds.danger,
+                                    modifier = Modifier.padding(top = 8.dp),
                                 )
                             }
                         }
-                        Text(
-                            (queryPlan.intervalMinutes?.let { "当前约每 $it 分钟采样" } ?: "仅手动刷新时采样") +
-                                "\n保留最近 30 天\n${queryPlan.reason}",
-                            fontSize = AppUiTokens.CaptionSize, lineHeight = 21.sp, color = ds.sub,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                        Text(
-                            "后台仅在 07:30–22:05 查询，实际执行可能受系统省电影响；随时可手动刷新。" +
-                                "低电量和掉电预警保留，同类提醒间隔 12 小时。",
-                            fontSize = AppUiTokens.CaptionSize, lineHeight = 21.sp, color = ds.sub,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                        if (intervalSaved) {
-                            Text("已保存", fontSize = AppUiTokens.CaptionSize, color = ds.accentText,
-                                modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val metrics: @Composable (Modifier) -> Unit = { modifier ->
+                                PowerMetric("今日用电", detail?.todayUse?.let { "%.1f".format(it) } ?: "—", "度", modifier)
+                                PowerMetric(
+                                    "粗估可用",
+                                    estimate.daysLeft?.let { "约 %.1f".format(it) } ?: "—",
+                                    "天",
+                                    modifier,
+                                    warning = estimate.daysLeft?.let { it < 3 } == true,
+                                )
+                            }
+                            if (maxWidth < 360.dp || LocalDensity.current.fontScale > 1.2f) {
+                                Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
+                                    metrics(Modifier.fillMaxWidth())
+                                }
+                            } else {
+                                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap)) {
+                                    metrics(Modifier.weight(1f).fillMaxHeight())
+                                }
+                            }
+                        }
+                        FootnoteText("粗估可用：${estimate.state.explanation}")
+                        if (weekUsage.days.isNotEmpty()) PowerWeekUsageCard(weekUsage)
+                    }
+
+                    Column(Modifier.fillMaxWidth()) {
+                        SectionHeader("查询与采样")
+                        AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+                            Text("查询预设", fontSize = AppUiTokens.CardTitleSize, fontWeight = FontWeight.SemiBold, color = ds.text)
+                            SettingsChoice(
+                                options = presetOptions,
+                                selected = queryPreset,
+                                onSelect = {
+                                    queryPreset = it
+                                    store.powerQueryPreset = it
+                                    intervalSaved = true
+                                },
+                                modifier = Modifier.padding(top = 12.dp),
+                            )
+                            Text(
+                                queryPreset.description,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                color = ds.sub,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                            CardExpand(visible = queryPreset == PowerQueryPreset.CUSTOM) {
+                                Column(Modifier.padding(top = 12.dp)) {
+                                    SettingsChoice(
+                                        options = intervalOptions,
+                                        selected = sampleIntervalLocal,
+                                        onSelect = {
+                                            sampleIntervalLocal = it
+                                            store.sampleIntervalMinutes = it
+                                            intervalSaved = true
+                                        },
+                                    )
+                                }
+                            }
+                            Text(
+                                (queryPlan.intervalMinutes?.let { "当前约每 $it 分钟采样" } ?: "仅手动刷新时采样") +
+                                    "\n保留最近 30 天\n${queryPlan.reason}",
+                                fontSize = AppUiTokens.CaptionSize,
+                                lineHeight = 21.sp,
+                                color = ds.sub,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                            Text(
+                                "后台仅在 07:30–22:05 查询，实际执行可能受系统省电影响；随时可手动刷新。" +
+                                    "低电量和掉电预警保留，同类提醒间隔 12 小时。",
+                                fontSize = AppUiTokens.CaptionSize,
+                                lineHeight = 21.sp,
+                                color = ds.sub,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                            if (intervalSaved) {
+                                Text(
+                                    "已保存",
+                                    fontSize = AppUiTokens.CaptionSize,
+                                    color = ds.accentText,
+                                    modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                            }
                         }
                     }
                     AppCard(Modifier.fillMaxWidth()) {
-                        ArrowPreference(title = "重新绑定宿舍", summary = roomName, summaryColor = preferenceSummary, enabled = !busy,
-                            onClick = { editingBinding = true; rooms = emptyList(); msg = "" })
+                        ArrowPreference(
+                            title = "重新绑定宿舍",
+                            summary = roomName,
+                            summaryColor = preferenceSummary,
+                            enabled = !busy,
+                            onClick = { editingBinding = true; rooms = emptyList(); msg = "" },
+                        )
                     }
+                } else if (!hasBinding && !editingBinding) {
+                    NexioStateCard(
+                        title = "尚未绑定宿舍",
+                        message = "使用完美校园水电账号绑定宿舍房间后，即可查看剩余电量、近 7 日用电趋势与低电量预警。",
+                        actionText = "绑定宿舍",
+                        onAction = { editingBinding = true; rooms = emptyList(); msg = "" },
+                    )
                 } else {
                     AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (hasBinding) "重新绑定宿舍" else "绑定宿舍", fontSize = AppUiTokens.CardTitleSize,
-                                fontWeight = FontWeight.SemiBold, color = ds.text, modifier = Modifier.weight(1f))
+                            Text(
+                                if (hasBinding) "重新绑定宿舍" else "绑定宿舍",
+                                fontSize = AppUiTokens.CardTitleSize,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ds.text,
+                                modifier = Modifier.weight(1f),
+                            )
                             PowerStatus(if (hasBinding) "修改绑定" else "未绑定")
                         }
-                        Text("使用完美校园水电账号查询，选定房间后保存到本机。", fontSize = 14.sp, lineHeight = 20.sp,
-                            color = ds.sub, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
+                        Text(
+                            "使用完美校园水电账号查询，选定房间后保存到本机。",
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = ds.sub,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
+                        )
                         PowerBindingField(account, { account = it; rooms = emptyList() }, "水电账号（完美校园 outid）")
                         Spacer(Modifier.height(8.dp))
                         PowerBindingField(code, { code = it; rooms = emptyList() }, "学校代码（广科 1000145）", KeyboardType.Number)
@@ -356,48 +542,58 @@ fun PowerScreen(repo: Repository) {
                                 }
                             }
                         }
-                        if (hasBinding) {
-                            SettingActionText(
-                                text = "保留当前绑定",
-                                enabled = !busy,
-                                onClick = {
-                                    editingBinding = false
-                                    account = store.powerAccount
-                                    code = store.powerCode.toString()
-                                    rooms = emptyList()
-                                    msg = ""
-                                },
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            )
-                        }
+                        SettingActionText(
+                            text = if (hasBinding) "保留当前绑定" else "返回",
+                            enabled = !busy,
+                            onClick = {
+                                editingBinding = false
+                                account = store.powerAccount
+                                code = store.powerCode.takeIf { it > 0 }?.toString() ?: ""
+                                rooms = emptyList()
+                                msg = ""
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        )
                     }
                     if (rooms.isNotEmpty()) {
-                        SectionHeader("选择房间")
-                        AppCard(Modifier.fillMaxWidth()) {
-                            rooms.forEach { room ->
-                                ArrowPreference(
-                                    title = room.name, summary = "绑定此房间", summaryColor = preferenceSummary, enabled = !busy,
-                                    onClick = {
-                                        repo.savePowerBinding(roomQueryAccount, roomQueryCode, room)
-                                        account = roomQueryAccount
-                                        code = roomQueryCode.toString()
-                                        roomName = room.name
-                                        hasBinding = true
-                                        editingBinding = false
-                                        detail = null
-                                        updatedAt = null
-                                        rooms = emptyList()
-                                        refresh()
-                                    },
-                                )
+                        Column(Modifier.fillMaxWidth()) {
+                            SectionHeader("选择房间")
+                            AppCard(Modifier.fillMaxWidth()) {
+                                rooms.forEachIndexed { index, room ->
+                                    if (index > 0) SettingDivider()
+                                    ArrowPreference(
+                                        title = room.name,
+                                        summary = "绑定此房间",
+                                        summaryColor = preferenceSummary,
+                                        enabled = !busy,
+                                        onClick = {
+                                            repo.savePowerBinding(roomQueryAccount, roomQueryCode, room)
+                                            account = roomQueryAccount
+                                            code = roomQueryCode.toString()
+                                            roomName = room.name
+                                            hasBinding = true
+                                            editingBinding = false
+                                            detail = null
+                                            updatedAt = null
+                                            rooms = emptyList()
+                                            refresh()
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
                 }
                 // 本机历史不依赖当前绑定，未绑定时仍保留入口。
                 AppCard(Modifier.fillMaxWidth()) {
-                    ArrowPreference(title = "查询历史记录", summary = "按日历查看电量与采样明细 · 最近 30 天",
-                        summaryColor = preferenceSummary, onClick = { showHistory = true })
+                    ArrowPreference(
+                        title = "查询历史记录",
+                        summary = "按日历查看电量与采样明细 · 最近 30 天",
+                        summaryColor = preferenceSummary,
+                        onClick = {
+                            if (onOpenHistory != null) onOpenHistory() else showHistory = true
+                        },
+                    )
                 }
             }
         }
@@ -407,56 +603,22 @@ fun PowerScreen(repo: Repository) {
 
 @Composable
 private fun PowerBalanceCard(accent: Color, content: @Composable ColumnScope.() -> Unit) {
-    AppCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().powerCardAppearance(accent).padding(AppUiTokens.CardPadding), content = content)
-    }
-}
-
-@Composable
-private fun Modifier.powerCardAppearance(accent: Color): Modifier {
     val cardConfig = LocalCardAppearance.current
-    if (cardConfig.style != AppMaterialStyle.PAPER_FLAT && cardConfig.style != AppMaterialStyle.TINTED_GLASS &&
-        (cardConfig.style != AppMaterialStyle.CRYSTAL_RIM || !cardConfig.edgeRim)) return this
-    val ds = LocalDs.current
-    val wallpaperDim = LocalWallpaperState.current?.takeIf { it.bitmap != null }?.dim
-    val tintAlpha = remember(cardConfig.style, accent, ds, wallpaperDim) {
-        if (cardConfig.style != AppMaterialStyle.TINTED_GLASS) 0f else {
-            val alpha = wallpaperDim?.let {
-                readableWallpaperSurfaceAlpha(ds.card, ds, appCardMaterialAlpha(ds.isDark), it)
-            } ?: 1f
-            val surfaces = wallpaperDim?.let { dim -> wallpaperBackgrounds(ds.isDark, dim).map {
-                ds.card.copy(alpha = alpha).compositeOver(it)
-            } }.orEmpty() + ds.card
-            val foregrounds = listOf(ds.text, ds.sub, ds.danger)
-            var strength = 0.06f
-            // 新增晕染与 AppCard 使用同一壁纸包络，保持文字对比度下限。
-            while (strength > 0f && surfaces.any { surface -> foregrounds.any {
-                textContrast(it, accent.copy(alpha = strength).compositeOver(surface)) <
-                    minOf(4.6f, textContrast(it, surface))
-            } }) strength = (strength - 0.005f).coerceAtLeast(0f)
-            strength
-        }
-    }
-    val shape = remember { ContinuousRoundedRectangle(AppUiTokens.CardCorner) }
-    return clip(shape).drawWithContent {
-        if (cardConfig.style == AppMaterialStyle.TINTED_GLASS && tintAlpha > 0f) {
-            drawRect(Brush.linearGradient(listOf(accent.copy(alpha = tintAlpha),
-                accent.copy(alpha = tintAlpha * 0.25f), accent.copy(alpha = 0f)),
-                start = Offset.Zero, end = Offset(size.width, size.height)))
-        }
-        drawContent()
-        if (cardConfig.style == AppMaterialStyle.PAPER_FLAT) {
-            val stripHeight = (size.height - 36.dp.toPx()).coerceIn(0f, 72.dp.toPx())
-            drawRoundRect(accent, topLeft = Offset(6.dp.toPx(), 18.dp.toPx()),
-                size = Size(3.5.dp.toPx(), stripHeight), cornerRadius = CornerRadius(1.75.dp.toPx()))
-        } else if (cardConfig.style == AppMaterialStyle.CRYSTAL_RIM) {
-            inset(0.75.dp.toPx()) {
-                drawOutline(shape.createOutline(size, layoutDirection, this),
-                    brush = Brush.linearGradient(listOf(Color.White.copy(alpha = if (ds.isDark) 0.52f else 0.76f),
-                        accent.copy(alpha = 0.20f), Color.Transparent, accent.copy(alpha = 0.28f)),
-                        start = Offset.Zero, end = Offset(size.width, size.height)), style = Stroke(0.75.dp.toPx()))
-            }
-        }
+    val stripClearance = if (cardConfig.style.usesAccentStrip) 4.dp else 0.dp
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        accentStripColor = accent,
+        cardTintColor = accent,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(
+                start = AppUiTokens.CardPadding + stripClearance,
+                end = AppUiTokens.CardPadding,
+                top = AppUiTokens.CardPadding,
+                bottom = AppUiTokens.CardPadding,
+            ),
+            content = content,
+        )
     }
 }
 

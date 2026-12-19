@@ -55,8 +55,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
@@ -128,7 +131,7 @@ fun PageTitle(title: String, subtitle: String? = null, onBack: (() -> Unit)? = n
     }
 }
 
-/** 分组标题；已由外层区域保护时可关闭 [protectFromWallpaper]，避免重复底衬。 */
+/** 分组标题；遵循邻近原则：上方留足组间呼吸距、下方紧贴所属卡片，壁纸下采用轻巧护衬。 */
 @Composable
 fun SectionHeader(
     text: String,
@@ -140,15 +143,17 @@ fun SectionHeader(
     val onWallpaper = hasActiveWallpaper()
     Row(
         modifier = modifier.fillMaxWidth()
-            .padding(top = 6.dp, bottom = if (onWallpaper) 6.dp else 0.dp)
-            .then(if (protectFromWallpaper) Modifier.wallpaperTextSurface() else Modifier),
+            .padding(top = 10.dp, bottom = if (onWallpaper) 4.dp else 0.dp)
+            .let { m -> if (trailing != null && protectFromWallpaper) m.wallpaperTextSurface() else m },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SmallTitle(
             text = text,
             textColor = color,
-            insideMargin = PaddingValues(horizontal = AppUiTokens.TextInset, vertical = 8.dp),
-            modifier = Modifier.weight(1f).semantics { heading() },
+            insideMargin = PaddingValues(horizontal = AppUiTokens.TextInset, vertical = if (onWallpaper) 3.dp else 6.dp),
+            modifier = (if (trailing != null) Modifier.weight(1f) else Modifier)
+                .let { m -> if (trailing == null && protectFromWallpaper) m.wallpaperTextSurface() else m }
+                .semantics { heading() },
         )
         if (trailing != null) {
             Text(
@@ -202,20 +207,6 @@ fun AppIconTile(icon: ImageVector, color: Color, modifier: Modifier = Modifier, 
     val shape = remember(size) { ContinuousRoundedRectangle(size * (8f / 28f)) }
     Box(modifier.size(size).clip(shape).background(color), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(size * (22f / 28f)), tint = Color.White)
-    }
-}
-
-@Composable
-fun SettingRow(
-    title: String,
-    subtitle: String? = null,
-    detail: String? = null,
-    danger: Boolean = false,
-    onClick: (() -> Unit)? = null,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    AppCard(Modifier.fillMaxWidth()) {
-        PreferenceContent(title, subtitle, detail, danger, onClick, trailing)
     }
 }
 
@@ -376,7 +367,7 @@ fun <T> SegmentedChoice(
     }
 }
 
-/** 堆叠式输入直接复用 NexioUI 的浮动标签与弹窗内配色。 */
+/** 堆叠式输入直接复用 NexioUI 的浮动标签、连续圆角底衬与弹窗内配色。 */
 @Composable
 fun NexioInput(
     value: String,
@@ -390,13 +381,15 @@ fun NexioInput(
     minLines: Int = 1,
     leadingIcon: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
+    requestFocus: Boolean = false,
 ) {
     NexioTextField(
         value = value, onValueChange = onValueChange, label = label,
-        modifier = modifier.fillMaxWidth(), insideMargin = DpSize(16.dp, 14.dp),
+        modifier = modifier.fillMaxWidth().semantics { contentDescription = label }, insideMargin = DpSize(16.dp, 14.dp),
         useLabelAsPlaceholder = true, enabled = enabled, readOnly = readOnly,
         leadingIcon = leadingIcon, trailingIcon = trailingIcon,
         singleLine = singleLine, maxLines = maxLines, minLines = minLines,
+        requestFocus = requestFocus,
     )
 }
 
@@ -463,20 +456,66 @@ fun NexioActionButton(
     }
 }
 
-/** 悬浮液态玻璃主/次动作按钮，直接采样当前页面 SoftGlass backdrop。 */
+/** 统一顶部弹出菜单：固定宽度上限、左侧图标、标准分隔线与可选右侧徽标。 */
+internal data class NexioPopupMenuItem(
+    val label: String,
+    val icon: ImageVector,
+    val badge: String? = null,
+    val onClick: () -> Unit,
+)
+
 @Composable
-fun NexioGlassActionButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    primary: Boolean = true,
-    backdrop: GlassBackdrop = rememberSurfaceBackdrop(LocalDs.current.card),
+internal fun NexioPopupMenu(
+    items: List<NexioPopupMenuItem>,
+    onDismiss: () -> Unit,
+    offsetY: Dp = 48.dp,
 ) {
-    com.haooz.nexioui.textbutton.TextButton(
-        text = text, onClick = onClick, backdrop = backdrop,
-        modifier = modifier, enabled = enabled, primary = primary,
-    )
+    val density = LocalDensity.current
+    val ds = LocalDs.current
+    Popup(
+        alignment = Alignment.TopEnd,
+        offset = IntOffset(0, with(density) { offsetY.roundToPx() }),
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        AppCard(
+            modifier = Modifier
+                .widthIn(min = 188.dp, max = 256.dp)
+                .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.65f).dp)
+                .verticalScroll(rememberScrollState()),
+            insideMargin = PaddingValues(vertical = 4.dp),
+        ) {
+            items.forEachIndexed { index, item ->
+                if (index > 0) SettingDivider()
+                BasicComponent(
+                    title = item.label,
+                    onClick = item.onClick,
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    startAction = {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = ds.text,
+                        )
+                    },
+                    endActions = item.badge?.takeIf { it.isNotBlank() }?.let { badge ->
+                        {
+                            Box(
+                                modifier = Modifier
+                                    .clip(ContinuousRoundedRectangle(100.dp))
+                                    .background(ds.dangerAction)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(badge, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -501,13 +540,14 @@ fun SettingActionText(
     )
 }
 
-/** 保留原生弹窗布局与返回行为；壁纸下使用实底，长内容与大字号可滚动。 */
+/** 保留原生弹窗布局与返回行为；长正文随父约束滚动，可选操作区固定在正文外。 */
 @Composable
 internal fun NexioDialog(
     show: Boolean,
     title: String? = null,
     summary: String? = null,
     onDismiss: () -> Unit,
+    actions: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     OverlayDialog(
@@ -517,11 +557,24 @@ internal fun NexioDialog(
         onDismissRequest = onDismiss,
     ) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.65f).dp)
-                .verticalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.65f).dp),
             verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
-            content = content,
-        )
+        ) {
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
+                content = content,
+            )
+            if (actions != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AppUiTokens.CardGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions,
+                )
+            }
+        }
     }
 }
 
