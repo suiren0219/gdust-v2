@@ -18,6 +18,8 @@ class TeachingSessionTest {
             assertEquals("$base/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151", request.url.toString())
             assertEquals("POST", request.method)
             assertEquals("XMLHttpRequest", request.header("X-Requested-With"))
+            assertEquals(TEACHING_AJAX_ACCEPT, request.header("Accept"))
+            assertEquals("$base/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151", request.header("Referer"))
             assertNull(request.header("Cookie"))
             assertNull(request.header("TOKEN"))
             assertNull(request.url.queryParameter("ticket"))

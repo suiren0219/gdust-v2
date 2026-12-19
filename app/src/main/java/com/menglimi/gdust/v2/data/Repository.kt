@@ -1121,6 +1121,7 @@ class Repository(context: Context) {
     val chxRequestPause = chxRequests.pause
     private val api = GdustApi()
     private val teachingSso = TeachingSsoClient()
+    private val gdustTimetablePackRepository = GdustTimetablePackRepository(app)
     /** 登录后教务会话 Cookie 持久化在这里；后续同步、续租、定时任务共用。 */
     val teachingCookies = PersistentCookieJar(context)
 
@@ -1434,19 +1435,18 @@ class Repository(context: Context) {
         raw, semester, store.schoolTermStartDate, store.schoolTermWeeks, store.schoolTermCurrentWeek,
     )
 
-    private suspend fun resolveCalendar(version: Long, semester: String? = null): CalendarInfo {
-        sessionGuard.withCurrent(version) { store.loadSchoolCalendar()?.let { calendarForSync(it, semester) } }?.let { return it }
+    private suspend fun resolveOptionalCalendar(version: Long): CalendarInfo? {
+        sessionGuard.withCurrent(version) { store.loadSchoolCalendar() }?.let { return it }
         val portal = portalSession()
         if (portal != null) {
             try {
-                val raw = api.calendar(portal.token, portal.account)
-                return sessionGuard.withCurrent(version) { calendarForSync(raw, semester) }
+                return api.calendar(portal.token, portal.account)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) { }
         }
         sessionGuard.withCurrent(version) { }
-        error("本机还没有校历。请先用「网页登录导入」填一次学期设置（或重新登录门户），再同步。")
+        return null
     }
 
     /** 兼容旧调用入口；一次性 ticket 已消费，续租只能复用真实会话或重新走学校 SSO。 */
@@ -1738,18 +1738,25 @@ class Repository(context: Context) {
     }
 
     private suspend fun readTermWithCookies(version: Long, semester: String? = null): Pair<CalendarInfo, List<CourseBlock>> {
-        val cal = resolveCalendar(version, semester)
+        require(semester == null || semester in setOf("3", "12")) { "请选择有效学期。" }
+        val baseCalendar = resolveOptionalCalendar(version)
         return withServiceProbe(SchoolService.TEACHING, version, null) { generation ->
         val hasDirectCookie = sessionGuard.withCurrent(version) {
             listOf("172.16.254.1", "gkjx.gdust.edu.cn", "webvpn.gdust.edu.cn")
                 .any(teachingCookies::hasSessionFor)
         }
         val page = sessionGuard.withCurrent(version) { store.loadWebImportPage() }
-        val blocks = try {
+        val (cal, blocks) = try {
             if (TeachingEndpoints.isLandingPage(page)) {
-                fetchWebTerm(cal, page, version)
+                fetchWebTerm(baseCalendar, semester, page, version)
             } else if (hasDirectCookie) {
-                teachingSso.fetchWithCookies(cal, teachingSessionJar(version))
+                teachingSso.fetchTermWithCookies(
+                    baseCalendar = baseCalendar,
+                    explicitSemester = semester,
+                    jar = teachingSessionJar(version),
+                    pack = gdustTimetablePackRepository.load(),
+                    applyOverrides = { raw -> sessionGuard.withCurrent(version) { calendarForSync(raw) } },
+                )
             } else {
                 throw AuthFailed(401, "教务会话已失效，请完成学校统一登录。")
             }
@@ -1777,7 +1784,7 @@ class Repository(context: Context) {
         val target = sessionGuard.withCurrent(version) { calendarForSync(cal) }
         val page = sessionGuard.withCurrent(version) { store.loadWebImportPage() }
         val blocks = try {
-            fetchWebTerm(target, page, version)
+            fetchExplicitWebTerm(target, page, version)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
@@ -1794,8 +1801,13 @@ class Repository(context: Context) {
         }
     }
 
-    /** 请求头由 CookieManager 按接口的 Domain/Path/Secure 匹配，并接回学校轮换的 Set-Cookie。 */
-    private suspend fun fetchWebTerm(cal: CalendarInfo, page: String, version: Long): List<CourseBlock> {
+    /** 使用 JSON 适配包读取课表并直查教务周次校历；默认同步遇空课表时自动回退候选学期。 */
+    private suspend fun fetchWebTerm(
+        baseCalendar: CalendarInfo?,
+        semester: String?,
+        page: String,
+        version: Long,
+    ): Pair<CalendarInfo, List<CourseBlock>> {
         val probeJob = currentCoroutineContext()[Job]
         fun checkSession() {
             probeJob?.ensureActive()
@@ -1804,18 +1816,52 @@ class Repository(context: Context) {
             }
         }
         checkSession()
-        val request = teachingProbeRequest(page, cal)
+        if (!TeachingEndpoints.isLandingPage(page)) {
+            throw AuthFailed(401, "还没有教务网页会话，请先完成学校统一登录。")
+        }
+        val base = TeachingEndpoints.baseForPage(page)
             ?: throw AuthFailed(401, "还没有教务网页会话，请先完成学校统一登录。")
-        val client = SessionHttpClient(allowedUrl = { it == request.url }, checkSession = ::checkSession,
-            webCookieMutex = webCleanupMutex)
-        val response = client.execute(request)
-        when (teachingSessionEvidence(response)) {
-            false -> throw AuthFailed(401, "教务登录已失效，请完成学校统一登录。")
-            null -> error("教务未返回可验证的课表数据，请稍后重试。")
-            true -> Unit
+        val pack = gdustTimetablePackRepository.load()
+        val client = SessionHttpClient(
+            allowedUrl = { TeachingEndpoints.allowsScheduleRequest(base, it) },
+            checkSession = ::checkSession,
+            webCookieMutex = webCleanupMutex,
+        )
+        val result = GdustJsonTimetableClient(pack, client::execute).syncTerm(
+            base = base,
+            baseCalendar = baseCalendar,
+            explicitSemester = semester,
+            allowFallback = semester == null,
+            applyOverrides = { raw -> sessionGuard.withCurrent(version) { calendarForSync(raw) } },
+        )
+        checkSession()
+        return result.calendar to result.blocks
+    }
+
+    /** 手工指定学期导入：仅读取用户指定的学期与开学日，不做跨学期回退。 */
+    private suspend fun fetchExplicitWebTerm(cal: CalendarInfo, page: String, version: Long): List<CourseBlock> {
+        val probeJob = currentCoroutineContext()[Job]
+        fun checkSession() {
+            probeJob?.ensureActive()
+            sessionGuard.withCurrent(version) {
+                if (store.webLogoutPending) throw CancellationException("网页登录状态已变更")
+            }
         }
         checkSession()
-        return ZfScheduleParser.parse(response.body, cal)
+        if (!TeachingEndpoints.isLandingPage(page)) {
+            throw AuthFailed(401, "还没有教务网页会话，请先完成学校统一登录。")
+        }
+        val base = TeachingEndpoints.baseForPage(page)
+            ?: throw AuthFailed(401, "还没有教务网页会话，请先完成学校统一登录。")
+        val pack = gdustTimetablePackRepository.load()
+        val client = SessionHttpClient(
+            allowedUrl = { pack.allowsRequest(base, it) },
+            checkSession = ::checkSession,
+            webCookieMutex = webCleanupMutex,
+        )
+        val result = GdustJsonTimetableClient(pack, client::execute).sync(base, cal)
+        checkSession()
+        return result.blocks
     }
 
     /** 是否已有任一教务会话（直连 Cookie 或网页登录会话）。 */

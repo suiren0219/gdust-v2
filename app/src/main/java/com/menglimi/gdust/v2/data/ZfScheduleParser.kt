@@ -69,8 +69,12 @@ object ZfScheduleParser {
             .replace('，', ',')
             .replace('（', '(')
             .replace('）', ')')
+            .replace('{', ' ')
+            .replace('}', ' ')
+            .replace("第", "")
             .replace("周次", "周")
             .replace("周", "")
+            .replace("()", "")
             .replace(Regex("\\s+"), "")
         require(normalized.isNotEmpty()) { "周次为空" }
 
