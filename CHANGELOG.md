@@ -2,6 +2,25 @@
 
 这里记录广科课程表主 Android 应用的正式版本变化。历史版本与附件见 [GitHub Releases](https://github.com/suiren0219/gdust-v2/releases)。
 
+## 20261218-180218（2026-12-18）
+
+版本码 `20261218`，适用于 Android 13 及以上。[直接下载 APK](https://github.com/suiren0219/gdust-v2/releases/download/20261218-180218/gdust-v2-20261218-180218-release.apk) · [发布说明与验包附件](https://github.com/suiren0219/gdust-v2/releases/tag/20261218-180218)
+
+### 新增与调整
+
+- **校园 JSON 课表功能包接入（PR #32）**：学校整学期课表读取改由受限的 GDUST campus-pack v2 `timetable` 能力构造请求与映射 `kbList`；公开索引与适配包 JSON 按需从 GitHub 获取、Gitee 备用，下载使用无 Cookie 客户端，并支持 7 天有效缓存、6 小时失败重试间隔与本地内置包回退。
+- **保留既有账户与调度边界**：统一登录、教务 Cookie、会话代次校验与四小时目标 WorkManager 同步节奏不变；远程 JSON 不执行脚本或登录流程，不携带学校凭据，不上报个人课表。
+
+### 验证与边界
+
+- 精确 tag `20261218-180218`（源码提交 `5606ab2690298ff9ba8b56c7d25298ae4cec13b2`）的 [Actions 构建 #50275427880](https://github.com/suiren0219/gdust-v2/actions/runs/50275427880) 成功，云端 `ProductionDebug` 与 `PreviewDebug` 各 95 套／977 项、`ChaoxingCore` 12 套／120 项，失败、错误与跳过均为 0。
+- 正式 APK 来自该 tag 的云端 unsigned 产物（SHA-256 `9ebac452446169aeb5602a30865b70100b39c3eb6ddfddd7f6797b5e53534368`），在本机以原正式证书完成 16 KiB 页对齐与 APK v3 签名，签名前后 1070 个载荷文件内容完全一致。
+- 限定 API 36 模拟器 `farm_api36` 完成从 `20261212-161500` 覆盖升级（首次安装时间保留，启动可见登录入口，无崩溃）。真机、Launcher 交互、真实学校登录／教务同步及后台 WorkManager 实际执行仍未验证。
+
+APK SHA-256：`5feb706de07df62616b6c35877dde4f3dc3eb4e65c4610b90bf5b110ccfcaf80`
+
+[完整变更：20261212-161500 → 20261218-180218](https://github.com/suiren0219/gdust-v2/compare/20261212-161500...20261218-180218)
+
 ## 20261212-161500（2026-12-12）
 
 版本码 `20261217`，适用于 Android 13 及以上。[直接下载 APK](https://github.com/suiren0219/gdust-v2/releases/download/20261212-161500/gdust-v2-20261212-161500-release.apk) · [发布说明与验包附件](https://github.com/suiren0219/gdust-v2/releases/tag/20261212-161500)
