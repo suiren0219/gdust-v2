@@ -2,17 +2,17 @@
 
 面向广东科技学院学生的开源 Android 应用，提供课表、校园服务、宿舍电量和待办。项目由个人维护，与学校官方无关。学校信息以官网为准。[广东科技学院官网](https://www.gdust.edu.cn/)
 
-本仓库是 `gdust-v2` 的唯一主仓；当前正式发布版本为 `20261212-161500`（versionCode `20261217`）。精确 tag 云端构建 [Actions #48951292748](https://github.com/suiren0219/gdust-v2/actions/runs/48951292748) 成功（双 App 变体各 93 套／968 项、核心库 12 套／120 项，0 失败／0 错误／0 跳过），正式签名 APK 已通过原证书 v3 签名、16 KiB ZIP 对齐、模拟器覆盖升级（从 `20261210-164000` 保留首次安装时间，COLD 启动 1899 ms）、回下载摘要一致及 7 套卡片外观视觉实拍并发布。真机／Launcher 实际桌面放置与真实联网业务仍待进一步验证。上一正式发布为 `20261210-164000`（versionCode `20261216`）。`nexio/` 保留 Nexio 最新跨端独立子工程，`legacy/kedian/` 保留旧合体 App/CLI 形态；两者尚未统一数据，也不代表所有功能已迁入主 App。
+本仓库是 `gdust-v2` 的唯一主仓；当前已公开发布的最新正式版本为 `20261218-180218`（versionCode `20261218`）。精确 tag 云端构建 [Actions #50275427880](https://github.com/suiren0219/gdust-v2/actions/runs/50275427880) 成功（双 App 变体各 95 套／977 项、核心库 12 套／120 项，0 失败／0 错误／0 跳过），正式签名 APK 已通过原证书 v3 签名、16 KiB ZIP 对齐与 API 36 模拟器覆盖升级并发布。最新主干已合入 PR #33（教务周次校历直查与空课表回退）与 PR #31（Nexio 布局精修、待办提醒与截止时间精度修复、会话保存加固），对应 tag `20261220-005500`（versionCode `20261220`）已完成云端构建（[Actions #50513930766](https://github.com/suiren0219/gdust-v2/actions/runs/50513930766)，双变体各 101 套／1030 项）与本机原证书 v3 签名，暂存为 GitHub Draft Release 待确认发布。`nexio/` 保留 Nexio 最新跨端独立子工程，`legacy/kedian/` 保留旧合体 App/CLI 形态；两者尚未统一数据，也不代表所有功能已迁入主 App。
 
-## 当前维护记录（2026-12-12）
+## 当前维护记录（2026-12-20）
 
-正式版 `20261212-161500` 对应的精确 tag 源码提交为 `164077313e2900b32a40f1056b300577c922a8c2`，整合了 PR #30 文件导入／AI 附件／一键系统日历同步、全面 Nexio UI 重构与去冗余、以及借鉴 `NexioSchedule` / `SoftGlass` 的 **7 套卡片外观方案与可视化画廊**。
+已公开发布的 `20261218-180218`（tag 提交 `5606ab2690298ff9ba8b56c7d25298ae4cec13b2`）接入了 GDUST 校园 JSON 课表功能包（PR #32）；随后主干已合并 PR #33 与 PR #31 并完成新候选 tag `20261220-005500`（`15500ebcaefef3cf2f4a73286f05e0d9fd8bef6d`）的云端全量构建与本机正式签名（待 Draft Release 最终发布）。
 
 设置 → 外观与数据 →「卡片外观与玻璃材质」提供柔光玻璃、液态玻璃、清透磨砂、水彩彩玻、极光棱边、暖纸轻卡、纯色无材质七套风格，内置今日卡／课表卡实时预览窗与折射强度、倒角边光、模糊半径、底衬通透度、课表文字配色五项光学微调，所有玻璃底衬均受 WCAG ≥ 4.6:1 安全对比度底线保护。详细记录与历史批次见[功能清单](docs/FEATURES_AND_APIS.md)与[更新日志](CHANGELOG.md)。
 
 ## 下载
 
-[直接下载正式 APK · 20261212-161500](https://github.com/suiren0219/gdust-v2/releases/download/20261212-161500/gdust-v2-20261212-161500-release.apk) · [更新日志](CHANGELOG.md) · [全部版本与附件](https://github.com/suiren0219/gdust-v2/releases)
+[直接下载最新正式 APK · 20261218-180218](https://github.com/suiren0219/gdust-v2/releases/download/20261218-180218/gdust-v2-20261218-180218-release.apk) · [更新日志](CHANGELOG.md) · [全部版本与附件](https://github.com/suiren0219/gdust-v2/releases)
 
 正式版适用于 Android 13 及以上。开发中的功能以各 PR 为准。
 

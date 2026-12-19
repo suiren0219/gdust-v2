@@ -2,12 +2,12 @@
 
 ## 当前维护记录（2026-12-20）
 
-### 版本提升至 `20261220-005500`（`versionCode = 20261220`）以供 tag 云端构建
+### `20261220-005500`（`versionCode = 20261220`）云端构建、正式签名与 Draft Release 准备
 
-源码基线为已合并 PR #33（`eed45c0`）与 PR #31（`61733fa`）的 `main` 加本次发版准备改动：
-- 提升 `app/build.gradle.kts` 版本至 `20261220-005500`（`versionCode = 20261220`），用于触发 `.github/workflows/android.yml` 的精确日期 tag 云端全量单测与 unsigned Release 构建。
-- 补齐 `CHANGELOG.md` 中前序正式版 `20261218-180218` 的变更与验包记录；本提交不改变业务功能、接口、鉴权、默认值、权限、后台调度、存储或模块边界。
-- PR #31 合并主干后已在 `d2177ae` 通过本机与云端 Actions `#50513202788` 全量验证（`ProductionDebug` / `PreviewDebug` 各 **101 套／1030 项**、`ChaoxingCore` **12 套／120 项**，0 失败／0 错误／0 跳过，R8 Release 构建通过）；新版精确 tag 的云端产物、本机正式签名与 Release 发布将在推 tag 后补充记录。
+源码基线为精确 tag `20261220-005500`（提交 `15500ebcaefef3cf2f4a73286f05e0d9fd8bef6d`，已含 PR #32 / #33 / #31 与前序日志补齐）加本次发布记录文档同步（`README.md`、`docs/EXTENDING.md`、`docs/FEATURES_AND_APIS.md`，无代码或业务接口变动）：
+- **云端 Tag 构建**：[Actions #50513930766](https://github.com/suiren0219/gdust-v2/actions/runs/50513930766)（`refs/tags/20261220-005500`）全部通过（7m20s），`ProductionDebug` 与 `PreviewDebug` 各 **101 套／1030 项**、`ChaoxingCore` **12 套／120 项**，失败／错误／跳过均为 0；产出 unsigned APK（SHA-256 `f87bf45205b1b9b9c2d6d59b6f9af356aff0f1f60f368c8c760668cb06a62936`）。
+- **本机对齐与正式签名**：基于该云端 unsigned APK 使用本机 Android SDK Build-Tools `36.0.0` 完成 16 KiB 页／4 字节对齐与原正式证书 APK v3 签名（`v1=false, v2=false, v3=true`，证书 SHA-256 `317613d243be7e891195613c6858b1a98d8cece7a1b39ba63933822c36807d6d`）；正式包 SHA-256 `c75ee0362291318e394ca7eacd130aae8faab7025e5da261f1739f5a9b14f456`（13,717,196 bytes），签名前后 992 个载荷文件完全一致。
+- **发布准备与验证边界**：6 份验包附件已上传至 GitHub Draft Release `20261220-005500` 待最终点击发布（当前已公开发布的 `Latest` 仍为 `20261218-180218`）；同步更新了 Issues #6/#8 源码核查进展并关闭已修复的 Issue #7。本轮未执行新包的模拟器或真机覆盖升级实测，真机 Launcher、真实教务／学习通联网及 Android 35+ / HyperOS 勿扰与超级岛行为仍待实机验收。
 
 ## 前序维护记录（2026-12-19）
 
@@ -157,14 +157,14 @@ PR 与 tag 发布准备（2026-12-09）：基线 `main@be61db9ea0e9d8fc15e8d06bc
 
 | 项目 | 本次依据 |
 | --- | --- |
-| 核查日期 | 2026-12-20；已合入 PR #33（`eed45c0`）与 PR #31（`61733fa`），提升版本至 `20261220-005500` 准备 tag 构建 |
+| 核查日期 | 2026-12-20；精确 tag `20261220-005500` 已完成云端构建与本机正式签名，暂存为 Draft Release |
 | 仓库 | `suiren0219/gdust-v2`；本轮未修改 vendor 控件库 |
-| 核查源码基线 | `main @ 61733fa` 加本次版本提升与日志补齐改动 |
-| 当前分支 | `main`（准备推送并创建精确 tag `20261220-005500`） |
-| 版本状态 | 源码版本提升至 `20261220-005500` / versionCode `20261220`（待精确 tag 云端构建与本机正式签名）；上一正式版为 `20261218-180218` / versionCode `20261218` |
+| 核查源码基线 | `tag 20261220-005500`（`15500ebcaefef3cf2f4a73286f05e0d9fd8bef6d`）加本次发布记录文档同步 |
+| 当前分支 | `main` |
+| 版本状态 | 源码版本 `20261220-005500` / versionCode `20261220`（Draft Release 已含 6 份正式签名与验包附件，待最终发布）；已公开发布的 `Latest` 为 `20261218-180218` / versionCode `20261218` |
 | 构建配置 | 最低 API 33、目标 API 35、SDK 37；JDK 21、Gradle 9.7.1 |
 | 模块边界 | 根工程含 `:app`、`:nexio-ui`、`:chaoxing-core`；`:app` 已彻底移除 vendored `top.yukonga.miuix` / `com.kyant.backdrop` 及旧 Miuix / capsule / shapes 依赖；`nexio/` 保留 Nexio 最新跨端独立子工程，`legacy/kedian/` 保留旧合体 App/CLI 形态；两者尚未统一数据，不能据此宣称所有功能已迁入主 App；独立学习与电量应用由 `independent-apps/` 分别构建 |
-| 验证方法 | `61733fa` 合并内容已通过本机全量测试与 PR #31 云端 Actions `#50513202788`（`ProductionDebug` / `PreviewDebug` 各 **101 套／1030 项**、`ChaoxingCore` **12 套／120 项**，0 失败／0 错误／0 跳过，R8 Release 构建通过）；本次版本提升后将由精确 tag `20261220-005500` 的云端 Actions 重新执行全量测试与构建。 |
+| 验证方法 | 精确 tag `20261220-005500` 的云端 Actions `#50513930766` 全通过（`ProductionDebug` / `PreviewDebug` 各 **101 套／1030 项**、`ChaoxingCore` **12 套／120 项**，0 失败／0 错误／0 跳过，R8 Release 通过）；本机 16 KiB 对齐与原正式证书 APK v3 签名校验通过（992 个载荷文件 0 变更）；本轮未运行模拟器/真机覆盖升级验收。 |
 
 ### 已提交内容与工程映射
 
@@ -697,7 +697,7 @@ ANR 证据校正：`ApplicationExitInfo` 诊断入口没有返回主线程栈，
 
 | 日期 | 源码基线/变更范围 | 核对及维护结果 |
 | --- | --- | --- |
-| 2026-12-20（PR #31 合并主干与 `20261220-005500` 发版准备） | `main @ 61733fa`（已合并 PR #33 `eed45c0` 与 PR #31 `61733fa`）加本次版本提升至 `20261220-005500`（`20261220`）与 `CHANGELOG.md` 补录 | 解决 PR #31 清单冲突并合入主干，核对清单功能、接口、鉴权、默认值、权限、调度、存储与模块边界均无超出 PR #31/#33 范围的新增变化；补录 `20261218-180218` 更新日志。本机全量单测与 PR #31 云端 Actions `#50513202788` 均通过（双变体各 101 套／1030 项、核心库 12 套／120 项，0 失败／0 错误／0 跳过，R8 Release 通过）；本次版本提升后将推送精确 tag `20261220-005500` 触发云端构建与后续本机签名。 |
+| 2026-12-20（PR #31/#33 整合与 `20261220-005500` 发版准备） | `tag 20261220-005500`（`15500ebcaefef3cf2f4a73286f05e0d9fd8bef6d`）加本次发布记录文档同步 | 合并 PR #33（`eed45c0`）与 PR #31（`61733fa`）并提升版本至 `20261220-005500`（`20261220`），补齐 `CHANGELOG.md` 前序 `20261218-180218` 记录并同步 `README.md`、`docs/EXTENDING.md` 与本清单（本次纯文档同步不改变代码、功能、接口、权限、默认值、调度或模块边界）。精确 tag 云端 Actions `#50513930766` 全通过（双变体各 101 套／1030 项、核心库 12 套／120 项，0 失败／0 错误／0 跳过，R8 Release 通过）；本机 16 KiB 对齐与原证书 v3 签名校验通过（正式包 SHA-256 `c75ee0362291318e394ca7eacd130aae8faab7025e5da261f1739f5a9b14f456`，992 个载荷 0 变更），6 份附件已上传至 GitHub Draft Release 待最终发布；未运行本次新包的模拟器/真机覆盖升级实测。另已完成 Issues #6/#8 源码核查评论与 Issue #7 关闭，并清理 `nul` 及 18 个已吸收旧 worktree。 |
 | 2026-12-19（教务同步优化，已合入 PR #33） | `feat/teaching-sync-opt-20261219`；基于 `origin/main @ 5606ab2690298ff9ba8b56c7d25298ae4cec13b2` 加本次 PR 改动 | 核对并同步 F02/F03/A11 并新增 A11a、A11b：参照上游 `edu-ai-dock` 广科教务包 v1.2.0 的纯 HTTP 同步协议，在 `GdustJsonTimetableClient` 上新增 `syncTerm` 与 `TeachingScheduleLoader`，支持直查正方周次校历（`xskbcxZccx_cxZcByXnxq.html`）以解决无门户校历及切学期沿用旧开学日问题，支持默认同步遇空 `kbList` 时按课表页 `<select id="xqm">` 自动回退候选学期（最多 4 次），新增 `TeachingEndpoints.allowsScheduleRequest` 同源精确路径/查询串白名单，补齐 `Accept`/`Referer` 请求头并扩展 `ZfScheduleParser` 周次格式兼容。明确排除上游 CNN 图形验证码识别与密码落盘，不改变登录方式、权限、存储边界或四小时维护节奏。双变体 Kotlin 编译与 9 套／79 项定向单测、`git diff --check` 及 PR #33 云端 Actions `#50471061656` 通过并合入 `main @ eed45c0`；未联调真实教务或作设备验收。 |
 | 2026-12-18（校园 JSON 课表功能包接入，已发布 `20261218-180218`） | `feat/campus-json-sync-20261217`；基于 `origin/main @ d001aea010db8784fe14b8434bde4836d8ae759e`，含 PR #32 与 `20261218-180218` 正式版发布 | 核对并更新 F02/F03/A11、5.1 主机及辅助配置分发范围：整学期读取使用受限 GDUST campus-pack v2 timetable 子集构造既有正方 POST、映射 kbList；GitHub 优先/Gitee 备用，成功缓存 7 天、失败重试间隔 6 小时、缓存后退回内置包。远程配置无教务 Cookie／门户 TOKEN，新增 `cacheDir/campus-packs/gdust.json` 与 `campus_pack_cache` 时间戳，不新增学校业务 API、认证方式、权限或独立后台 Worker；四小时 WorkManager 目标不变。双变体各 95 套／977 项、核心库 12 套／120 项及精确 tag 云端构建（Actions `#50275427880`）、本机 v3 签名（SHA-256 `5feb706de07df62616b6c35877dde4f3dc3eb4e65c4610b90bf5b110ccfcaf80`）与 `farm_api36` 覆盖升级通过，已正式发布 GitHub Release；学校教务服务未访问。 |
 | 2026-12-13（接管竞态、提醒、编辑精度与离页保存修复；PR #31） | `main @ d001aea010db8784fe14b8434bde4836d8ae759e` 加 2026-12-12 未提交整合及本轮冻结源码、测试与清单差异；现正合入 `origin/main @ eed45c0` | 同步 F08/F11/F13/F15/F16、G01–G03、文首及第 1／4／6 节：lead=0 准时、相对 trigger 默认 10 分钟迟到宽限、共用锁先消费 dueNow 再规划未来、完整 Long tag + 固定 ID 4100；原始 epoch 秒毫秒及 DST 偏移保留、编辑不自动弹键盘／新建聚焦、应用层可选固定 actions；Repository 独立 IO 保存队列与 SessionGuard 锁内身份验证、归档／重置协调旧 pending；公告初始恢复版本守卫与 AppRoot 固定 version/account 安全 commitSnapshot；卡片及壁纸 onDispose 仅保存 dirty 草稿。原分支统一构建 6m 41s 成功，双 App 测试实际执行各 98 套／1012 项零失败／错误／跳过，core 12 套／120 项为 UP-TO-DATE；五组专项双变体 XML 全绿（5/9/7/6/11）；限定模拟器待办与卡片双滑杆离页保存通过，目标调试包 crash 记录为 0。真实闹钟送达、Launcher 与真实服务等边界见第 6 节。 |
