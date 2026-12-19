@@ -77,12 +77,11 @@ internal class LocalMcpServer(
         if (values["transfer-encoding"] != null) { reply(400); return }
         if (request[1] != "/mcp") { reply(404); return }
         if (request[0] != "POST") { reply(405); return }
-        val expected = token()
-        if (expected.isNotEmpty()) {
-            val header = values["authorization"].orEmpty()
-            val provided = if (header.startsWith("Bearer ")) header.removePrefix("Bearer ") else ""
-            if (!MessageDigest.isEqual(expected.toByteArray(), provided.toByteArray())) { reply(401); return }
-        }
+        val expected = token().trim()
+        if (expected.isEmpty()) { reply(401); return }
+        val header = values["authorization"].orEmpty()
+        val provided = if (header.startsWith("Bearer ")) header.removePrefix("Bearer ") else ""
+        if (!MessageDigest.isEqual(expected.toByteArray(Charsets.UTF_8), provided.toByteArray(Charsets.UTF_8))) { reply(401); return }
         val length = LocalMcpContract.readRequestBodyLength(values["content-length"])
         if (length == null) { reply(413); return }
         if (values["content-type"]?.substringBefore(';')?.trim() != "application/json") { reply(415); return }

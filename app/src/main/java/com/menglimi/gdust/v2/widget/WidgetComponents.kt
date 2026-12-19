@@ -156,7 +156,10 @@ internal fun WText(
     textAlign = align,
 ), maxLines = maxLines.coerceAtLeast(1))
 
-internal fun accentFg(dark: Boolean) = fixedColor(Color(WidgetStyle.accentText(dark)))
+@Composable
+internal fun accentFg(dark: Boolean) = fixedColor(Color(
+    LocalWidgetPalette.current?.takeIf { it.dark == dark }?.accentText ?: WidgetStyle.accentText(dark),
+))
 internal fun textColor(dark: Boolean) = fixedColor(WidgetStyle.text(dark))
 internal fun subColor(dark: Boolean) = fixedColor(WidgetStyle.sub(dark))
 internal fun mutedColor(dark: Boolean) = fixedColor(WidgetStyle.muted(dark))

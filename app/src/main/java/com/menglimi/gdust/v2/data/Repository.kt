@@ -88,13 +88,20 @@ class Store(context: Context) {
 
     // EncryptedSharedPreferences 初始化要读 keystore（冷启动 100–500ms），且每次 new Store 都会重建：
     // 改懒加载——Worker 等只碰 plain 的路径不再付这笔开销；App 启动时后台预热一次。
+    // Keystore 主密钥失效或密文损坏时仅清理损坏加密文件后重建一次，避免后续每次读取都反复崩溃。
     private val secure: android.content.SharedPreferences by lazy {
-        EncryptedSharedPreferences.create(
+        fun create(): android.content.SharedPreferences = EncryptedSharedPreferences.create(
             app, "gdust_secure",
             MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
         )
+        try {
+            create()
+        } catch (_: java.security.GeneralSecurityException) {
+            runCatching { app.deleteSharedPreferences("gdust_secure") }
+            create()
+        }
     }
 
     /** 主线程外预热加密存储（App 启动时调用，避免首次敏感读写卡主线程）。 */
@@ -119,7 +126,10 @@ class Store(context: Context) {
         ?: error("请先切换到独立课表，再上传个人云")
     internal var automaticSyncNeedsLogin: Boolean
         get() = plain.getBoolean("auto_sync_needs_login", false)
-        set(value) { plain.edit().putBoolean("auto_sync_needs_login", value).apply() }
+        set(value) {
+            plain.edit().putBoolean("auto_sync_needs_login", value).apply()
+            if (!value) com.menglimi.gdust.v2.work.ScheduleSyncWorker.clearAuthNotification(app)
+        }
     internal var lastAutoSyncAttemptAt: Long
         get() = plain.getLong("last_auto_sync_attempt_at", 0L)
         set(value) { plain.edit().putLong("last_auto_sync_attempt_at", value).apply() }
@@ -283,18 +293,39 @@ class Store(context: Context) {
         get() = plain.getString("todo_reminder_key", "") ?: ""
         set(v) = plain.edit().putString("todo_reminder_key", v).apply()
 
+    private fun readOrderedKeys(orderedKey: String, legacySetKey: String, legacySingleKey: String): LinkedHashSet<String> {
+        val result = linkedSetOf<String>()
+        val raw = plain.getString(orderedKey, null)
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                com.google.gson.JsonParser.parseString(raw).asJsonArray.forEach { el ->
+                    if (el.isJsonPrimitive && el.asJsonPrimitive.isString) {
+                        el.asString.takeIf { it.isNotBlank() }?.let { result += it }
+                    }
+                }
+            }
+        } else {
+            plain.getStringSet(legacySetKey, null)?.forEach { key ->
+                if (key.isNotBlank()) result += key
+            }
+        }
+        plain.getString(legacySingleKey, "")?.takeIf { it.isNotBlank() }?.let { result += it }
+        return result
+    }
+
+    private fun writeOrderedKeys(orderedKey: String, legacySetKey: String, legacySingleKey: String, values: Set<String>, limit: Int) {
+        val bounded = values.filter { it.isNotBlank() }.distinct().takeLast(limit)
+        val json = com.google.gson.JsonArray().apply { bounded.forEach(::add) }.toString()
+        plain.edit()
+            .putString(orderedKey, json)
+            .putStringSet(legacySetKey, bounded.toSet())
+            .putString(legacySingleKey, bounded.lastOrNull().orEmpty())
+            .apply()
+    }
+
     var remindedTodoKeys: Set<String>
-        get() {
-            val saved = plain.getStringSet("todo_reminder_keys", null)?.toMutableSet() ?: mutableSetOf()
-            lastTodoReminderKey.takeIf { it.isNotBlank() }?.let { saved += it }
-            return saved
-        }
-        set(v) {
-            val bounded = v.filter { it.isNotBlank() }.toList().takeLast(200).toSet()
-            plain.edit().putStringSet("todo_reminder_keys", bounded)
-                .putString("todo_reminder_key", bounded.lastOrNull().orEmpty())
-                .apply()
-        }
+        get() = readOrderedKeys("todo_reminder_keys_ordered", "todo_reminder_keys", "todo_reminder_key")
+        set(v) = writeOrderedKeys("todo_reminder_keys_ordered", "todo_reminder_keys", "todo_reminder_key", v, 200)
 
     // ── 待办（结构化模型见 TodoModel.kt，带旧 JSON 兼容默认值）──
 
@@ -678,17 +709,8 @@ class Store(context: Context) {
         set(v) = plain.edit().putString("last_reminder_key", v).apply()
 
     var recentLessonReminderKeys: Set<String>
-        get() {
-            val saved = plain.getStringSet("lesson_reminder_keys", null)?.toMutableSet() ?: mutableSetOf()
-            lastReminderKey.takeIf { it.isNotBlank() }?.let { saved += it }
-            return saved
-        }
-        set(v) {
-            val bounded = v.filter { it.isNotBlank() }.toList().takeLast(32).toSet()
-            plain.edit().putStringSet("lesson_reminder_keys", bounded)
-                .putString("last_reminder_key", bounded.lastOrNull().orEmpty())
-                .apply()
-        }
+        get() = readOrderedKeys("lesson_reminder_keys_ordered", "lesson_reminder_keys", "last_reminder_key")
+        set(v) = writeOrderedKeys("lesson_reminder_keys_ordered", "lesson_reminder_keys", "last_reminder_key", v, 32)
 
     /** 逐条已读按学校账号隔离；旧全局水位无法辨别实际阅读情况，不继承。 */
     fun readNoticeIds(account: String = jobNumber): Set<String> {
@@ -754,26 +776,36 @@ class Store(context: Context) {
         get() = plain.getFloat("warn_drop", 5f)
         set(v) { plain.edit().putFloat("warn_drop", v).apply(); publishPowerWorkerConfig() }
 
-    /** Worker 只读取绑定配置镜像；换宿舍时清掉旧宿舍采样，配置相同不重排。 */
+    /** Worker 只读取绑定配置镜像；换宿舍时在共享锁内清掉旧宿舍采样，防止在途请求回写串宿舍。 */
     fun publishPowerWorkerConfig() {
         val power = app.getSharedPreferences("gdust_power", Context.MODE_PRIVATE)
-        val bindingChanged = power.getString("account", "").orEmpty() != powerAccount ||
-            power.getInt("code", 0) != powerCode || power.getString("verify", "").orEmpty() != powerRoomVerify
-        val edit = power.edit()
-        if (bindingChanged) {
-            plain.edit().remove("samples").apply()
-            listOf("last_sample", "prev_odd", "low_warn", "drop_warn", "cached_detail", "cached_binding", "last_attempt")
-                .forEach(edit::remove)
+        val account = powerAccount
+        val code = powerCode
+        val verify = powerRoomVerify
+        val name = powerRoomName
+        val threshold = warnThreshold
+        val dropRate = warnDropRate
+        val interval = sampleIntervalMinutes
+        val presetKey = powerQueryPreset.key
+        val bindingChanged = power.getString("account", "").orEmpty() != account ||
+            power.getInt("code", 0) != code || power.getString("verify", "").orEmpty() != verify
+        com.menglimi.gdust.v2.work.PowerWorker.updateBindingConfig(bindingChanged) {
+            val edit = power.edit()
+            if (bindingChanged) {
+                plain.edit().remove("samples").commit()
+                listOf("last_sample", "prev_odd", "low_warn", "drop_warn", "cached_detail", "cached_binding", "last_attempt")
+                    .forEach(edit::remove)
+            }
+            edit.putString("account", account)
+                .putInt("code", code)
+                .putString("verify", verify)
+                .putString("name", name)
+                .putFloat("threshold", threshold)
+                .putFloat("drop_rate", dropRate)
+                .putInt("interval", interval)
+                .putString("query_preset", presetKey)
+                .commit()
         }
-        edit.putString("account", powerAccount)
-            .putInt("code", powerCode)
-            .putString("verify", powerRoomVerify)
-            .putString("name", powerRoomName)
-            .putFloat("threshold", warnThreshold)
-            .putFloat("drop_rate", warnDropRate)
-            .putInt("interval", sampleIntervalMinutes)
-            .putString("query_preset", powerQueryPreset.key)
-            .apply()
         com.menglimi.gdust.v2.work.PowerWorker.schedule(app)
     }
 
@@ -1011,18 +1043,26 @@ class Store(context: Context) {
             .getOrElse { error("备份文件格式无效") }
         require(root["app"] == "gdust-v2") { "不是本应用的备份文件" }
         val edit = plain.edit()
-        (root["calendar"] as? String)?.let { edit.putString("calendar", it) }
-        (root["blocks"] as? String)?.let { edit.putString("blocks", it) }
-        (root["schedule_source"] as? String)?.let { edit.putString("schedule_source", it) }
+        (root["calendar"] as? String)?.let { raw ->
+            runCatching { com.google.gson.JsonParser.parseString(raw).asJsonObject }.getOrNull()
+                ?.let { edit.putString("calendar", raw) }
+        }
+        (root["blocks"] as? String)?.let { raw ->
+            runCatching { com.google.gson.JsonParser.parseString(raw).asJsonArray }.getOrNull()
+                ?.let { edit.putString("blocks", raw) }
+        }
+        (root["schedule_source"] as? String)?.takeIf { it.length <= 64 }?.let { edit.putString("schedule_source", it) }
         val restoredTodosJson = (root["todos"] as? String)?.let { raw ->
             // 先校验可解析再在 todoLock 内落盘，防止损坏片段覆盖既有待办。
             runCatching { com.google.gson.JsonParser.parseString(raw).asJsonArray }.getOrNull()?.let { raw }
         }
-        val restoredSamples = root["samples"] as? String
+        val restoredSamples = (root["samples"] as? String)?.let { raw ->
+            runCatching { com.google.gson.JsonParser.parseString(raw).asJsonArray }.getOrNull()?.let { raw }
+        }
         (root["term_start"] as? String)?.let { edit.putString("term_start", it) }
-        (root["term_weeks"] as? Double)?.let { edit.putInt("term_weeks", it.toInt()) }
-        (root["term_week"] as? Double)?.let { edit.putInt("term_week", it.toInt()) }
-        (root["start_tab"] as? Double)?.let { edit.putInt("start_tab", it.toInt()) }
+        (root["term_weeks"] as? Double)?.takeIf { it.isFinite() }?.let { edit.putInt("term_weeks", it.toInt().coerceIn(0, 52)) }
+        (root["term_week"] as? Double)?.takeIf { it.isFinite() }?.let { edit.putInt("term_week", it.toInt().coerceIn(0, 52)) }
+        (root["start_tab"] as? Double)?.takeIf { it.isFinite() }?.let { edit.putInt("start_tab", it.toInt().coerceIn(0, 3)) }
         (root["theme_mode"] as? String)?.let {
             edit.putString("theme_mode", com.menglimi.gdust.v2.ui.AppThemeMode.fromKey(it).key)
         }
@@ -1046,8 +1086,10 @@ class Store(context: Context) {
         (root["power_query_preset"] as? String)?.let {
             edit.putString("power_query_preset", PowerQueryPreset.fromKey(it).key)
         }
-        (root["warn_th"] as? Double)?.let { edit.putFloat("warn_th", it.toFloat()) }
-        (root["warn_drop"] as? Double)?.let { edit.putFloat("warn_drop", it.toFloat()) }
+        (root["warn_th"] as? Double)?.toFloat()?.takeIf { it.isFinite() && it >= 0f }
+            ?.let { edit.putFloat("warn_th", it) }
+        (root["warn_drop"] as? Double)?.toFloat()?.takeIf { it.isFinite() && it > 0f }
+            ?.let { edit.putFloat("warn_drop", it) }
         (root["power"] as? Map<*, *>)?.let { p ->
             secure.edit()
                 .putString("pacc", p["account"]?.toString().orEmpty())
@@ -1388,6 +1430,7 @@ class Repository(context: Context) {
     /** 本机退出：立刻隔离旧请求，随后等待 WebView 完成清理。个人偏好与手动待办保留。 */
     suspend fun logout(): Boolean = withContext(NonCancellable + Dispatchers.Main.immediate) {
         resetAccountSession()
+        com.menglimi.gdust.v2.work.ScheduleSyncWorker.clearAuthNotification(app)
         com.menglimi.gdust.v2.work.ScheduleSyncWorker.cancel(app)
         com.menglimi.gdust.v2.work.LessonReminderWorker.cancel(app)
         val cleared = clearWebLoginData()
@@ -1775,7 +1818,7 @@ class Repository(context: Context) {
 
     /**
      * 用网页登录留下的会话读取**指定**学期课表。
-     * 教务网页导入页：网页在独立 Activity（TeachingWebActivity）里登录，回到 Compose 后走这里读，
+     * 教务网页导入页：网页在统一登录 Activity（SchoolLoginActivity）里完成认证，回到 Compose 后走这里读，
      * 不再依赖页面内 JS fetch。
      */
     suspend fun importTermWithWebSession(cal: CalendarInfo): List<CourseBlock> = scheduleSyncMutex.withLock {

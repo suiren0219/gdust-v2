@@ -17,16 +17,27 @@ class LocalMcpServerTest {
         "cloud_import", emptyList(), "2026-09-07", 1)
 
     @Test fun actualLoopbackListenerServesCatalogAndCurrentSchedule() {
-        LocalMcpServer(0, { "" }, LocalMcpTools { data }).use { server ->
+        val auth = "Bearer synthetic-token"
+        LocalMcpServer(0, { "synthetic-token" }, LocalMcpTools { data }).use { server ->
             assertEquals("127.0.0.1", server.bindAddress)
-            val initialized = json(request(server, rpc("initialize")))
+            val initialized = json(request(server, rpc("initialize"), authorization = auth))
             assertEquals("gdust-local-mcp", initialized.getAsJsonObject("result").getAsJsonObject("serverInfo")["name"].asString)
-            val tools = json(request(server, rpc("tools/list"))).getAsJsonObject("result").getAsJsonArray("tools")
+            val tools = json(request(server, rpc("tools/list"), authorization = auth)).getAsJsonObject("result").getAsJsonArray("tools")
             assertEquals(5, tools.size())
             assertTrue(tools.all { it.asJsonObject.getAsJsonObject("annotations")["readOnlyHint"].asBoolean })
-            val response = json(request(server, rpc("tools/call", """{"name":"get_week_courses","arguments":{"week":1}}""")))
+            val response = json(request(server, rpc("tools/call", """{"name":"get_week_courses","arguments":{"week":1}}"""), authorization = auth))
             val text = response.getAsJsonObject("result").getAsJsonArray("content")[0].asJsonObject["text"].asString
             assertEquals("Synthetic Course", JsonParser.parseString(text).asJsonArray[0].asJsonObject["name"].asString)
+        }
+    }
+
+    @Test fun emptyTokenRejectsAllRequestsFailClosed() {
+        var reads = 0
+        LocalMcpServer(0, { "" }, LocalMcpTools { reads++; data }).use { server ->
+            assertStatus(401, request(server, rpc("ping")))
+            assertStatus(401, request(server, rpc("ping"), authorization = "Bearer "))
+            assertStatus(401, request(server, rpc("tools/call", """{"name":"get_todos"}"""), authorization = "Bearer any"))
+            assertEquals(0, reads)
         }
     }
 
@@ -44,26 +55,27 @@ class LocalMcpServerTest {
 
     @Test fun malformedAndCoercedRequestsCannotInvokeTools() {
         var reads = 0
-        LocalMcpServer(0, { "" }, LocalMcpTools { reads++; data }).use { server ->
+        val auth = "Bearer synthetic-token"
+        LocalMcpServer(0, { "synthetic-token" }, LocalMcpTools { reads++; data }).use { server ->
             listOf("""{"jsonrpc":"2.0","id":null,"method":"tools/call"}""",
                 """{"jsonrpc":"2.0","id":1.5,"method":"ping"}""",
                 """{"jsonrpc":"2.0","id":true,"method":"ping"}""",
                 """{"jsonrpc":"2.0","id":1,"id":2,"method":"ping"}""").forEach {
-                assertStatus(400, request(server, it))
+                assertStatus(400, request(server, it, authorization = auth))
             }
-            assertStatus(202, request(server, """{"jsonrpc":"2.0","method":"tools/call","params":{"name":"get_todos"}}"""))
+            assertStatus(202, request(server, """{"jsonrpc":"2.0","method":"tools/call","params":{"name":"get_todos"}}""", authorization = auth))
             assertEquals(0, reads)
             listOf("""{"name":"get_week_courses","arguments":{"week":1.5}}""",
                 """{"name":"get_todos","arguments":{"include_done":"true"}}""",
                 """{"name":"get_week_courses","arguments":{"extra":1}}""").forEach {
-                val response = json(request(server, rpc("tools/call", it)))
+                val response = json(request(server, rpc("tools/call", it), authorization = auth))
                 assertEquals(-32602, response.getAsJsonObject("error")["code"].asInt)
             }
         }
     }
 
     @Test fun shutdownClosesIdleClientsAndReleasesThePort() {
-        val server = LocalMcpServer(0, { "" }, LocalMcpTools { data })
+        val server = LocalMcpServer(0, { "synthetic-token" }, LocalMcpTools { data })
         val port = server.port
         Socket("127.0.0.1", port).use { idle ->
             idle.soTimeout = 2000

@@ -37,7 +37,6 @@
         <activity android:name=".debug.WebViewProbeActivity" tools:node="remove" />
         <activity android:name=".ui.screens.SchoolLoginActivity" tools:node="remove" />
         <activity android:name=".ui.screens.ChxWebActivity" tools:node="remove" />
-        <activity android:name=".ui.screens.TeachingWebActivity" tools:node="remove" />
         <service android:name=".service.LocalMcpService" tools:node="remove" />
         <service android:name=".service.ChxNotificationListener" tools:node="remove" />
         <service android:name=".work.ClassDndConditionProvider" tools:node="remove" />

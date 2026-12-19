@@ -93,7 +93,14 @@ fun McpSettingsScreen(
                         localBusy = true
                         scope.launch {
                             try {
-                                withContext(Dispatchers.IO) { repo.store.localMcpEnabled = enabled }
+                                val effectiveToken = withContext(Dispatchers.IO) {
+                                    val ensured = if (enabled) LocalMcpService.ensureToken(repo.store) else repo.store.localMcpToken
+                                    repo.store.localMcpEnabled = enabled
+                                    ensured
+                                }
+                                if (enabled && token.isBlank()) {
+                                    token = effectiveToken; savedToken = effectiveToken
+                                }
                                 localEnabled = enabled; localError = null
                                 if (enabled) LocalMcpService.start(context) else LocalMcpService.stop(context)
                             } catch (cancelled: CancellationException) { throw cancelled }
@@ -108,9 +115,13 @@ fun McpSettingsScreen(
                 Text(LocalMcpService.url, color = LocalDs.current.text, fontSize = 13.sp, lineHeight = 20.sp)
                 SettingActionText(text = "复制", modifier = Modifier.fillMaxWidth(),
                     onClick = { copySensitive(context, LocalMcpService.url) })
-                PrivateMcpField("访问 Token", token, { if (it.length <= 4096) token = it }, "不填写则不校验 Token",
+                PrivateMcpField("访问 Token", token, { if (it.length <= 4096) token = it }, "留空将在启用时自动生成随机 Token",
                     enabled = !localBusy && !localEnabled && !runtime.running && !runtime.starting)
-                Text("先关闭服务再修改 Token；填写后所有请求必须提供 Authorization: Bearer Token。", color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
+                Text("先关闭服务再修改 Token；所有请求均须携带 Authorization: Bearer Token，留空启用时将自动生成随机密钥。", color = LocalDs.current.sub, fontSize = 13.sp, lineHeight = 19.sp)
+                if (savedToken.isNotBlank()) {
+                    SettingActionText(text = "复制访问 Token", modifier = Modifier.fillMaxWidth(),
+                        onClick = { copySensitive(context, savedToken) })
+                }
                 NexioActionButton(if (localDirty) "保存 Token" else "Token 已保存", enabled = localDirty && !localBusy && !localEnabled && !runtime.running,
                     modifier = Modifier.fillMaxWidth()) {
                     localBusy = true

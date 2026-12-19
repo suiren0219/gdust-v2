@@ -224,10 +224,15 @@ fun AppRoot(
         }
         onDispose { stop() }
     }
-    // 联动状态是 plain prefs，静态读取不会重组；观察保存/清除事件保持设置页文案同步
-    var chxSessionSaved by remember { mutableStateOf(repo.store.hasChxSession) }
+    // 联动状态底层落在 EncryptedSharedPreferences：异步加载避免冷启动阻塞主线程，通过 chx_cookie_at 监听同步。
+    var chxSessionSaved by remember(repo) { mutableStateOf(false) }
+    LaunchedEffect(repo, sessionVersion) {
+        chxSessionSaved = withContext(Dispatchers.IO) { repo.store.hasChxSession }
+    }
     DisposableEffect(repo) {
-        val stop = repo.store.observeChxSession { chxSessionSaved = repo.store.hasChxSession }
+        val stop = repo.store.observeChxSession {
+            scope.launch { chxSessionSaved = withContext(Dispatchers.IO) { repo.store.hasChxSession } }
+        }
         onDispose { stop() }
     }
     DisposableEffect(noticeFeed) {
@@ -651,6 +656,13 @@ fun AppRoot(
         showAiSettings = false
         showMcpSettings = false
         showSchedules = false
+        showServices = false
+        showReminder = false
+        showTodoReminder = false
+        showChxNotifications = false
+        showWidgets = false
+        showAbout = false
+        showPermissionSettings = false
         settingsCategory.value = null
         openSection.value = null
         settingsPageState.removeState("settings")

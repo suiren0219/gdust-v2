@@ -69,12 +69,21 @@ object LessonReminderAlarms {
         val blocks = store.loadBlocks()
         if (blocks.isEmpty()) return
         val next = nextEvent(store, cal, blocks, System.currentTimeMillis()) ?: return
+        scheduleAlarm(alarm, ctx, next.atMillis, pi)
+    }
+
+    private fun scheduleAlarm(alarm: AlarmManager, ctx: Context, atMillis: Long, pi: PendingIntent) {
         runCatching {
             if (canScheduleExact(ctx)) {
-                alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.atMillis, pi)
+                try {
+                    alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi)
+                } catch (_: SecurityException) {
+                    // 精确闹钟权限发生 TOCTOU 撤销时退化为非精确闹钟，避免丢失唤醒。
+                    alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi)
+                }
             } else {
                 // 用户撤销精确权限：退化为非精确闹钟，6h 兜底 Worker 仍会补齐
-                alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.atMillis, pi)
+                alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi)
             }
         }
     }
@@ -112,10 +121,7 @@ object LessonReminderAlarms {
         val (todo, triggerAt) = next
         val pi = todoPendingIntent(ctx, todoId = todo.id, triggerAt = triggerAt)
         alarm.cancel(pi)
-        runCatching {
-            if (canScheduleExact(ctx)) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-            else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-        }
+        scheduleAlarm(alarm, ctx, triggerAt, pi)
     }
 
     /** 未来 48 小时内最早的一条提醒（已发过的 key 不再排）。 */
@@ -148,8 +154,8 @@ object LessonReminderAlarms {
         val blocks = store.loadBlocks()
         if (blocks.isEmpty()) return false
         val sentKeys = store.recentLessonReminderKeys
-        // 放宽到 ±10 分钟：非精确模式/系统延迟也能命中；多键集合防止窗口内相邻事件互相覆盖重发
-        val event = planReminders(
+        // 放宽到 ±10 分钟：非精确模式/系统延迟也能命中；同刻多条冲突事件逐条补发，不丢第二条。
+        val dueEvents = planReminders(
             blocks,
             ReminderRules(
                 termStart = (store.termStartDate.takeIf { it.isNotBlank() } ?: cal.startDate)
@@ -162,11 +168,16 @@ object LessonReminderAlarms {
                 nextDayHour = store.nextDayHour,
             ),
             nowMillis,
-        ).firstOrNull {
+        ).filter {
             it.key !in sentKeys && kotlin.math.abs(it.atMillis - nowMillis) <= 10 * 60_000L
-        } ?: return false
-        LessonReminderWorker.emit(ctx, store, event)
-        store.recentLessonReminderKeys = store.recentLessonReminderKeys + event.key
+        }
+        if (dueEvents.isEmpty()) return false
+        var updatedKeys = sentKeys
+        for (event in dueEvents) {
+            LessonReminderWorker.emit(ctx, store, event)
+            updatedKeys = updatedKeys + event.key
+        }
+        store.recentLessonReminderKeys = updatedKeys
         return true
     }
 

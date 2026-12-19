@@ -98,6 +98,8 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         private const val GENERATION = "generation"
         private val queryMutex = Mutex()
         private val scheduleLock = Any()
+        private val bindingLock = Any()
+        private var bindingVersion = 0L
         private val gson = Gson()
         private val api by lazy { GdustApi() }
         private val chainConstraints = Constraints.Builder()
@@ -123,6 +125,12 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             prefs.getFloat("threshold", 20f).toDouble(), prefs.getFloat("drop_rate", 5f).toDouble(),
         )
 
+        /** 与 Store.publishPowerWorkerConfig 共用锁，避免在途网络返回把旧宿舍电量写进新宿舍。 */
+        internal fun updateBindingConfig(bindingChanged: Boolean, apply: () -> Unit) = synchronized(bindingLock) {
+            if (bindingChanged) bindingVersion++
+            apply()
+        }
+
         fun cachedReading(ctx: Context): PowerReading? = cachedReading(preferences(ctx))
 
         private fun cachedReading(prefs: SharedPreferences): PowerReading? {
@@ -143,7 +151,10 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             val requestedAt = System.currentTimeMillis()
             return queryMutex.withLock {
                 val prefs = preferences(ctx)
-                val requestedBinding = binding(prefs) ?: run {
+                val (requestedBinding, versionBefore) = synchronized(bindingLock) {
+                    binding(prefs) to bindingVersion
+                }
+                if (requestedBinding == null) {
                     if (background) logActivity("WORK", "NO_BINDING", "SKIPPED")
                     return@withLock null
                 }
@@ -173,21 +184,30 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 prefs.edit().putLong("last_attempt", now).apply()
                 // powerOdd 内部也调用 powerDetail；只取一次详情，避免过去每轮的双请求。
                 val detail = api.powerDetail(requestedBinding.account, requestedBinding.code, requestedBinding.verify)
-                if (binding(prefs) != requestedBinding) throw CancellationException("宿舍绑定已变更")
-                if (background && preset(prefs) == PowerQueryPreset.MANUAL) {
-                    logActivity("WORK", "MANUAL_MODE", "SKIPPED")
-                    return@withLock cachedReading(prefs)
-                }
                 val odd = detail.odd?.takeIf { it.isFinite() } ?: error("接口未返回有效电量，请稍后再试")
                 val sampledAt = System.currentTimeMillis()
-                val history = samples(ctx)
+                var previous: PowerSample? = null
+                var history: List<PowerSample> = emptyList()
+                val committed = synchronized(bindingLock) {
+                    if (bindingVersion != versionBefore || binding(prefs) != requestedBinding) {
+                        throw CancellationException("宿舍绑定已变更")
+                    }
+                    if (background && preset(prefs) == PowerQueryPreset.MANUAL) {
+                        logActivity("WORK", "MANUAL_MODE", "SKIPPED")
+                        return@synchronized false
+                    }
+                    history = samples(ctx)
+                    previous = history.filter { it.odd.isFinite() && sampledAt - it.time >= 15 * 60_000L }
+                        .maxByOrNull { it.time }
+                    Store(ctx).addSample(odd)
+                    prefs.edit()
+                        .putFloat("prev_odd", odd.toFloat()).putLong("last_sample", sampledAt)
+                        .putString("cached_detail", gson.toJson(detail)).putString("cached_binding", requestedBinding.key)
+                        .commit()
+                    true
+                }
+                if (!committed) return@withLock cachedReading(prefs)
                 val current = PowerSample(sampledAt, odd)
-                val previous = history.filter { it.odd.isFinite() && sampledAt - it.time >= 15 * 60_000L }
-                    .maxByOrNull { it.time }
-                Store(ctx).addSample(odd)
-                prefs.edit()
-                    .putFloat("prev_odd", odd.toFloat()).putLong("last_sample", sampledAt)
-                    .putString("cached_detail", gson.toJson(detail)).putString("cached_binding", requestedBinding.key).apply()
                 checkWarnings(ctx, prefs, previous, current, history + current)
                 // 只有实际取得新读数才调整已有到期时间；重开页面复用缓存不会重排。
                 if (!background) schedule(ctx, afterQuery = true)
@@ -236,12 +256,16 @@ class PowerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             val channelBlocked = runCatching {
                 nm.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
             }.getOrDefault(false)
+            if (channelBlocked) {
+                logActivity("NOTICE", "POWER_WARNING", "DISABLED")
+                return false
+            }
             val pi = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             nm.notify(id, NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(pi).setAutoCancel(true).build())
-            logActivity("NOTICE", "POWER_WARNING", if (channelBlocked) "DISABLED" else "SUCCESS")
+            logActivity("NOTICE", "POWER_WARNING", "SUCCESS")
             return true
         }
 

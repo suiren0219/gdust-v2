@@ -186,7 +186,6 @@ object ClassDndAlarms {
         }
         if (!hasAccess) return
         val permissionRestored = p.getBoolean("permission_missing", false)
-        p.edit().remove("permission_missing").apply()
         runCatching {
             var owned = findRule(ctx)
             if (owned == null && (isEnabled(ctx) || manual != null)) {
@@ -226,7 +225,8 @@ object ClassDndAlarms {
                 if (active != null && p.getLong("active_start", 0) != active.startMillis) report(ctx, id, false)
                 report(ctx, id, active != null, userAction)
             }
-            p.edit().putLong("active_start", plan.active?.startMillis ?: 0)
+            p.edit().remove("permission_missing")
+                .putLong("active_start", plan.active?.startMillis ?: 0)
                 .putLong("active_end", plan.active?.endMillis ?: 0).remove("error").apply()
         }.onFailure {
             p.edit().remove("active_start").remove("active_end")

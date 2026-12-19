@@ -2,6 +2,7 @@ package com.menglimi.gdust.v2.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -181,7 +182,8 @@ private fun ScheduleCourseCard(data: WidgetData, lesson: CourseBlock, measure: W
     val active = ScheduleTimes.isOngoing(lesson, data.termStart, data.now)
     val times = scheduleTimes(data, lesson)
     val layout = scheduleCourseLayout(measure, lesson, times)
-    val background = if (active) fixedColor(WidgetStyle.accentSoft(isDark)) else itemColor(isDark)
+    val palette = widgetPalette()
+    val background = if (active) fixedColor(Color(palette.statusBg)) else itemColor(isDark)
     val modifier = GlanceModifier.fillMaxWidth().height(height.dp).background(background).cornerRadius(WidgetStyle.itemRadius)
     if (layout.stacked) {
         val timeHeight = measure.line(Type.label) * layout.timeLines

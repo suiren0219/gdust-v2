@@ -38,6 +38,7 @@ internal class GdustTimetablePack private constructor(
         val weeks: String,
     ) {
         fun fields() = setOf(name, teacher, room, sections, day, weeks)
+        fun structuralFields() = setOf(name, sections, day, weeks)
     }
 
     fun buildRequest(base: String, calendar: CalendarInfo): Request {
@@ -94,7 +95,8 @@ internal class GdustTimetablePack private constructor(
         sourceRows.asJsonArray.forEachIndexed { index, element ->
             require(element.isJsonObject) { "第 ${index + 1} 条课程不是对象" }
             val source = element.asJsonObject
-            if (requiredFields.any { scalarText(source.get(it)).isBlank() }) return@forEachIndexed
+            // 仅要求课名/节次/星期/周次非空；教师或教室为空（如网课/体育/实践课）与 ZfScheduleParser 保持一致予以保留。
+            if (row.structuralFields().any { scalarText(source.get(it)).isBlank() }) return@forEachIndexed
 
             val day = scalarInt(source.get(row.day), "第 ${index + 1} 条课程星期")
             val normalized = JsonObject().apply {
@@ -206,7 +208,10 @@ internal class GdustTimetablePack private constructor(
             require(predicates.filterNot(Char::isWhitespace) == expectedPredicates) {
                 "课表 rows 过滤表达式不受支持"
             }
-            require(predicateFields.toSet() == row.fields()) { "课表 rows 过滤字段与 row 映射不一致" }
+            val predicateSet = predicateFields.toSet()
+            require(predicateSet.all { it in row.fields() } && row.structuralFields().all { it in predicateSet }) {
+                "课表 rows 过滤字段与 row 映射不一致"
+            }
 
             val maxSections = timetable.get("maxSections")?.asString?.toIntOrNull()
                 ?: error("课表最大节次数无效")

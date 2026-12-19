@@ -2,11 +2,29 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="gdust_secure.xml" />
+        <exclude domain="sharedpref" path="gdust_cookies_secure.xml" />
+        <exclude domain="sharedpref" path="gdust_cookies.xml" />
+        <exclude domain="sharedpref" path="gdust_power.xml" />
+        <exclude domain="sharedpref" path="gdust_class_dnd.xml" />
+        <exclude domain="sharedpref" path="gdust_schedule_sync.xml" />
+        <exclude domain="sharedpref" path="gdust_chx_night_sync.xml" />
+        <exclude domain="sharedpref" path="gdust_lesson_notification_expiry.xml" />
+        <exclude domain="sharedpref" path="gdust_widget_refresh.xml" />
+        <exclude domain="sharedpref" path="campus_pack_cache.xml" />
         <exclude domain="file" path="app_wallpaper_image" />
         <exclude domain="file" path="app_wallpaper_image.bak" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="gdust_secure.xml" />
+        <exclude domain="sharedpref" path="gdust_cookies_secure.xml" />
+        <exclude domain="sharedpref" path="gdust_cookies.xml" />
+        <exclude domain="sharedpref" path="gdust_power.xml" />
+        <exclude domain="sharedpref" path="gdust_class_dnd.xml" />
+        <exclude domain="sharedpref" path="gdust_schedule_sync.xml" />
+        <exclude domain="sharedpref" path="gdust_chx_night_sync.xml" />
+        <exclude domain="sharedpref" path="gdust_lesson_notification_expiry.xml" />
+        <exclude domain="sharedpref" path="gdust_widget_refresh.xml" />
+        <exclude domain="sharedpref" path="campus_pack_cache.xml" />
         <exclude domain="file" path="app_wallpaper_image" />
         <exclude domain="file" path="app_wallpaper_image.bak" />
     </device-transfer>

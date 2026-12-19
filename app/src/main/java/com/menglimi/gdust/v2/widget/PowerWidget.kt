@@ -241,8 +241,9 @@ private fun PowerValue(content: PowerContent, metric: WidgetPresentation.Metric,
 
 @Composable
 private fun PowerStatusPill(content: PowerContent, pill: PowerPill, dark: Boolean) {
+    val palette = widgetPalette()
     Box(GlanceModifier.width(pill.width.dp)
-        .background(fixedColor(Color(WidgetStyle.statusBackground(dark, content.low))))
+        .background(fixedColor(Color(WidgetStyle.statusBackground(palette, content.low))))
         .cornerRadius(WidgetStyle.pillRadius).padding(horizontal = pill.padding.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center) {
         WText(pill.text, Type.caption.sp, true, if (content.low) dangerColor() else accentFg(dark), maxLines = pill.text.lines().size)

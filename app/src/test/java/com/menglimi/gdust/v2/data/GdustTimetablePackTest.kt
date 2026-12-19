@@ -64,6 +64,26 @@ class GdustTimetablePackTest {
     }
 
     @Test
+    fun timetableRowsPreserveCoursesWithBlankTeacherOrRoom() {
+        val blocks = pack.parseSchedule(
+            """{"kbList":[
+                {"kcmc":"线上通识课","xm":"","cdmc":"","jcs":"5-6节","xqj":"3","zcd":"1-2周"},
+                {"kcmc":"体育实践","xm":"王老师","cdmc":"","jcs":"7-8节","xqj":"4","zcd":"1周"},
+                {"kcmc":"","xm":"无效行","cdmc":"东区","jcs":"1-2节","xqj":"1","zcd":"1周"}
+            ]}""",
+            calendar,
+        )
+
+        assertEquals(3, blocks.size)
+        val online = blocks.filter { it.name == "线上通识课" }
+        assertEquals(listOf(1, 2), online.map { it.week })
+        assertTrue(online.all { it.teacher.isEmpty() && it.room.isEmpty() })
+        val pe = blocks.single { it.name == "体育实践" }
+        assertEquals("王老师", pe.teacher)
+        assertEquals("", pe.room)
+    }
+
+    @Test
     fun packAndScheduleRejectUnsupportedDataAndUrls() {
         val base = TeachingEndpoints.bases.first()
         val request = pack.buildRequest(base, calendar)

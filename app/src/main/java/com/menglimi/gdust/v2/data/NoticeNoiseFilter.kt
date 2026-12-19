@@ -2,10 +2,13 @@ package com.menglimi.gdust.v2.data
 
 import java.net.URI
 import java.text.Normalizer
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 
 /** 只做展示投影，原始公告与已读标识保持不变；明确办事与教学事项优先保留。 */
 internal object NoticeNoiseFilter {
+    private val SHANGHAI_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
     private val actionableTitle = Regex(
         "考试|考务|补考|缓考|测验|四六级|成绩|教学安排|选课|调课|停课|学籍|注册|" +
             "缴费|交费|收费|退费|学费|住宿费|奖学金|助学|资助|报到|报名|办理|申请|申报|" +
@@ -42,8 +45,10 @@ internal object NoticeNoiseFilter {
                 routineSafetyTitle.any { it.containsMatchIn(title) }) return@filter false
             if (source == NoticeSource.CAMPUS && !protectedTitle.containsMatchIn(title) &&
                 noiseTitle.any { it.containsMatchIn(title) }) return@filter false
-            // 同标题跨日期可能是重复提醒；只合并同日转载，日期未知单独一组。
-            val titleKey = title to if (notice.time > 0L) notice.time / 86_400_000L else 0L
+            // 同标题跨日期可能是重复提醒；按东八区（学校所在时区）合并同日转载，日期未知单独一组。
+            val titleKey = title to if (notice.time > 0L) {
+                Instant.ofEpochMilli(notice.time).atZone(SHANGHAI_ZONE).toLocalDate().toEpochDay()
+            } else 0L
             val url = articleUrl(notice.url)
             val duplicate = titleKey in titles || (url != null && url in urls)
             titles += titleKey

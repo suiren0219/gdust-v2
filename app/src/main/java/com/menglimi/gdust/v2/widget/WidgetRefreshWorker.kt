@@ -42,6 +42,8 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
 object WidgetRefreshScheduler {
     private const val WORK_NAME = "gdust_widget_cache_refresh"
     private const val BOUNDARY_TAG = "gdust_widget_boundary"
+    private const val PREFS_NAME = "gdust_widget_refresh"
+    private const val KEY_BOUNDARY_WORK = "boundary_work_name"
 
     /** 周期心跳保留；下一次课程边界按时间去重，运行中的任务不会取消自己。 */
     fun ensureScheduled(context: Context, timeChanged: Boolean = false) {
@@ -63,8 +65,15 @@ object WidgetRefreshScheduler {
             val next = WidgetRefreshPlanner.nextRefreshAt(
                 runCatching { store.loadBlocks().orEmpty() }.getOrDefault(emptyList()), termStart, now,
             ).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val workName = "${BOUNDARY_TAG}_$next"
+            val refreshPrefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prevName = refreshPrefs.getString(KEY_BOUNDARY_WORK, null)
+            if (prevName != null && prevName != workName) {
+                workManager.cancelUniqueWork(prevName)
+            }
+            refreshPrefs.edit().putString(KEY_BOUNDARY_WORK, workName).apply()
             workManager.enqueueUniqueWork(
-                "${BOUNDARY_TAG}_$next", ExistingWorkPolicy.KEEP,
+                workName, ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<WidgetRefreshWorker>()
                     .addTag(BOUNDARY_TAG)
                     .setInitialDelay((next - System.currentTimeMillis()).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
@@ -73,6 +82,7 @@ object WidgetRefreshScheduler {
         } else {
             workManager.cancelUniqueWork(WORK_NAME)
             workManager.cancelAllWorkByTag(BOUNDARY_TAG)
+            app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove(KEY_BOUNDARY_WORK).apply()
         }
     }
 }

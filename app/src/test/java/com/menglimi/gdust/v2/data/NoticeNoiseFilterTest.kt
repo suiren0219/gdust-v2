@@ -101,6 +101,21 @@ class NoticeNoiseFilterTest {
             NoticeNoiseFilter.project(raw, NoticeSource.PORTAL), NoticeSource.PORTAL))
     }
 
+    @Test fun sameDayDeduplicationUsesShanghaiTimeZoneRatherThanUtc() {
+        // 2026-09-01 07:30 CST (UTC 2026-08-31 23:30) 与 08:30 CST (UTC 2026-09-01 00:30) 属东八区同一天
+        val cstMorningEarly = java.time.ZonedDateTime.of(2026, 9, 1, 7, 30, 0, 0, java.time.ZoneId.of("Asia/Shanghai"))
+            .toInstant().toEpochMilli()
+        val cstMorningLater = java.time.ZonedDateTime.of(2026, 9, 1, 8, 30, 0, 0, java.time.ZoneId.of("Asia/Shanghai"))
+            .toInstant().toEpochMilli()
+        // 2026-09-02 00:30 CST 属东八区次日（尽管在 UTC 仍是 2026-09-01 16:30）
+        val cstNextDay = java.time.ZonedDateTime.of(2026, 9, 2, 0, 30, 0, 0, java.time.ZoneId.of("Asia/Shanghai"))
+            .toInstant().toEpochMilli()
+        val n1 = notice("关于补考安排的通知", cstMorningEarly).copy(url = "https://school.example/info/1/101.htm")
+        val n2 = notice("关于补考安排的通知", cstMorningLater).copy(url = "https://school.example/info/1/102.htm")
+        val n3 = notice("关于补考安排的通知", cstNextDay).copy(url = "https://school.example/info/1/103.htm")
+        assertEquals(listOf(n3, n2), NoticeNoiseFilter.project(listOf(n1, n2, n3), NoticeSource.PORTAL))
+    }
+
     private fun notice(title: String, time: Long = 1_000L) = Notice(
         title, "https://app.dingtalk.com/blackboard/h5/listNotice", "门户通知", null, time,
     )

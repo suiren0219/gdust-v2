@@ -5,9 +5,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import com.menglimi.gdust.v2.MainActivity
+import com.menglimi.gdust.v2.R
 import com.menglimi.gdust.v2.data.Store
 import com.menglimi.gdust.v2.ui.schedule.ScheduleTimes
 import org.json.JSONObject
@@ -305,8 +307,14 @@ object LessonReminderWorker {
                 })
             })
         }
+        val pics = Bundle().apply {
+            val smallIcon = Icon.createWithResource(ctx, R.mipmap.ic_launcher)
+            putParcelable("miui.focus.pic_small", smallIcon)
+            putParcelable("miui.focus.pic_small_dark", smallIcon)
+        }
         return Bundle().apply {
             putString("miui.focus.param", JSONObject().put("param_v2", paramV2).toString())
+            putBundle("miui.focus.pics", pics)
         }
     }
 

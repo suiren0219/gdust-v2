@@ -13,6 +13,9 @@ import androidx.core.app.NotificationCompat
 import com.menglimi.gdust.v2.App
 import com.menglimi.gdust.v2.BuildConfig
 import com.menglimi.gdust.v2.MainActivity
+import com.menglimi.gdust.v2.data.Store
+import java.security.SecureRandom
+import java.util.Base64
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,6 +67,7 @@ class LocalMcpService : Service() {
             var opened: LocalMcpServer? = null
             try {
                 if (!withContext(Dispatchers.IO) { store.localMcpEnabled }) { stopSelf(startId); return@launch }
+                withContext(Dispatchers.IO) { ensureToken(store) }
                 val tools = LocalMcpTools {
                     McpReadSnapshot(store.loadCalendar(), store.loadBlocks(), store.scheduleSource,
                         store.loadTodos(), store.termStartDate.ifBlank { store.loadCalendar()?.startDate.orEmpty() },
@@ -100,7 +104,23 @@ class LocalMcpService : Service() {
     companion object {
         private const val CHANNEL = "gdust_local_mcp"
         private const val ID = 0x4D43
+        private val random = SecureRandom()
         val url: String get() = "http://127.0.0.1:${BuildConfig.MCP_PORT}/mcp"
+
+        internal fun generateToken(): String {
+            val bytes = ByteArray(32)
+            random.nextBytes(bytes)
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        }
+
+        internal fun ensureToken(store: Store): String {
+            val existing = store.localMcpToken.trim()
+            if (existing.isNotEmpty()) return existing
+            val generated = generateToken()
+            store.localMcpToken = generated
+            return generated
+        }
+
         fun start(context: Context) {
             if (!BuildConfig.MCP_ENABLED) {
                 LocalMcpRuntime.state.value = McpRuntimeState(error = "此构建未启用本机 MCP 服务")

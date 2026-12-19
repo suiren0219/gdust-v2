@@ -94,8 +94,14 @@ class GdustApi internal constructor(private val http: OkHttpClient) {
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
+    private val gson = com.google.gson.Gson()
     private fun jsonObj(text: String) = JsonParser.parseString(text).asJsonObject
-    private fun str(v: Any?): String = "\"" + v.toString().replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    private fun portalUrl(pathSegments: String, vararg query: Pair<String, String>): String =
+        okhttp3.HttpUrl.Builder()
+            .scheme("https").host("portal.gdust.edu.cn")
+            .addPathSegments(pathSegments)
+            .apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }
+            .build().toString()
 
     private fun request(url: String, token: String? = null, postJson: String? = null, form: FormBody? = null,
         authentication: SchoolAuthenticationStage? = null): String {
@@ -162,7 +168,8 @@ class GdustApi internal constructor(private val http: OkHttpClient) {
     }
 
     suspend fun calendar(token: String, job: String): CalendarInfo = io {
-        val d = jsonObj(request("$PORTAL/smart-admin-api/app/zf/get_school_calendar?jobNumber=$job", token)).getAsJsonObject("data")
+        val url = portalUrl("smart-admin-api/app/zf/get_school_calendar", "jobNumber" to job)
+        val d = jsonObj(request(url, token)).getAsJsonObject("data")
         CalendarInfo(
             week = d.num("week") ?: 0, allWeek = d.num("allWeek") ?: 0,
             startDate = d.str("startTime").orEmpty(),
@@ -171,7 +178,11 @@ class GdustApi internal constructor(private val http: OkHttpClient) {
     }
 
     suspend fun lessons(token: String, job: String): List<Lesson> = io {
-        val d = jsonObj(request("$PORTAL/smart-admin-api/app/zf/get_student_course?jobNumber=$job&week=&year=&semester=", token)).getAsJsonObject("data")
+        val url = portalUrl(
+            "smart-admin-api/app/zf/get_student_course",
+            "jobNumber" to job, "week" to "", "year" to "", "semester" to "",
+        )
+        val d = jsonObj(request(url, token)).getAsJsonObject("data")
         val arr = d.getAsJsonArray("courseList") ?: return@io emptyList()
         arr.mapNotNull { e ->
             val o = e.asJsonObject
@@ -194,7 +205,8 @@ class GdustApi internal constructor(private val http: OkHttpClient) {
     }
 
     suspend fun notices(token: String, job: String): List<Notice> = io {
-        parsePortalNotices(request("$PORTAL/smart-admin-api/app/ding/get_announcement_items?jobNumber=$job", token))
+        val url = portalUrl("smart-admin-api/app/ding/get_announcement_items", "jobNumber" to job)
+        parsePortalNotices(request(url, token))
     }
 
     /** 教务处/官网新闻；门户通知继续使用 notices(token, job)。 */
@@ -212,8 +224,10 @@ class GdustApi internal constructor(private val http: OkHttpClient) {
     }
 
     suspend fun powerRooms(account: String, customerCode: Int): List<PowerRoom> = io {
-        val outer = jsonObj(powerPost("getbindroom", """{"cmd":"getbindroom","account":${str(account)}}""", customerCode))
-        val arr = jsonObj(outer.str("body").orEmpty()).getAsJsonArray("roomlist") ?: return@io emptyList()
+        val param = gson.toJson(linkedMapOf("cmd" to "getbindroom", "account" to account))
+        val outer = jsonObj(powerPost("getbindroom", param, customerCode))
+        val body = outer.str("body")?.takeIf { it.isNotBlank() } ?: return@io emptyList()
+        val arr = jsonObj(body).getAsJsonArray("roomlist") ?: return@io emptyList()
         arr.map { e ->
             val o = e.asJsonObject
             PowerRoom(
@@ -226,9 +240,16 @@ class GdustApi internal constructor(private val http: OkHttpClient) {
     /** 完整水电详情：剩余电量 + 今日/近7日/上月/累购（字段来自 -seed 插件 main.py 实测）。 */
     suspend fun powerDetail(account: String, customerCode: Int, roomVerify: String): PowerDetail = io {
         val ts = LocalDateTime.now().format(TS)
-        val param = """{"cmd":"h5_getstuindexpage","account":${str(account)},"roomverify":${str(roomVerify)},"timestamp":${str(ts)}}"""
+        val param = gson.toJson(linkedMapOf(
+            "cmd" to "h5_getstuindexpage",
+            "account" to account,
+            "roomverify" to roomVerify,
+            "timestamp" to ts,
+        ))
         val outer = jsonObj(powerPost("h5_getstuindexpage", param, customerCode))
-        val inner = jsonObj(outer.str("body").orEmpty())
+        val body = outer.str("body")?.takeIf { it.isNotBlank() }
+            ?: error("水电接口未返回有效数据，请稍后再试")
+        val inner = jsonObj(body)
         val mod = inner.getAsJsonArray("modlist")?.firstOrNull()?.asJsonObject
             ?: inner
         fun dbl(o: com.google.gson.JsonObject?, vararg keys: String): Double? {

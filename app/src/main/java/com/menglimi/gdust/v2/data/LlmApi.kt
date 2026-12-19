@@ -201,8 +201,11 @@ internal class LlmClient(baseClient: OkHttpClient) {
 
     private suspend fun <T> execute(request: Request, maxBytes: Long = MAX_LLM_RESPONSE_BYTES,
         timeoutSeconds: Long = 30, decode: (JsonObject) -> T): T = suspendCancellableCoroutine { continuation ->
-        val call = http.newCall(request)
-        call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
+        val client = if (timeoutSeconds == 30L) http else http.newBuilder()
+            .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .callTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .build()
+        val call = client.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {

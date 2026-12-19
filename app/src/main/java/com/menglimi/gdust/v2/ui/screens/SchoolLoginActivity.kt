@@ -650,7 +650,8 @@ class SchoolLoginActivity : ComponentActivity() {
                 throw cancelled
             } catch (error: Exception) {
                 if (validPage(probe)) {
-                    identityMismatch = error.message == "学校网页账号与当前账号不同，请先退出当前账号再登录。"
+                    identityMismatch = error is com.menglimi.gdust.v2.data.SchoolAccountMismatchException ||
+                        error.message == "学校网页账号与当前账号不同，请先退出当前账号再登录。"
                     failedProbe(if (error is AuthFailed) "${service.label}未接受当前登录，请重试学校认证。"
                         else if (identityMismatch) error.message.orEmpty()
                         else "${service.label}暂时无法验证，请重试当前服务。",

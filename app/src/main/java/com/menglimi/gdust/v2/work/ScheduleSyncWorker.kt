@@ -124,6 +124,11 @@ class ScheduleSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
             runCatching { AppActivityLog.failure(category, event, error) }
         }
 
+        /** 手动重登、登出或清除认证暂停标记时复位，避免下次真正失效不再提示。 */
+        internal fun clearAuthNotification(ctx: Context) {
+            preferences(ctx).edit().remove("auth_notified").apply()
+        }
+
         // 公共入口只向电量调度器委托；内部独立任务接口不再反调，避免 schedule/cancel 递归。
         fun schedule(ctx: Context) = PowerWorker.schedule(ctx)
 

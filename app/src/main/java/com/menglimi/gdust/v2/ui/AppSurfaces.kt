@@ -217,7 +217,7 @@ internal fun Modifier.appCardSurface(
                 padding = 0f
                 if (latestShaderEnabled.value && isRuntimeShaderEffectSupported()) {
                     runtimeShaderEffect(
-                        key = "GdustSoftGlassCard_${size.width.toInt()}x${size.height.toInt()}",
+                        key = "GdustSoftGlassCard",
                         shaderString = SOFT_GLASS_LIVE_SHADER,
                         uniformShaderName = "content",
                     ) {

@@ -265,7 +265,7 @@ object ChxWorkParser {
     fun parseMonthDayTime(text: String, nowMillis: Long): Long {
         val zone = java.time.ZoneId.systemDefault()
         val now = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone)
-        val full = Regex("""(\d{4})-(\d{1,2})-(\d{1,2})[ T］](\d{1,2}):(\d{2})""").find(text)
+        val full = Regex("""(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})""").find(text)
         if (full != null) {
             val (y, mo, d, h, mi) = full.destructured
             return runCatching {
