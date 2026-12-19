@@ -122,6 +122,54 @@ class TeachingSsoClient {
         throw IllegalStateException("教务课表读取失败：没有可用的教务入口。")
     }
 
+    /** 复用已持久化的 Cookie 与 JSON 适配包，直查教务周次校历并在默认同步时支持空课表回退。 */
+    internal suspend fun fetchTermWithCookies(
+        baseCalendar: CalendarInfo?,
+        explicitSemester: String?,
+        jar: CookieJar,
+        pack: GdustTimetablePack,
+        applyOverrides: (CalendarInfo) -> CalendarInfo = { it },
+    ): Pair<CalendarInfo, List<CourseBlock>> = withContext(Dispatchers.IO) {
+        var lastFailure: Throwable? = null
+        var lastAuthFailure: AuthFailed? = null
+        var hasSession = false
+        for (base in TeachingEndpoints.bases) {
+            val host = hostOf(base) ?: continue
+            if (!hasCookiesFor(jar, host)) continue
+            hasSession = true
+            val http = SessionHttpClient(
+                allowedUrl = { TeachingEndpoints.allowsScheduleRequest(base, it) },
+                checkSession = {},
+                cookieJar = jar,
+            )
+            val timetableClient = GdustJsonTimetableClient(pack, http::execute)
+            val result = runCatching {
+                timetableClient.syncTerm(
+                    base = base,
+                    baseCalendar = baseCalendar,
+                    explicitSemester = explicitSemester,
+                    allowFallback = explicitSemester == null,
+                    applyOverrides = applyOverrides,
+                )
+            }.onFailure { if (it is CancellationException) throw it }
+            if (result.isSuccess) {
+                val synced = result.getOrThrow()
+                return@withContext synced.calendar to synced.blocks
+            }
+            when (val failure = result.exceptionOrNull()) {
+                is AuthFailed -> lastAuthFailure = failure
+                null -> Unit
+                else -> lastFailure = failure
+            }
+        }
+        if (lastAuthFailure != null) throw lastAuthFailure
+        if (lastFailure != null) {
+            throw IllegalStateException("教务课表读取失败：${lastFailure.message?.take(80) ?: "请求失败"}", lastFailure)
+        }
+        if (!hasSession) throw AuthFailed(401, "教务会话已失效，请完成学校统一登录。")
+        throw IllegalStateException("教务课表读取失败：没有可用的教务入口。")
+    }
+
     /** 用网页登录（WebView）留下的 Cookie 拉课表；Cookie 只发给当初登录的那个域名。 */
     suspend fun fetchWithCookieHeader(
         calendar: CalendarInfo,

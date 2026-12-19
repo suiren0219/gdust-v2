@@ -25,14 +25,10 @@ internal fun teachingProbeRequest(
 ): okhttp3.Request? {
     if (!TeachingEndpoints.isLandingPage(pageUrl)) return null
     val base = TeachingEndpoints.baseForPage(pageUrl) ?: return null
-    val year = calendar?.year ?: (if (today.monthValue < 8) today.year - 1 else today.year).toString()
-    val semester = calendar?.semester ?: if (today.monthValue in 2..7) "12" else "3"
-    return okhttp3.Request.Builder().url("$base/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151")
-        .header("User-Agent", "Mozilla/5.0 (Linux; Android 13; K) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
-        .header("X-Requested-With", "XMLHttpRequest")
-        .post(okhttp3.FormBody.Builder().add("xnm", year).add("xqm", semester)
-            .add("kzlx", "ck").add("xsdm", "").add("kclbdm", "").build()).build()
+    val fallback = defaultTeachingTerm(today)
+    val year = calendar?.year?.takeIf { it.isNotBlank() } ?: fallback.year
+    val semester = calendar?.semester?.takeIf { it.isNotBlank() } ?: fallback.semester
+    return teachingScheduleRequest(base, year, semester)
 }
 
 /** 200/匿名 Cookie/落地 URL 均不足以认证；只认教务自身 kbList JSON，维护返回保持未知。 */
@@ -62,7 +58,7 @@ internal fun teachingSessionEvidence(response: SessionResponse): Boolean? {
     } catch (_: Exception) { null }
 }
 
-private fun teachingAuthCode(value: JsonElement, depth: Int = 0): Boolean {
+internal fun teachingAuthCode(value: JsonElement, depth: Int = 0): Boolean {
     if (depth > 4) return false
     if (value.isJsonPrimitive) return value.asString in setOf("401", "901")
     if (!value.isJsonObject) return false
@@ -73,12 +69,12 @@ private fun teachingAuthCode(value: JsonElement, depth: Int = 0): Boolean {
 }
 
 /** 相对登录地址限定在已知教务来源；绝对跳转仍须通过精确来源校验。 */
-private fun isTeachingLoginTarget(value: String): Boolean = TeachingEndpoints.bases.any { base ->
+internal fun isTeachingLoginTarget(value: String): Boolean = TeachingEndpoints.bases.any { base ->
     val target = "$base/".toHttpUrl().resolve(value)?.toString() ?: return@any false
     SchoolLoginWeb.isAuthenticationPage(target)
 }
 
-private fun isTeachingLoginHtml(body: String): Boolean {
+internal fun isTeachingLoginHtml(body: String): Boolean {
     if (!body.startsWith('<')) return false
     val document = Jsoup.parse(body)
     if (document.title().contains("统一身份认证") || document.select("input[type=password]").isNotEmpty()) return true
