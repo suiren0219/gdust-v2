@@ -18,6 +18,8 @@ class ZfScheduleParserTest {
         assertEquals(listOf(1, 3, 5, 7, 9), ZfScheduleParser.parseWeeks("1-9周（单）", 16))
         assertEquals(listOf(2, 4, 6, 8), ZfScheduleParser.parseWeeks("2-8周(双)", 16))
         assertEquals(listOf(1, 4, 9), ZfScheduleParser.parseWeeks("1，4，9周", 16))
+        assertEquals(listOf(1, 2, 3, 4), ZfScheduleParser.parseWeeks("1-4(周)", 16))
+        assertEquals(listOf(2, 3, 4), ZfScheduleParser.parseWeeks("{第2-4周}", 16))
     }
 
     @Test

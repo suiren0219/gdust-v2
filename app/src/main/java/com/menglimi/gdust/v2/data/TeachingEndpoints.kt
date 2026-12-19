@@ -39,13 +39,21 @@ internal object TeachingEndpoints {
             url.fragment == null && url.encodedPath in gradePaths.map { parsed.encodedPath.trimEnd('/') + it }
     }
 
-    fun allowsTimetableRequest(base: String, url: HttpUrl): Boolean {
+    fun allowsTimetableRequest(base: String, url: HttpUrl): Boolean =
+        allowsExactEndpoint(base, url, "/kbcx/xskbcx_cxXsgrkb.html", "gnmkdm=N2151")
+
+    fun allowsScheduleRequest(base: String, url: HttpUrl): Boolean =
+        allowsTimetableRequest(base, url) ||
+            allowsExactEndpoint(base, url, "/kbcx/xskbcx_cxXskbcxIndex.html", "gnmkdm=N2151") ||
+            allowsExactEndpoint(base, url, "/kbcx/xskbcxZccx_cxZcByXnxq.html", "gnmkdm=N2154")
+
+    private fun allowsExactEndpoint(base: String, url: HttpUrl, pathSuffix: String, query: String): Boolean {
         val normalizedBase = base.trimEnd('/')
         val knownBase = bases.firstOrNull { it.trimEnd('/') == normalizedBase }
             ?.toHttpUrlOrNull() ?: return false
-        val expectedPath = knownBase.encodedPath.trimEnd('/') + "/kbcx/xskbcx_cxXsgrkb.html"
+        val expectedPath = knownBase.encodedPath.trimEnd('/') + pathSuffix
         return sameOrigin(knownBase, url) && url.username.isEmpty() && url.password.isEmpty() &&
-            url.fragment == null && url.encodedPath == expectedPath && url.encodedQuery == "gnmkdm=N2151"
+            url.fragment == null && url.encodedPath == expectedPath && url.encodedQuery == query
     }
 
     private fun sameOrigin(a: HttpUrl, b: HttpUrl) = a.scheme == b.scheme && a.host == b.host && a.port == b.port
