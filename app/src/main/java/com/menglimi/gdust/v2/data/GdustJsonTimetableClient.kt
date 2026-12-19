@@ -1,5 +1,6 @@
 package com.menglimi.gdust.v2.data
 
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import okhttp3.Request
 
@@ -32,4 +33,19 @@ internal class GdustJsonTimetableClient(
         require(blocks.isNotEmpty()) { "教务功能包返回空课表" }
         return GdustJsonTimetableResult(calendar, blocks)
     }
+
+    /** 复用 JSON 适配包，同时直查教务周次校历并在默认同步遇空课表时自动回退候选学期。 */
+    suspend fun syncTerm(
+        base: String,
+        baseCalendar: CalendarInfo?,
+        explicitSemester: String? = null,
+        allowFallback: Boolean = explicitSemester == null,
+        applyOverrides: (CalendarInfo) -> CalendarInfo = { it },
+        today: () -> LocalDate = LocalDate::now,
+    ): GdustJsonTimetableResult = TeachingScheduleLoader(base, pack, sendRequest, today).load(
+        baseCalendar = baseCalendar,
+        explicitSemester = explicitSemester,
+        allowFallback = allowFallback,
+        applyOverrides = applyOverrides,
+    )
 }
