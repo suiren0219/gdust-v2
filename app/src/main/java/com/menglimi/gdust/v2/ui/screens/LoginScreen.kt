@@ -64,8 +64,10 @@ fun LoginScreen(
     val ds = LocalDs.current
     val scope = rememberCoroutineScope()
 
-    var account by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val rememberedCredentials = remember(repo) { repo.store.rememberedLegacyLogin() }
+    var account by remember(repo) { mutableStateOf(rememberedCredentials?.account.orEmpty()) }
+    var password by remember(repo) { mutableStateOf(rememberedCredentials?.password.orEmpty()) }
+    var rememberCredentials by remember(repo) { mutableStateOf(rememberedCredentials != null) }
     var error by remember { mutableStateOf("") }
     var showLegacy by remember { mutableStateOf(false) }
     val login = remember(repo, scope) {
@@ -119,6 +121,21 @@ fun LoginScreen(
                             SettingsField(account, { account = it }, "学号", KeyboardType.Number, enabled = !loginState.submitting)
                             SettingDivider()
                             SettingsField(password, { password = it }, "密码", visual = PasswordVisualTransformation(), enabled = !loginState.submitting)
+                            SettingsPreference(
+                                title = "记住账号和密码",
+                                subtitle = "登录成功后加密保存在本机；验证码仍需手动输入。退出登录时保留，关闭后立即清除。",
+                                switch = rememberCredentials,
+                                enabled = !loginState.submitting,
+                                onSwitch = { enabled ->
+                                    if (enabled) {
+                                        rememberCredentials = true
+                                    } else if (runCatching { repo.store.clearRememberedLegacyLogin() }.getOrDefault(false)) {
+                                        rememberCredentials = false
+                                    } else {
+                                        error = "无法清除已保存的登录信息，请重试。"
+                                    }
+                                },
+                            )
                             SettingDivider()
                             SettingsField(loginState.code, login::changeCode, "验证码",
                                 enabled = !loginState.submitting && !loginState.loadingCaptcha && captcha != null)
@@ -138,7 +155,19 @@ fun LoginScreen(
                             LoginActionButton(if (loginState.submitting) "正在登录…" else "账号登录并继续认证",
                                 enabled = captcha != null && loginState.canSubmit(account, password)) {
                                 error = ""
-                                login.submit(account, password, onLoggedIn)
+                                login.submit(account, password) {
+                                    val credentialsSaved = runCatching {
+                                        if (rememberCredentials) {
+                                            repo.store.saveRememberedLegacyLogin(account, password)
+                                        } else {
+                                            repo.store.clearRememberedLegacyLogin()
+                                        }
+                                    }.getOrDefault(false)
+                                    if (!credentialsSaved && rememberCredentials) {
+                                        error = "登录成功，但无法保存记住登录设置；下次登录时请重新输入。"
+                                    }
+                                    onLoggedIn()
+                                }
                             }
                         }
                     }
@@ -159,7 +188,7 @@ fun LoginScreen(
             }
 
             FootnoteText(
-                "认证直接在学校和学习通页面完成，密码不落盘。\n" +
+                "认证直接在学校和学习通页面完成。密码默认不保存；只有兼容登录勾选“记住账号和密码”后，才会以加密形式保存在本机。验证码仍需每次手动输入。\n" +
                     "已连接的服务保留在本机；部分服务暂不可用时，可以稍后继续连接。",
                 Modifier.padding(top = 20.dp),
             )

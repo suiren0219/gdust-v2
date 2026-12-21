@@ -416,7 +416,7 @@ fun ProfileScreen(repo: Repository, onBack: () -> Unit, offlinePreview: Boolean 
         SectionHeader("隐私")
         SettingsGroup {
             Text(
-                "所有数据只存本机加密存储：登录凭证、水电绑定、课表缓存。\n无自建服务器、无账号体系、无遥测；密码不落盘。",
+                "敏感登录凭证和水电绑定只存本机加密存储，课表缓存也仅保存在本机。\n无自建服务器、无账号体系、无遥测；密码默认不保存，只有兼容登录主动勾选记住后才会加密保存。",
                 fontSize = 13.sp, lineHeight = 19.sp, color = ds.sub,
                 modifier = Modifier.padding(AppUiTokens.CardPadding),
             )
