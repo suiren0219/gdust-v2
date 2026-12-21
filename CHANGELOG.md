@@ -2,9 +2,9 @@
 
 这里记录广科课程表主 Android 应用的正式版本变化。历史版本与附件见 [GitHub Releases](https://github.com/suiren0219/gdust-v2/releases)。
 
-## 20261221-220611（2026-12-21，待发布）
+## 20261221-220611（2026-12-21）
 
-版本码 `20261224`，适用于 Android 13 及以上。该版本正在走 PR、日期 tag、云端构建与本机正式签名流程。
+版本码 `20261224`，适用于 Android 13 及以上。[直接下载 APK](https://github.com/suiren0219/gdust-v2/releases/download/20261221-220611/gdust-v2-20261221-220611-release.apk) · [发布说明与验包附件](https://github.com/suiren0219/gdust-v2/releases/tag/20261221-220611)
 
 ### 性能与稳定性
 
@@ -14,8 +14,9 @@
 
 ### 验证与边界
 
-- 本地四并发执行双变体单元测试、学习通核心库测试和 `productionRelease` 构建：ProductionDebug／PreviewDebug 各 106 套／1046 项、ChaoxingCore 12 套／120 项，失败、错误与跳过均为 0；R8 与 `lintVitalProductionRelease` 通过。
-- 本轮暂未连接模拟器，未宣称设备帧率、真实校园网络耗时或正式签名包覆盖升级已验证；云端 Actions、签名摘要和 Release 附件待发布流程完成后补齐。
+- 精确 tag `20261221-220611`（合并提交 `fb32fae3c84791122fbace61f85ca2a064b634c2`）的 [Actions 构建 #50829757220](https://github.com/suiren0219/gdust-v2/actions/runs/50829757220) 成功，云端 `ProductionDebug` 与 `PreviewDebug` 各 106 套／1046 项、`ChaoxingCore` 12 套／120 项，失败、错误与跳过均为 0。
+- 云端 unsigned APK SHA-256 为 `9bd7f34f605b081b9437acf26eb07f6f91dcf21cdfa85f08603fc765ccc31447`；正式 APK 基于该产物在本机以原正式证书完成 16 KiB 页对齐与 APK v3 签名，证书 SHA-256 为 `317613d243be7e891195613c6858b1a98d8cece7a1b39ba63933822c36807d6d`。
+- 正式 APK SHA-256 为 `cbc5650dd963ce5e59389897dddc8579ce0e20c0c23d0cdf1732cef279d90a89`，签名前后 992 个非签名载荷文件内容一致。Release 已正式发布；本轮未对正式包做模拟器覆盖升级验收，真实校园网络耗时和设备帧率不在本次验证范围内。
 
 ## 20261221-153526（2026-12-21）
 

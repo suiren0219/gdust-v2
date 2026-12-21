@@ -2,16 +2,16 @@
 
 ## 当前维护记录（2026-12-21）
 
-### 同步与数据读取性能优化（本次 PR，候选版本 `20261221-220611` / `versionCode = 20261224`）
+### 同步与数据读取性能优化（PR #37 已合并，版本 `20261221-220611` / `versionCode = 20261224`）
 
-本次在 `main @ de8cd8e` 基线上整理主 App 的同步写入、待办读取与宿舍采样读取路径；当前仍处于 PR／候选版本阶段，合并提交、tag、云端 Actions 和正式签名信息待发布流程完成后补齐：
+本次在 `main @ de8cd8e` 基线上整理主 App 的同步写入、待办读取与宿舍采样读取路径，已随 PR #37 合入 `main @ fb32fae3c84791122fbace61f85ca2a064b634c2` 并发布 tag `20261221-220611`。
 - [Repository.kt](../app/src/main/java/com/menglimi/gdust/v2/data/Repository.kt) 的门户、教务前台与后台课表同步统一使用 `ScheduleSyncCoordinator` 串行区间；课表快照的阻塞 `SharedPreferences.commit()` 迁移到 `Dispatchers.IO`，并在提交前后复核 `SessionGuard` 会话代数，避免旧会话或门户迟到结果覆盖新课表。
 - [ScheduleSyncCoordinator.kt](../app/src/main/java/com/menglimi/gdust/v2/data/ScheduleSyncCoordinator.kt) 将写盘调度与会话保护抽成可测组件；新增 `ScheduleSyncCoordinatorTest` 覆盖过期会话拒写、指定 IO dispatcher 写盘和并发同步快照不重叠。
 - [TodoSnapshotCache.kt](../app/src/main/java/com/menglimi/gdust/v2/data/TodoSnapshotCache.kt) 按原始 JSON 复用已解码的待办只读快照，减少主 Scaffold、今日、AI 与待办页面对相同缓存的重复 Gson 解析；新增 `TodoSnapshotCacheTest` 覆盖相同 JSON 复用、变更失效和损坏 JSON 稳定回退。
 - [PowerScreen.kt](../app/src/main/java/com/menglimi/gdust/v2/ui/screens/PowerScreen.kt) 将采样 JSON 解码与排序移到 IO，并将激活、缓存监听与手动刷新合并到 `collectLatest` 读取流，旧读取在新请求到达时取消，不再在激活路径重复同步解析。
 - 构建工作流与 README 的 Gradle worker 上限由 1 提升为 4；仍保留 `--no-parallel`，避免共享 `chaoxing-core/build` 的项目级并行冲突。
 
-本地四并发验证已通过：`ProductionDebug` 与 `PreviewDebug` 各 **106 套／1046 项**、`ChaoxingCore` **12 套／120 项**，失败／错误／跳过均为 0；`:app:assembleProductionRelease`、R8 与 `lintVitalProductionRelease` 通过。已覆盖 JVM 专项 coordinator／待办缓存测试；本轮未连接设备，因此没有把宿舍页面帧率或真实校园网络耗时写成已验证结果。
+本地四并发验证已通过：`ProductionDebug` 与 `PreviewDebug` 各 **106 套／1046 项**、`ChaoxingCore` **12 套／120 项**，失败／错误／跳过均为 0；`:app:assembleProductionRelease`、R8 与 `lintVitalProductionRelease` 通过。精确 tag 的云端 [Actions #50829757220](https://github.com/suiren0219/gdust-v2/actions/runs/50829757220) 同样成功并生成 unsigned APK（SHA-256 `9bd7f34f605b081b9437acf26eb07f6f91dcf21cdfa85f08603fc765ccc31447`）。该产物已在本机完成原正式证书 APK v3 签名与 16 KiB 页对齐，正式 APK SHA-256 为 `cbc5650dd963ce5e59389897dddc8579ce0e20c0c23d0cdf1732cef279d90a89`，证书 SHA-256 为 `317613d243be7e891195613c6858b1a98d8cece7a1b39ba63933822c36807d6d`，签名前后 992 个非签名载荷文件内容一致，已发布 GitHub Release。本轮未对正式包做模拟器覆盖升级验收，因此没有把宿舍页面帧率、真实校园网络耗时或升级兼容写成已验证结果。
 
 ### 兼容登录可选“记住账号和密码”（PR #35 已合并，版本 `20261221-153526` / `versionCode = 20261223`）
 

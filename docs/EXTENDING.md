@@ -10,7 +10,7 @@ $gradle = Join-Path $env:GRADLE_HOME 'bin\gradle.bat'
 & $gradle :app:assembleProductionRelease
 ```
 
-- 构建配置与版本号见 [app/build.gradle.kts](../app/build.gradle.kts)。主包支持 Android 13（API 33）及以上；当前已公开发布的正式版本为 [`20261221-153526`](https://github.com/suiren0219/gdust-v2/releases/tag/20261221-153526)（`versionCode` `20261223`，tag 提交 `30c87502d439229f8311db4e3eed450fbfe2109f`，[Actions #50771982996](https://github.com/suiren0219/gdust-v2/actions/runs/50771982996) 云端双变体各 1041 项与核心库 120 项全通过，本机正式证书 16 KiB 对齐 v3 签名已完成）。用户可见变化见[更新日志](../CHANGELOG.md)。上一正式发布为 `20261218-180218` / `versionCode` `20261218`。
+- 构建配置与版本号见 [app/build.gradle.kts](../app/build.gradle.kts)。主包支持 Android 13（API 33）及以上；当前已公开发布的正式版本为 [`20261221-220611`](https://github.com/suiren0219/gdust-v2/releases/tag/20261221-220611)（`versionCode` `20261224`，tag 合并提交 `fb32fae3c84791122fbace61f85ca2a064b634c2`，[Actions #50829757220](https://github.com/suiren0219/gdust-v2/actions/runs/50829757220) 云端双变体各 1046 项与核心库 120 项全通过，本机正式证书 16 KiB 对齐 v3 签名已完成）。用户可见变化见[更新日志](../CHANGELOG.md)。上一正式发布为 `20261221-153526` / `versionCode` `20261223`。
 - 本次整合日志与可选学校维护、session 账号错配／429／generation 保护、首页静态文字底衬、12 份卡片统一源码／测试及 3 份公告降噪源码／测试；旧 20 个工作树无有效独立增量回迁。最终 App 双变体各 87 套／866 项、核心库 12 套／120 项零失败／错误／跳过（本地核心库任务为 FROM-CACHE），productionDebug／previewDebug／productionRelease 构建成功（9m59s）；限定模拟器已以 install-r 覆盖安装整合 productionDebug，COLD 启动成功（TotalTime 11025ms），设置目录可达，观察期间未出现自动认证弹窗。精确 tag 的 [Actions 构建 #48517909440](https://github.com/suiren0219/gdust-v2/actions/runs/48517909440) 成功，云端 App 双变体各 866 项及核心库 120 项失败／错误／跳过均为 0。正式 APK 使用该云端产物在本机以原证书签名，v3 与 16 KiB 页 ZIP 对齐检查通过，签名前后 950 个文件内容一致；正式包覆盖升级、COLD 启动（567ms）及首次安装时间保持已验证，设备、交付及 GitHub 回下载 APK 摘要一致。日志操作与开启提示完整 GUI、真实 CAS、已登录业务数据迁移、通知送达和完整视觉仍未验证，详情见[功能清单当前记录](FEATURES_AND_APIS.md#当前维护记录2026-12-10)。本地检查点的 `20261210-140500` 曾通过三种 APK 构建、App 双变体各 87 套／859 项及核心库 12 套／120 项 UP-TO-DATE 增量复核，并核对原证书、v3、ZIP 对齐与签名前后 950 个文件内容一致；该批未安装设备，不替代本次整合验证。更早 `20261210-125000` 的 831 项记录继续按历史保留。
 - 日志实现与纯 JVM 回归位于 `data/AppActivityLog.kt`、`data/ActivityLogSupport.kt` 及 `ActivityLogSupportTest.kt`；日志和开关放在 noBackup 私有目录，默认关闭，说明确认后开启，支持 SAF 导出与确认清空，preview 不安装主日志核心。学校门户／教务自动维护默认关闭，旧开启值须重新同意；自动路径只更新状态和日志，手动操作可接管，学习通、电量和通知各自规则保留。
 - `productionDebug` 包名带 `.mcptest` 后缀。APK 位于 `app/build/outputs/apk/production/debug/app-production-debug.apk`，单元测试报告位于 `app/build/reports/tests/testProductionDebugUnitTest/index.html`。
@@ -21,7 +21,7 @@ $gradle = Join-Path $env:GRADLE_HOME 'bin\gradle.bat'
 
 ### GitHub tag 打包
 
-[Android build 工作流](../.github/workflows/android.yml) 在 main 的 PR、main 推送、日期版本 tag（`20*-*`）及手动触发时运行。使用 JDK 21、Gradle 9.7.1、SDK API 37（安装包 `platforms;android-37.0`）和 Build Tools 36.0.0，执行学习通核心库与 productionDebug／previewDebug 单测并生成启用 R8 的 productionRelease。tag 必须与源码 `versionName` 完全一致。
+[Android build 工作流](../.github/workflows/android.yml) 在 main 的 PR、main 推送、日期版本 tag（`20*-*`）及手动触发时运行。使用 JDK 21、Gradle 9.7.1、SDK API 37（安装包 `platforms;android-37.0`）和 Build Tools 36.0.0，使用 `--max-workers=4 --no-parallel` 分两步执行学习通核心库与 productionDebug／previewDebug 单测、再生成启用 R8 的 productionRelease，以控制共享工程的内存峰值。tag 必须与源码 `versionName` 完全一致。
 
 云端不保存签名密钥，Actions artifact 提供 unsigned APK、SHA-256、版本元数据及绑定 commit／run 的 `build-info.json`。正式发布时下载精确 tag 对应的构建产物，在维护者本机使用原正式密钥进行 ZIP 对齐、签名与证书核对，确认包名、版本和升级兼容后再上传到该 tag 的 GitHub Release。不能把 unsigned APK 当作可安装的正式附件；本机固定候选 APK 也不能冒充 GitHub 编译的产物。
 
