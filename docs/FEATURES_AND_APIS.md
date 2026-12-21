@@ -7,8 +7,8 @@
 源码基线为 `main @ d48a3fd` 加本次整合中的改动：
 - `Store.loadSamples()` 经空值安全解码；缺失值、JSON `null`、损坏 JSON 回退为空列表，列表内空项跳过，避免 `PowerScreen` 对空引用排序崩溃。
 - 新增 `PowerSampleStorageTest` 覆盖缺失、空值、损坏 JSON 与空列表项。
-- 修复前在独立 Android 模拟器以 `samples = null` 复现 `NullPointerException`（`PowerScreen` 调用 `sortedWith`）；专项单测通过，修复版保留同一测试数据后打开宿舍电费页正常，进程存活且无 `AndroidRuntime` fatal。
-- 本地全量测试：`ProductionDebug` 与 `PreviewDebug` 各 **103 套／1039 项**，`ChaoxingCore` **12 套／120 项**，失败／错误／跳过均为 0；`:app:assembleProductionRelease`、R8 与 `lintVitalProductionRelease` 通过。独立模拟器修复前以 `samples = null` 复现 `NullPointerException`；修复版保留同一数据点开宿舍电费页正常，应用进程存活且无 `AndroidRuntime` fatal。Release APK 已本地构建，签名证书摘要与正式证书一致，16 KiB 对齐检查通过；还需在合并后按正式流程完成 v3 签名验包。PR 合并与发布附件仍待完成。
+- 独立 Android 模拟器修复前以 `samples = null` 复现 `NullPointerException`（`PowerScreen` 对空列表调用 `sortedWith`）；修复版保留同一数据后，宿舍电费页正常打开，应用进程存活且无 `AndroidRuntime` fatal。
+- 本地全量测试：`ProductionDebug` 与 `PreviewDebug` 各 **103 套／1039 项**，`ChaoxingCore` **12 套／120 项**，失败／错误／跳过均为 0；`:app:assembleProductionRelease`、R8 与 `lintVitalProductionRelease` 通过。新增 `PowerSampleStorageTest` 覆盖缺失值、顶层 `null`、损坏 JSON 与空列表项。Release APK 已本地构建，签名证书摘要与正式证书一致，16 KiB 对齐检查通过；还需在合并后按正式流程完成 v3 签名验包。PR 合并与发布附件仍待完成。
 
 ### 审计安全与稳定性加固，提升发版候选至 `20261220-030500`（`versionCode = 20261221`）
 
