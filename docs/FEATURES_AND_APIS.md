@@ -2,6 +2,17 @@
 
 ## 当前维护记录（2026-12-21）
 
+### 同步与数据读取性能优化（本次 PR，候选版本 `20261221-220611` / `versionCode = 20261224`）
+
+本次在 `main @ de8cd8e` 基线上整理主 App 的同步写入、待办读取与宿舍采样读取路径；当前仍处于 PR／候选版本阶段，合并提交、tag、云端 Actions 和正式签名信息待发布流程完成后补齐：
+- [Repository.kt](../app/src/main/java/com/menglimi/gdust/v2/data/Repository.kt) 的门户、教务前台与后台课表同步统一使用 `ScheduleSyncCoordinator` 串行区间；课表快照的阻塞 `SharedPreferences.commit()` 迁移到 `Dispatchers.IO`，并在提交前后复核 `SessionGuard` 会话代数，避免旧会话或门户迟到结果覆盖新课表。
+- [ScheduleSyncCoordinator.kt](../app/src/main/java/com/menglimi/gdust/v2/data/ScheduleSyncCoordinator.kt) 将写盘调度与会话保护抽成可测组件；新增 `ScheduleSyncCoordinatorTest` 覆盖过期会话拒写、指定 IO dispatcher 写盘和并发同步快照不重叠。
+- [TodoSnapshotCache.kt](../app/src/main/java/com/menglimi/gdust/v2/data/TodoSnapshotCache.kt) 按原始 JSON 复用已解码的待办只读快照，减少主 Scaffold、今日、AI 与待办页面对相同缓存的重复 Gson 解析；新增 `TodoSnapshotCacheTest` 覆盖相同 JSON 复用、变更失效和损坏 JSON 稳定回退。
+- [PowerScreen.kt](../app/src/main/java/com/menglimi/gdust/v2/ui/screens/PowerScreen.kt) 将采样 JSON 解码与排序移到 IO，并将激活、缓存监听与手动刷新合并到 `collectLatest` 读取流，旧读取在新请求到达时取消，不再在激活路径重复同步解析。
+- 构建工作流与 README 的 Gradle worker 上限由 1 提升为 4；仍保留 `--no-parallel`，避免共享 `chaoxing-core/build` 的项目级并行冲突。
+
+本地四并发验证已通过：`ProductionDebug` 与 `PreviewDebug` 各 **106 套／1046 项**、`ChaoxingCore` **12 套／120 项**，失败／错误／跳过均为 0；`:app:assembleProductionRelease`、R8 与 `lintVitalProductionRelease` 通过。已覆盖 JVM 专项 coordinator／待办缓存测试；本轮未连接设备，因此没有把宿舍页面帧率或真实校园网络耗时写成已验证结果。
+
 ### 兼容登录可选“记住账号和密码”（PR #35 已合并，版本 `20261221-153526` / `versionCode = 20261223`）
 
 源码基线为 PR #34 合并后的 `main`；已随 PR #35 合入并发布 tag `20261221-153526`（提交 `30c87502d439229f8311db4e3eed450fbfe2109f`）：

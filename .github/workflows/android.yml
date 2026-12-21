@@ -50,8 +50,10 @@ jobs:
           version = re.search(r'val vName = "([^"]+)"', source).group(1)
           assert os.environ['RELEASE_TAG'] == version, 'Tag must match versionName'
           PY
-      - name: Run both test variants and build release
-        run: gradle --no-daemon --max-workers=1 --no-parallel :chaoxing-core:test :app:testProductionDebugUnitTest :app:testPreviewDebugUnitTest :app:assembleProductionRelease
+      - name: Run both test variants
+        run: gradle --no-daemon --max-workers=4 --no-parallel :chaoxing-core:test :app:testProductionDebugUnitTest :app:testPreviewDebugUnitTest
+      - name: Build production release
+        run: gradle --no-daemon --max-workers=4 --no-parallel :app:assembleProductionRelease
       - name: Prepare unsigned build artifact
         run: |
           python3 -I - <<'PY'

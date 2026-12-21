@@ -2,6 +2,21 @@
 
 这里记录广科课程表主 Android 应用的正式版本变化。历史版本与附件见 [GitHub Releases](https://github.com/suiren0219/gdust-v2/releases)。
 
+## 20261221-220611（2026-12-21，待发布）
+
+版本码 `20261224`，适用于 Android 13 及以上。该版本正在走 PR、日期 tag、云端构建与本机正式签名流程。
+
+### 性能与稳定性
+
+- **课表同步写入串行化**：门户、教务前台和后台同步共用 `ScheduleSyncCoordinator`，课表快照写盘迁移到 IO，并保留会话代数保护，降低旧请求覆盖新课表和主线程 `commit()` 卡顿风险。
+- **待办与宿舍采样读取去重**：同一待办 JSON 在 `Store` 内复用解码快照；宿舍采样解码、排序迁移到 IO，激活、缓存监听与手动刷新通过可取消读取流合并，避免重复解析和旧结果回写。
+- **构建提速**：本地与 GitHub Actions 的 Gradle worker 上限提升到 4，同时保留项目级 `--no-parallel` 约束。
+
+### 验证与边界
+
+- 本地四并发执行双变体单元测试、学习通核心库测试和 `productionRelease` 构建：ProductionDebug／PreviewDebug 各 106 套／1046 项、ChaoxingCore 12 套／120 项，失败、错误与跳过均为 0；R8 与 `lintVitalProductionRelease` 通过。
+- 本轮暂未连接模拟器，未宣称设备帧率、真实校园网络耗时或正式签名包覆盖升级已验证；云端 Actions、签名摘要和 Release 附件待发布流程完成后补齐。
+
 ## 20261221-153526（2026-12-21）
 
 版本码 `20261223`，适用于 Android 13 及以上。[直接下载 APK](https://github.com/suiren0219/gdust-v2/releases/download/20261221-153526/gdust-v2-20261221-153526-release.apk) · [发布说明与验包附件](https://github.com/suiren0219/gdust-v2/releases/tag/20261221-153526)
