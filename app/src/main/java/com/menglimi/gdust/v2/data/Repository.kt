@@ -84,6 +84,14 @@ internal fun decodePowerSamples(json: String?, gson: Gson): List<Store.Sample> {
     }.getOrDefault(emptyList())
 }
 
+internal class RememberedLegacyLogin(val account: String, val password: String)
+
+internal fun decodeRememberedLegacyLogin(account: String?, password: String?): RememberedLegacyLogin? {
+    val normalizedAccount = account?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val savedPassword = password?.takeIf { it.isNotEmpty() } ?: return null
+    return RememberedLegacyLogin(normalizedAccount, savedPassword)
+}
+
 /**
  * 本机存储（v2）：凭据/会话/课表缓存/待办/设置全部只在本机。
  * 敏感项走 EncryptedSharedPreferences；课表/待办为非敏感缓存走普通 prefs。
@@ -166,6 +174,24 @@ class Store(context: Context) {
     var realName: String
         get() = "name".s
         set(v) { "name".s = v }
+
+    internal fun rememberedLegacyLogin(): RememberedLegacyLogin? = decodeRememberedLegacyLogin(
+        secure.getString("legacy_login_account", null),
+        secure.getString("legacy_login_password", null),
+    )
+
+    internal fun saveRememberedLegacyLogin(account: String, password: String): Boolean {
+        val credentials = decodeRememberedLegacyLogin(account, password) ?: return false
+        return secure.edit()
+            .putString("legacy_login_account", credentials.account)
+            .putString("legacy_login_password", credentials.password)
+            .commit()
+    }
+
+    internal fun clearRememberedLegacyLogin(): Boolean = secure.edit()
+        .remove("legacy_login_account")
+        .remove("legacy_login_password")
+        .commit()
 
     /** 仅保存来自已认证教务页面的生日月日；不保存出生年份，也不进入备份。 */
     val birthdayMonthDay: String
