@@ -2,24 +2,24 @@
 
 ## 当前维护记录（2026-12-21）
 
-### 兼容登录可选“记住账号和密码”（stacked 于 PR #34，版本 `20261221-153526` / `versionCode = 20261223`）
+### 兼容登录可选“记住账号和密码”（PR #35 已合并，版本 `20261221-153526` / `versionCode = 20261223`）
 
-源码基线为 `fix/dorm-tab-crash-20261221 @ 7c32032`（PR #34 头部）加本次改动；待 PR #34 合入后以其合并结果为准：
+源码基线为 PR #34 合并后的 `main`；已随 PR #35 合入并发布 tag `20261221-153526`（提交 `30c87502d439229f8311db4e3eed450fbfe2109f`）：
 - [Repository.kt](../app/src/main/java/com/menglimi/gdust/v2/data/Repository.kt) 的 `Store` 新增 `rememberedLegacyLogin()`、`saveRememberedLegacyLogin()`、`clearRememberedLegacyLogin()`，两个键存于既有 `gdust_secure`（EncryptedSharedPreferences）；解码只接受去空白后非空的账号与非空密码。
 - [LoginScreen.kt](../app/src/main/java/com/menglimi/gdust/v2/ui/screens/LoginScreen.kt) 兼容登录表单新增“记住账号和密码”开关：已保存时预填；仅登录成功后写入；关闭开关立即清除，清除失败给出提示。
 - [AppRoot.kt](../app/src/main/java/com/menglimi/gdust/v2/ui/AppRoot.kt)、[SettingSubPages.kt](../app/src/main/java/com/menglimi/gdust/v2/ui/screens/SettingSubPages.kt) 首次须知与“隐私”文案改为“默认不保存、主动勾选后才加密保存”，与实现一致。
 - 新增 `RememberedLegacyLoginTest`，覆盖账号去空白、密码原样保留及缺失值不生成凭据。
-- 本地验证：`ProductionDebug` 与 `PreviewDebug` 各 **104 套／1041 项**、`ChaoxingCore` **12 套／120 项**，失败／错误／跳过均为 0；`assembleProductionDebug` 与 `assemblePreviewDebug` 通过。尚未在设备上验证重进登录页预填、开关即时清除及 Keystore 重建后的丢失行为。
+- 本地验证：`ProductionDebug` 与 `PreviewDebug` 各 **104 套／1041 项**、`ChaoxingCore` **12 套／120 项**，失败／错误／跳过均为 0；`assembleProductionDebug` 与 `assemblePreviewDebug` 通过。tag `20261221-153526` 云端 [Actions #50771982996](https://github.com/suiren0219/gdust-v2/actions/runs/50771982996) 双变体各 104 套／1041 项、核心库 12 套／120 项全通过；正式包由该 tag 的 unsigned 产物经本机 16 KiB 对齐与 v3 签名后发布（APK SHA-256 `951a9a1378cf41477aaf71255eec9e8c8d4bdbd5846ee4ede3f9e5cf1518c1e2`）。尚未在设备上验证重进登录页预填、开关即时清除及 Keystore 重建后的丢失行为。
 
 边界：不提供验证码 OCR 或自动识别，验证码仍需每次手动输入，也不替代统一网页认证；密码不进入应用 JSON 备份，`gdust_secure` 已在系统备份排除规则中；退出登录保留已勾选凭据，只有关闭选项才清除；Keystore 损坏重建会一并清除；保存凭据不代表已登录，认证仍以服务端结果为准。课表同步与成绩查询沿用现有 `Repository.syncTermWithCookies()` / `Repository.grades()`，本次未改动。
 
 ### 宿舍电费页采样空值导致闪退修复，版本 `20261221-012044`（`versionCode = 20261222`）
 
-源码基线为 `main @ d48a3fd` 加本次整合中的改动：
+源码基线为 `main @ d48a3fd`，随 PR #34 合入并包含在 tag `20261221-153526`：
 - `Store.loadSamples()` 经空值安全解码；缺失值、JSON `null`、损坏 JSON 回退为空列表，列表内空项跳过，避免 `PowerScreen` 对空引用排序崩溃。
 - 新增 `PowerSampleStorageTest` 覆盖缺失、空值、损坏 JSON 与空列表项。
 - 独立 Android 模拟器修复前以 `samples = null` 复现 `NullPointerException`（`PowerScreen` 对空列表调用 `sortedWith`）；修复版保留同一数据后，宿舍电费页正常打开，应用进程存活且无 `AndroidRuntime` fatal。
-- 本地全量测试：`ProductionDebug` 与 `PreviewDebug` 各 **103 套／1039 项**，`ChaoxingCore` **12 套／120 项**，失败／错误／跳过均为 0；`:app:assembleProductionRelease`、R8 与 `lintVitalProductionRelease` 通过。新增 `PowerSampleStorageTest` 覆盖缺失值、顶层 `null`、损坏 JSON 与空列表项。Release APK 已本地构建，签名证书摘要与正式证书一致，16 KiB 对齐检查通过；还需在合并后按正式流程完成 v3 签名验包。PR 合并与发布附件仍待完成。
+- 本地全量测试：`ProductionDebug` 与 `PreviewDebug` 各 **103 套／1039 项**，`ChaoxingCore` **12 套／120 项**，失败／错误／跳过均为 0；`:app:assembleProductionRelease`、R8 与 `lintVitalProductionRelease` 通过。新增 `PowerSampleStorageTest` 覆盖缺失值、顶层 `null`、损坏 JSON 与空列表项。PR #34 已合并（合并提交 `e443b7e`）；tag `20261221-153526` 云端构建通过，正式包由该 tag 的 unsigned 产物（SHA-256 `4ecf71d6a4483f0c1c479b09de185a5b4da693f966a427de3dc7201f0df8be6c`）在本机完成 v3 签名与 16 KiB 对齐，签名前后 992 个载荷文件一致，已发布到 GitHub Release。
 
 ### 审计安全与稳定性加固，提升发版候选至 `20261220-030500`（`versionCode = 20261221`）
 
