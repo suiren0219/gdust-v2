@@ -2,6 +2,28 @@
 
 这里记录广科课程表主 Android 应用的正式版本变化。历史版本与附件见 [GitHub Releases](https://github.com/suiren0219/gdust-v2/releases)。
 
+## 20261221-153526（2026-12-21）
+
+版本码 `20261223`，适用于 Android 13 及以上。[直接下载 APK](https://github.com/suiren0219/gdust-v2/releases/download/20261221-153526/gdust-v2-20261221-153526-release.apk) · [发布说明与验包附件](https://github.com/suiren0219/gdust-v2/releases/tag/20261221-153526)
+
+### 修复
+
+- **宿舍电费页闪退（PR #34）**：本机电量采样缓存为 JSON `null` 或含空项时，点击电费 Tab 会因空引用排序崩溃。现改为容错解码：缺失、`null`、损坏 JSON 与空条目一律安全回退，页面正常显示。
+
+### 新增
+
+- **兼容登录可记住账号密码（PR #35）**：兼容登录新增“记住账号和密码”开关；登录成功后写入本机 Keystore 加密存储，下次进入自动预填；关闭开关立即清除，退出登录保留已勾选凭据。验证码仍需每次手动输入，不提供 OCR 或自动识别。
+
+### 验证与边界
+
+- 精确 tag `20261221-153526`（提交 `30c87502d439229f8311db4e3eed450fbfe2109f`）的 [Actions 构建 #50771982996](https://github.com/suiren0219/gdust-v2/actions/runs/50771982996) 成功，云端 `ProductionDebug` 与 `PreviewDebug` 各 104 套／1041 项、`ChaoxingCore` 12 套／120 项，失败、错误与跳过均为 0。
+- 正式 APK 来自该 tag 的云端 unsigned 产物（SHA-256 `4ecf71d6a4483f0c1c479b09de185a5b4da693f966a427de3dc7201f0df8be6c`），在本机以原正式证书完成 16 KiB 页对齐与 APK v3 签名，签名前后 992 个载荷文件内容完全一致。
+- 宿舍闪退修复曾在独立模拟器以 `samples = null` 复现并验证；本轮未对正式包做设备覆盖升级验收。保存的凭据不进入应用备份，Keystore 损坏重建时会一并清除。
+
+APK SHA-256：`951a9a1378cf41477aaf71255eec9e8c8d4bdbd5846ee4ede3f9e5cf1518c1e2`
+
+[完整变更：20261218-180218 → 20261221-153526](https://github.com/suiren0219/gdust-v2/compare/20261218-180218...20261221-153526)
+
 ## 20261218-180218（2026-12-18）
 
 版本码 `20261218`，适用于 Android 13 及以上。[直接下载 APK](https://github.com/suiren0219/gdust-v2/releases/download/20261218-180218/gdust-v2-20261218-180218-release.apk) · [发布说明与验包附件](https://github.com/suiren0219/gdust-v2/releases/tag/20261218-180218)
