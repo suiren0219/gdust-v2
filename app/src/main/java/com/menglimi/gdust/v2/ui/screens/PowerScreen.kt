@@ -79,7 +79,12 @@ import com.menglimi.gdust.v2.ui.NexioPageScaffold
 import com.menglimi.gdust.v2.ui.NexioTopBarGlassIconButton
 import com.menglimi.gdust.v2.work.PowerWorker
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -139,7 +144,8 @@ fun PowerScreen(repo: Repository, onOpenHistory: (() -> Unit)? = null) {
     var roomQueryAccount by remember { mutableStateOf("") }
     var roomQueryCode by remember { mutableStateOf(0) }
     var updatedAt by remember(store) { mutableStateOf(initialReading?.updatedAt) }
-    var samples by remember(store) { mutableStateOf(store.loadSamples().sortedBy { it.time }) }
+    var samples by remember(store) { mutableStateOf<List<com.menglimi.gdust.v2.data.Store.Sample>>(emptyList()) }
+    val sampleReloads = remember(store) { MutableStateFlow(0L) }
     var showHistory by remember { mutableStateOf(false) }
 
     fun syncFromStore() {
@@ -162,7 +168,6 @@ fun PowerScreen(repo: Repository, onOpenHistory: (() -> Unit)? = null) {
         val reading = PowerWorker.cachedReading(ctx)
         detail = reading?.detail
         updatedAt = reading?.updatedAt
-        samples = store.loadSamples().sortedBy { it.time }
     }
 
     fun refresh(force: Boolean = true) {
@@ -176,7 +181,7 @@ fun PowerScreen(repo: Repository, onOpenHistory: (() -> Unit)? = null) {
                     detail = result.detail
                     updatedAt = result.updatedAt
                 }
-                samples = store.loadSamples().sortedBy { it.time }
+                sampleReloads.update { it + 1 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -191,22 +196,24 @@ fun PowerScreen(repo: Repository, onOpenHistory: (() -> Unit)? = null) {
     DisposableEffect(store, ctx, active) {
         if (!active) return@DisposableEffect onDispose {}
         syncFromStore()
+        sampleReloads.update { it + 1 }
         val appCtx = ctx.applicationContext
         val cachePrefs = appCtx.getSharedPreferences("gdust_cache", Context.MODE_PRIVATE)
         val powerPrefs = appCtx.getSharedPreferences("gdust_power", Context.MODE_PRIVATE)
         val looper = runCatching { Looper.getMainLooper() }.getOrNull()
         val handler = looper?.let { Handler(it) }
         val refreshTask = Runnable { syncFromStore() }
-        fun scheduleSync() {
+        fun scheduleSync(loadSamples: Boolean = false) {
             if (handler == null || Looper.myLooper() == looper) {
                 refreshTask.run()
             } else {
                 handler.removeCallbacks(refreshTask)
                 handler.post(refreshTask)
             }
+            if (loadSamples) sampleReloads.update { it + 1 }
         }
         val cacheListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key in powerCacheWatchKeys) scheduleSync()
+            if (key == null || key in powerCacheWatchKeys) scheduleSync(key == null || key == "samples")
         }
         val powerListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == null || key in powerWorkerWatchKeys) scheduleSync()
@@ -220,12 +227,16 @@ fun PowerScreen(repo: Repository, onOpenHistory: (() -> Unit)? = null) {
         }
     }
 
+    LaunchedEffect(active, store) {
+        if (!active) return@LaunchedEffect
+        sampleReloads.collectLatest {
+            samples = withContext(Dispatchers.IO) { store.loadSamples().sortedBy { it.time } }
+        }
+    }
+
     LaunchedEffect(active) {
-        if (active) {
-            syncFromStore()
-            if (store.hasPowerBinding && store.powerQueryPreset != PowerQueryPreset.MANUAL) {
-                refresh(force = false)
-            }
+        if (active && store.hasPowerBinding && store.powerQueryPreset != PowerQueryPreset.MANUAL) {
+            refresh(force = false)
         }
     }
 

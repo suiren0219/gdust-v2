@@ -366,7 +366,12 @@ class Store(context: Context) {
         private val todoLock = Any()
     }
 
-    fun loadTodos(): List<Todo> = parseTodos(plain.getString("todos", "[]").orEmpty(), gson)
+    private val todoSnapshots = TodoSnapshotCache { parseTodos(it, gson) }
+
+    /** 页面监听共享解码结果；保留原始 JSON 检查，以感知其他 Store 的写入。 */
+    fun loadTodos(): List<Todo> = synchronized(todoLock) {
+        todoSnapshots.load(plain.getString("todos", "[]").orEmpty())
+    }
 
     fun updateTodos(transform: (List<Todo>) -> List<Todo>): List<Todo> = synchronized(todoLock) {
         val current = loadTodos()
@@ -1173,7 +1178,7 @@ class Repository(context: Context) {
     val chxSessionVersion = mutableChxSessionVersion.asStateFlow()
     @Volatile private var clearingChxSession = false
     private val authenticationMutex = Mutex()
-    private val scheduleSyncMutex = Mutex()
+    private val scheduleSync = ScheduleSyncCoordinator(sessionGuard)
     private val foregroundSessions = ForegroundSessionMaintenance()
     private val webCleanupMutex = Mutex()
     private val chxSessionMutex = Mutex()
@@ -1610,8 +1615,21 @@ class Repository(context: Context) {
         return automaticMaintenanceStatus()
     }
 
+    /** 快照写盘与附加状态检查在 IO 上的同一个会话临界区完成。 */
+    private suspend fun persistScheduleOnIo(
+        version: Long,
+        calendar: CalendarInfo,
+        blocks: List<CourseBlock>,
+        source: String,
+        syncedAt: Long,
+        beforeSave: () -> Unit = {},
+    ) = scheduleSync.persist(version) {
+        beforeSave()
+        store.saveSchedule(calendar, blocks, source, syncedAt)
+    }
+
     /** 每四小时用学校 SSO 维护会话并拉整学期；与前台/电量请求串行去重。 */
-    suspend fun syncTermSilentlyIfDue(): Pair<CalendarInfo, List<CourseBlock>>? = scheduleSyncMutex.withLock {
+    suspend fun syncTermSilentlyIfDue(): Pair<CalendarInfo, List<CourseBlock>>? = scheduleSync.withLock {
         val version = sessionGuard.current()
         val now = System.currentTimeMillis()
         val due = nextAutomaticSyncAt(now) ?: return@withLock null
@@ -1635,10 +1653,9 @@ class Repository(context: Context) {
             }
             throw error
         }
-        sessionGuard.withCurrent(version) {
+        persistScheduleOnIo(version, cal, blocks, "zf_term", System.currentTimeMillis()) {
             checkAutomaticSync(version)
             store.automaticSyncNeedsLogin = false
-            store.saveSchedule(cal, blocks, "zf_term", System.currentTimeMillis())
         }
         cal to blocks
     }
@@ -1793,7 +1810,7 @@ class Repository(context: Context) {
     }
 
     /** 手动同步先复用 Cookie；只有明确认证失效才静默恢复一次，不重放旧 ticket。 */
-    suspend fun syncTermWithCookies(semester: String? = null): Pair<CalendarInfo, List<CourseBlock>> = scheduleSyncMutex.withLock {
+    suspend fun syncTermWithCookies(semester: String? = null): Pair<CalendarInfo, List<CourseBlock>> = scheduleSync.withLock {
         val version = sessionGuard.current()
         val (cal, blocks) = try {
             readTermWithCookies(version, semester)
@@ -1802,9 +1819,8 @@ class Repository(context: Context) {
             readTermWithCookies(version, semester)
         }
         currentCoroutineContext().ensureActive()
-        sessionGuard.withCurrent(version) {
+        persistScheduleOnIo(version, cal, blocks, "zf_term", System.currentTimeMillis()) {
             store.automaticSyncNeedsLogin = false
-            store.saveSchedule(cal, blocks, "zf_term", System.currentTimeMillis())
         }
         cal to blocks
     }
@@ -1850,7 +1866,7 @@ class Repository(context: Context) {
      * 教务网页导入页：网页在统一登录 Activity（SchoolLoginActivity）里完成认证，回到 Compose 后走这里读，
      * 不再依赖页面内 JS fetch。
      */
-    suspend fun importTermWithWebSession(cal: CalendarInfo): List<CourseBlock> = scheduleSyncMutex.withLock {
+    suspend fun importTermWithWebSession(cal: CalendarInfo): List<CourseBlock> = scheduleSync.withLock {
         val version = sessionGuard.current()
         withServiceProbe(SchoolService.TEACHING, version, null) { generation ->
         val target = sessionGuard.withCurrent(version) { calendarForSync(cal) }
@@ -1864,9 +1880,7 @@ class Repository(context: Context) {
             throw e
         }
         currentCoroutineContext().ensureActive()
-        sessionGuard.withCurrent(version) {
-            store.saveSchedule(target, blocks, "zf_term", System.currentTimeMillis())
-        }
+        persistScheduleOnIo(version, target, blocks, "zf_term", System.currentTimeMillis())
         applyServicePatch(SchoolService.TEACHING, version, null, ServiceAuthStatus.VERIFIED, null,
             System.currentTimeMillis(), generation)
         blocks
@@ -2348,47 +2362,45 @@ class Repository(context: Context) {
     fun mobieAuthUrl(clientId: String) = api.mobieAuthUrl(clientId)
 
     /** 同步门户实际返回的课程；单周响应不能推断其他周。 */
-    suspend fun syncSchedule(): Pair<CalendarInfo, List<CourseBlock>> {
+    suspend fun syncSchedule(): Pair<CalendarInfo, List<CourseBlock>> = scheduleSync.withLock {
         val session = portalSession() ?: run {
             applyServicePatch(SchoolService.PORTAL, sessionVersion.value, null, ServiceAuthStatus.NOT_CONNECTED, null,
                 System.currentTimeMillis())
             error("请先登录学校门户")
         }
-        return withServiceProbe(SchoolService.PORTAL, session.version, null) { generation ->
-        val raw = try {
-            api.calendar(session.token, session.account)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (e: Exception) {
-            recordServiceFailure(SchoolService.PORTAL, session.version, null, e, generation)
-            throw e
-        }
-        val cal = sessionGuard.withCurrent(session.version) { calendarForSync(raw) }
-        // 已有真实学期课表时，门户快照不参与覆盖；更新应重新读取正方学期响应。
-        val imported = sessionGuard.withCurrent(session.version) {
-            if (store.schoolScheduleSource == "zf_term") requireNotNull(store.loadSchoolCalendar()) to store.loadSchoolBlocks()
-            else null
-        }
-        if (imported != null) {
+        withServiceProbe(SchoolService.PORTAL, session.version, null) { generation ->
+            val raw = try {
+                api.calendar(session.token, session.account)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                recordServiceFailure(SchoolService.PORTAL, session.version, null, e, generation)
+                throw e
+            }
+            val cal = sessionGuard.withCurrent(session.version) { calendarForSync(raw) }
+            // 已有真实学期课表时，门户快照不参与覆盖；更新应重新读取正方学期响应。
+            val imported = sessionGuard.withCurrent(session.version) {
+                if (store.schoolScheduleSource == "zf_term") requireNotNull(store.loadSchoolCalendar()) to store.loadSchoolBlocks()
+                else null
+            }
+            if (imported != null) {
+                applyServicePatch(SchoolService.PORTAL, session.version, null, ServiceAuthStatus.VERIFIED, null,
+                    System.currentTimeMillis(), generation)
+                return@withServiceProbe imported
+            }
+            val blocks = try {
+                mergeLessons(api.lessons(session.token, session.account))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                recordServiceFailure(SchoolService.PORTAL, session.version, null, e, generation)
+                throw e
+            }
+            currentCoroutineContext().ensureActive()
+            persistScheduleOnIo(session.version, cal, blocks, "portal_week", System.currentTimeMillis())
             applyServicePatch(SchoolService.PORTAL, session.version, null, ServiceAuthStatus.VERIFIED, null,
                 System.currentTimeMillis(), generation)
-            return@withServiceProbe imported
-        }
-        val blocks = try {
-            mergeLessons(api.lessons(session.token, session.account))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (e: Exception) {
-            recordServiceFailure(SchoolService.PORTAL, session.version, null, e, generation)
-            throw e
-        }
-        currentCoroutineContext().ensureActive()
-        sessionGuard.withCurrent(session.version) {
-            store.saveSchedule(cal, blocks, "portal_week")
-        }
-        applyServicePatch(SchoolService.PORTAL, session.version, null, ServiceAuthStatus.VERIFIED, null,
-            System.currentTimeMillis(), generation)
-        cal to blocks
+            cal to blocks
         }
     }
 

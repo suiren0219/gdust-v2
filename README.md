@@ -2,7 +2,7 @@
 
 面向广东科技学院学生的开源 Android 应用，提供课表、校园服务、宿舍电量和待办。项目由个人维护，与学校官方无关。学校信息以官网为准。[广东科技学院官网](https://www.gdust.edu.cn/)
 
-本仓库是 `gdust-v2` 的唯一主仓；当前已公开发布的最新正式版本为 `20261221-153526`（versionCode `20261223`）。精确 tag 云端构建 [Actions #50771982996](https://github.com/suiren0219/gdust-v2/actions/runs/50771982996) 成功（双 App 变体各 104 套／1041 项、核心库 12 套／120 项，0 失败／0 错误／0 跳过），正式签名 APK 已通过原证书 v3 签名、16 KiB ZIP 对齐并发布。最新主干已合入 PR #34（宿舍电费页采样空值闪退修复）与 PR #35（兼容登录可选加密记住账号密码），此前的 PR #33／#32／#31 与审计加固保留在历史记录中。`nexio/` 保留 Nexio 最新跨端独立子工程，`legacy/kedian/` 保留旧合体 App/CLI 形态；两者尚未统一数据，也不代表所有功能已迁入主 App。
+本仓库是 `gdust-v2` 的唯一主仓；当前已公开发布的最新正式版本仍为 `20261221-153526`（versionCode `20261223`）；本次性能与同步优化候选版本为 `20261221-220611`（versionCode `20261224`），待 PR、tag 云端构建与正式签名完成后更新发布链接。最新主干已合入 PR #34（宿舍电费页采样空值闪退修复）与 PR #35（兼容登录可选加密记住账号密码），此前的 PR #33／#32／#31 与审计加固保留在历史记录中。`nexio/` 保留 Nexio 最新跨端独立子工程，`legacy/kedian/` 保留旧合体 App/CLI 形态；两者尚未统一数据，也不代表所有功能已迁入主 App。
 
 ## 当前维护记录（2026-12-21）
 
@@ -53,7 +53,7 @@
 准备 JDK 21、Gradle 9.7.1 和 Android SDK 37。最低运行版本为 Android 13（API 33）。根 Android 工程未附带 Gradle Wrapper，请使用本机 Gradle。
 
 ```bash
-gradle --max-workers=1 --no-parallel :app:testProductionDebugUnitTest :app:testPreviewDebugUnitTest :app:assembleProductionDebug :app:assemblePreviewDebug
+gradle --max-workers=4 --no-parallel :app:testProductionDebugUnitTest :app:testPreviewDebugUnitTest :app:assembleProductionDebug :app:assemblePreviewDebug
 ```
 
 Debug APK 位于 `app/build/outputs/apk/production/debug/app-production-debug.apk`。构建环境、源码入口和验收方法见开发指南。[开发指南](docs/EXTENDING.md)
