@@ -77,6 +77,13 @@ internal fun automaticMaintenanceNeedsRepair(status: AutomaticMaintenanceStatus)
     }
 }
 
+internal fun decodePowerSamples(json: String?, gson: Gson): List<Store.Sample> {
+    val type = object : TypeToken<List<Store.Sample?>>() {}.type
+    return runCatching {
+        gson.fromJson<List<Store.Sample?>>(json ?: "[]", type).orEmpty().filterNotNull()
+    }.getOrDefault(emptyList())
+}
+
 /**
  * 本机存储（v2）：凭据/会话/课表缓存/待办/设置全部只在本机。
  * 敏感项走 EncryptedSharedPreferences；课表/待办为非敏感缓存走普通 prefs。
@@ -499,11 +506,7 @@ class Store(context: Context) {
     data class Sample(val time: Long, val odd: Double)
 
     /** 本机采样序列，供折线图与用量估计使用，保留最近 30 天。 */
-    fun loadSamples(): List<Sample> {
-        val t = object : TypeToken<List<Sample>>() {}.type
-        return runCatching { gson.fromJson<List<Sample>>(plain.getString("samples", "[]"), t) }
-            .getOrDefault(emptyList())
-    }
+    fun loadSamples(): List<Sample> = decodePowerSamples(plain.getString("samples", "[]"), gson)
 
     /** 同一采样桶保留最后一个值，兼容短间隔预设且不增加网络查询。 */
     fun addSample(odd: Double) {
