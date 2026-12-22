@@ -57,7 +57,7 @@ enum class AppThemeMode(val key: String, val label: String, val summary: String)
 
     companion object {
         fun fromKey(key: String?): AppThemeMode =
-            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: SYSTEM
+            entries.first { it.key == com.menglimi.gdust.v2.data.AppearanceStorageContract.themeMode(key) }
     }
 }
 

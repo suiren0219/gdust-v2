@@ -2,6 +2,22 @@
 
 这里记录广科课程表主 Android 应用的正式版本变化。历史版本与附件见 [GitHub Releases](https://github.com/suiren0219/gdust-v2/releases)。
 
+## 20261222-082824（2026-12-22，待发布）
+
+版本码 `20261225`，适用于 Android 13 及以上。该版本正在走 PR、日期 tag、云端构建与本机正式签名流程。
+
+### 数据边界与冷启动解析
+
+- **AI 与外观契约下沉**：AI 会话 JSON 编解码和归档校验迁移到 data 层；主题、材质、折射与课表文字颜色的备份键由稳定存储契约归一化，Repository 不再反向依赖 UI 类型。
+- **独立课表按需解析**：目录读取只处理元数据和当前选中的课表；未选中文档在切换时才解析，解析失败不会写入新的选择或覆盖原目录。
+- **课表时间逻辑归属 data**：课程分享、教务校历、系统日历和 Repository 共用 `SchoolScheduleClock`，避免数据层依赖 `ui.schedule`。
+
+### 验证与边界
+
+- 本地四并发执行双变体单元测试：ProductionDebug／PreviewDebug 各 107 套／1049 项、ChaoxingCore 12 套／120 项，失败、错误与跳过均为 0。
+- `:app:assembleProductionRelease` 通过，R8 与 `lintVitalProductionRelease` 通过。
+- 本轮未连接模拟器，未宣称设备冷启动、真实课表文件导入或真实校园网络行为已验证；云端 Actions、签名摘要和 Release 附件待发布流程完成后补齐。
+
 ## 20261221-220611（2026-12-21）
 
 版本码 `20261224`，适用于 Android 13 及以上。[直接下载 APK](https://github.com/suiren0219/gdust-v2/releases/download/20261221-220611/gdust-v2-20261221-220611-release.apk) · [发布说明与验包附件](https://github.com/suiren0219/gdust-v2/releases/tag/20261221-220611)

@@ -9,7 +9,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Parcel
 import android.provider.CalendarContract
-import com.menglimi.gdust.v2.ui.schedule.ScheduleTimes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -64,7 +63,7 @@ object CalendarScheduleSync {
                 require(reminderMinutes in 0..10080) { "提醒提前量应在 0 分钟到 7 天之间。" }
                 // 先完整规划，任何无效课表都不能导致旧日历被清空。
                 val zone = ZoneId.systemDefault()
-                val plan = planCalendarEvents(calendar, blocks, todos, ScheduleTimes.slots, zone)
+                val plan = planCalendarEvents(calendar, blocks, todos, SchoolScheduleClock.slots, zone)
                 val owner = context.packageName
                 val identity = calendarIdentity(owner)
                 check(identity.accountType == CalendarContract.ACCOUNT_TYPE_LOCAL)

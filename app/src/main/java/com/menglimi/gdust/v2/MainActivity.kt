@@ -19,6 +19,7 @@ import com.menglimi.gdust.v2.service.LocalMcpService
 import com.menglimi.gdust.v2.widget.LocalWidgetTodoId
 import com.menglimi.gdust.v2.widget.WidgetOpenRequest
 import com.menglimi.gdust.v2.widget.WidgetRefreshScheduler
+import com.menglimi.gdust.v2.data.AiChatLine
 import com.menglimi.gdust.v2.ui.AppRoot
 import com.menglimi.gdust.v2.ui.AppTheme
 import com.menglimi.gdust.v2.ui.rememberSchoolLoginHost
@@ -81,7 +82,7 @@ class MainActivity : ComponentActivity() {
             // 小部件打开本机内容可走 App 已有的预览模式，不要求教务会话仍然有效。
             val loggedIn = rememberSaveable { mutableStateOf(widgetRequest.value != null) }
             val checked = rememberSaveable { mutableStateOf(false) }
-            val aiMessages = androidx.compose.runtime.remember { mutableStateOf(emptyList<com.menglimi.gdust.v2.ui.screens.AiChatLine>()) }
+            val aiMessages = androidx.compose.runtime.remember { mutableStateOf(emptyList<AiChatLine>()) }
             val incomingFileState by fileOpen.state.collectAsState()
             val inspectionMode = LocalInspectionMode.current
             // 仅真实主入口恢复本机服务；离线预览 Activity 不经过此启动路径。

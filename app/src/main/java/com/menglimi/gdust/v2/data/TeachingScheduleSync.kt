@@ -2,7 +2,6 @@ package com.menglimi.gdust.v2.data
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.menglimi.gdust.v2.ui.schedule.ScheduleTimes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -153,7 +152,7 @@ internal fun parseTeachingCalendar(
         ?: return null
     val startDate = runCatching { LocalDate.parse(dateText) }.getOrNull() ?: return null
     if (startDate.dayOfWeek != DayOfWeek.MONDAY) return null
-    val currentWeek = ScheduleTimes.weekAt(startDate, today).coerceIn(1, totalWeeks)
+    val currentWeek = SchoolScheduleClock.weekAt(startDate, today).coerceIn(1, totalWeeks)
     return CalendarInfo(
         week = currentWeek,
         allWeek = totalWeeks,
