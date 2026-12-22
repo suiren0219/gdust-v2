@@ -2,16 +2,16 @@
 
 ## 当前维护记录（2026-12-22）
 
-### 数据边界与独立课表按需解析（本次 PR，候选版本 `20261222-082824` / `versionCode = 20261225`）
+### 数据边界与独立课表按需解析（PR #39 已合并，版本 `20261222-082824` / `versionCode = 20261225`）
 
-本次在 `main @ c3a31db` 基线上整理主 App 的数据层边界与独立课表冷启动解析路径；当前仍处于 PR／候选版本阶段，合并提交、tag、云端 Actions 和正式签名信息待发布流程完成后补齐：
+本次在 `main @ c3a31db` 基线上整理主 App 的数据层边界与独立课表冷启动解析路径，已随 PR #39 合入 `main @ 00555ac510b0653f8c1df07ac21d4260c43d7b9c` 并发布 tag `20261222-082824`。
 - [AiChatCodec.kt](../app/src/main/java/com/menglimi/gdust/v2/data/AiChatCodec.kt) 承担 AI 当前会话／历史会话 JSON 编解码、归档完整性校验和稳定消息模型；UI 只保留附件展示投影与历史页面交互，`Repository` 不再调用 `ui.screens` 校验函数。
 - [AppearanceStorageContract.kt](../app/src/main/java/com/menglimi/gdust/v2/data/AppearanceStorageContract.kt) 集中校验主题、材质、折射和课表文字颜色的持久化键；备份恢复不再把 UI enum 当作 data 层契约，未知值继续回退既有默认值。
 - [SchoolScheduleClock.kt](../app/src/main/java/com/menglimi/gdust/v2/data/SchoolScheduleClock.kt) 提供课表时间槽与周次计算；教务校历、课表分享、系统日历和 Repository 共用该 data 契约，移除 data → `ui.schedule` 依赖。
 - [ScheduleLibrary.kt](../app/src/main/java/com/menglimi/gdust/v2/data/ScheduleLibrary.kt) 的目录快照只读取版本、名称、来源、revision 和原始文档；只解析当前选中的课表，未选中课表在切换时按需解析并缓存，损坏的未选中文档不阻断目录展示，损坏的选中文档不会写入新的选择。
 - 新增 `ScheduleLibraryTest` 延迟解析、选中切换与损坏文档回归；新增 `AppearanceStorageContractTest` 覆盖未知键默认值；AI 既有历史和持久化测试改为直接使用 data codec。
 
-本地四并发验证已通过：`ProductionDebug` 与 `PreviewDebug` 各 **107 套／1049 项**、`ChaoxingCore` **12 套／120 项**，失败／错误／跳过均为 0；`:app:assembleProductionRelease`、R8 与 `lintVitalProductionRelease` 通过。本轮未连接设备，因此没有把独立课表冷启动耗时、真实文件导入或校园网络行为写成已验证结果。
+本地四并发验证已通过：`ProductionDebug` 与 `PreviewDebug` 各 **107 套／1049 项**、`ChaoxingCore` **12 套／120 项**，失败／错误／跳过均为 0；`:app:assembleProductionRelease`、R8 与 `lintVitalProductionRelease` 通过。精确 tag 的云端 [Actions #50940325830](https://github.com/suiren0219/gdust-v2/actions/runs/50940325830) 同样成功并生成 unsigned APK（SHA-256 `9516b284bd71b6682fd38df1663d63a5012a5b65a1eead634877befd73fc8d4f`）。该产物已在本机完成原正式证书 APK v3 签名与 16 KiB 页对齐，正式 APK SHA-256 为 `d97f14c3725cc214a202e234a6a02561c9002141480481201c6c93a8b8324eac`，证书 SHA-256 为 `317613d243be7e891195613c6858b1a98d8cece7a1b39ba63933822c36807d6d`，签名前后 992 个非签名载荷文件内容一致，已发布 GitHub Release。本轮未对正式包做模拟器覆盖升级验收，因此没有把独立课表冷启动耗时、真实文件导入或校园网络行为写成已验证结果。
 
 ### 同步与数据读取性能优化（PR #37 已合并，版本 `20261221-220611` / `versionCode = 20261224`）
 
