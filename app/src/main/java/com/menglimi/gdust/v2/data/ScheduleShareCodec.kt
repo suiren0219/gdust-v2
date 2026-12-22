@@ -4,7 +4,6 @@ import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.menglimi.gdust.v2.ui.schedule.ScheduleTimes
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -53,7 +52,7 @@ object ScheduleShareCodec {
         val timeMaps = periods.associateWith { period ->
             sectionPeriod.filterValues { it == period }.map { (section, _) ->
                 val relative = sectionRelative.getValue(section)
-                val slot = ScheduleTimes.slots.getOrNull(section - 1) ?: error("缺少第 $section 节的已验证作息时间")
+                val slot = SchoolScheduleClock.slots.getOrNull(section - 1) ?: error("缺少第 $section 节的已验证作息时间")
                 relative.toString() to "${slot.first}-${slot.second}"
             }.toMap()
         }
@@ -129,7 +128,7 @@ object ScheduleShareCodec {
             val map = times.getAsJsonObject(period) ?: error("作息时间段缺失")
             require(map.keySet() == sections.map { sectionRelative.getValue(it).toString() }.toSet()) { "作息节次不完整" }
             sections.forEach { section ->
-                val slot = ScheduleTimes.slots[section - 1]
+                val slot = SchoolScheduleClock.slots[section - 1]
                 require(McpJson.text(map, sectionRelative.getValue(section).toString(), 11) == "${slot.first}-${slot.second}") {
                     "该课表作息不同于广科；当前无法无损导入，请保留 JSON 使用原客户端"
                 }

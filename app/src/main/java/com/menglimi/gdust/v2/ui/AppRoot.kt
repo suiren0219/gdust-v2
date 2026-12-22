@@ -23,6 +23,9 @@ import com.menglimi.gdust.v2.data.CalendarSyncResult
 import com.menglimi.gdust.v2.data.FileImportPlan
 import com.menglimi.gdust.v2.data.FileImportPreview
 import com.menglimi.gdust.v2.data.IncomingFile
+import com.menglimi.gdust.v2.data.AiChatLine
+import com.menglimi.gdust.v2.data.encodeAiChat
+import com.menglimi.gdust.v2.data.restoreAiChat
 import com.menglimi.gdust.v2.data.inspectImportFile
 import com.menglimi.gdust.v2.data.mergeCalendarTodos
 import com.menglimi.gdust.v2.ui.screens.FileImportDialog
@@ -62,7 +65,6 @@ import com.menglimi.gdust.v2.ui.screens.ChxEntryScreen
 import com.menglimi.gdust.v2.ui.screens.ChxCoursesScreen
 import com.menglimi.gdust.v2.ui.screens.ChxWebActivity
 import com.menglimi.gdust.v2.ui.screens.GradesScreen
-import com.menglimi.gdust.v2.ui.screens.AiChatLine
 import com.menglimi.gdust.v2.ui.screens.AiChatScreen
 import com.menglimi.gdust.v2.ui.screens.AiServiceSettingsScreen
 import com.menglimi.gdust.v2.data.NoticeFeed
@@ -161,7 +163,7 @@ fun AppRoot(
         val expectedAccount = chatAccount
         val expectedVersion = sessionVersion
         return@remember { updated ->
-            val encoded = com.menglimi.gdust.v2.ui.screens.encodeAiChat(updated)
+            val encoded = encodeAiChat(updated)
             if (repo.enqueueAiChatSave(expectedVersion, expectedAccount, encoded)) {
                 aiMessagesState = updated
                 aiMessages.value = updated
@@ -691,7 +693,7 @@ fun AppRoot(
                 hasPortalOrTicket = repo.store.hasSession || repo.store.casTicket.isNotBlank(),
                 hasChx = repo.store.hasChxSession,
             )
-            val chat = com.menglimi.gdust.v2.ui.screens.restoreAiChat(repo.store.loadAiChatJson())
+            val chat = restoreAiChat(repo.store.loadAiChatJson())
             sec to chat
         }
         val previousJob = accountSnapshot.jobNumber
@@ -723,7 +725,7 @@ fun AppRoot(
                 hasChx = repo.store.hasChxSession,
             )
             val chat = if (sec.jobNumber != previousJob) {
-                com.menglimi.gdust.v2.ui.screens.restoreAiChat(repo.store.loadAiChatJson())
+                restoreAiChat(repo.store.loadAiChatJson())
             } else null
             sec to chat
         }
@@ -752,7 +754,7 @@ fun AppRoot(
                 hasChx = repo.store.hasChxSession,
             )
             val teaching = repo.store.loadWebImportPage().isNotBlank() || repo.hasTeachingSession()
-            val chat = com.menglimi.gdust.v2.ui.screens.restoreAiChat(repo.store.loadAiChatJson())
+            val chat = restoreAiChat(repo.store.loadAiChatJson())
             Triple(sec, teaching, chat)
         }
         val previousJob = accountSnapshot.jobNumber

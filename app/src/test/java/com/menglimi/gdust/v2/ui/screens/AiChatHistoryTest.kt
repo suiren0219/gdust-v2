@@ -1,6 +1,19 @@
 package com.menglimi.gdust.v2.ui.screens
 
 import com.google.gson.JsonParser
+import com.menglimi.gdust.v2.data.AiChatLine
+import com.menglimi.gdust.v2.data.AiChatSession
+import com.menglimi.gdust.v2.data.MAX_AI_CHAT_HISTORY_CHARS
+import com.menglimi.gdust.v2.data.MAX_AI_CHAT_SESSIONS
+import com.menglimi.gdust.v2.data.archiveAiChatSession
+import com.menglimi.gdust.v2.data.archiveCurrentAiChat
+import com.menglimi.gdust.v2.data.encodeAiChat
+import com.menglimi.gdust.v2.data.encodeAiChatSessions
+import com.menglimi.gdust.v2.data.isValidAiChatArchive
+import com.menglimi.gdust.v2.data.isValidAiChatHistory
+import com.menglimi.gdust.v2.data.isValidAiChatJson
+import com.menglimi.gdust.v2.data.restoreAiChat
+import com.menglimi.gdust.v2.data.restoreAiChatSessions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

@@ -5,28 +5,17 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.menglimi.gdust.v2.data.CourseBlock
+import com.menglimi.gdust.v2.data.SchoolScheduleClock
 import com.menglimi.gdust.v2.ui.AppMaterialStyle
 import com.menglimi.gdust.v2.ui.CardTextColorMode
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 
 /** 广科作息（第 1 节 08:30 起，共 10 节；额外节次保留刻度，不编造时间）。 */
 object ScheduleTimes {
-    val slots = listOf(
-        "08:30" to "09:15",
-        "09:20" to "10:05",
-        "10:25" to "11:10",
-        "11:15" to "12:00",
-        "14:40" to "15:25",
-        "15:30" to "16:15",
-        "16:30" to "17:15",
-        "17:20" to "18:05",
-        "19:30" to "20:15",
-        "20:20" to "21:05",
-    )
+    val slots = SchoolScheduleClock.slots
     const val TOTAL_SECTIONS = 12
     val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
     private val times = slots.map { (start, end) -> LocalTime.parse(start) to LocalTime.parse(end) }
@@ -73,8 +62,7 @@ object ScheduleTimes {
     fun dateAt(termStart: LocalDate?, week: Int, day: Int): LocalDate? =
         if (week > 0 && day in 1..7) termStart?.plusDays((week - 1L) * 7 + day - 1L) else null
 
-    fun weekAt(termStart: LocalDate, date: LocalDate): Int =
-        Math.floorDiv(ChronoUnit.DAYS.between(termStart, date), 7L).toInt() + 1
+    fun weekAt(termStart: LocalDate, date: LocalDate): Int = SchoolScheduleClock.weekAt(termStart, date)
 
     /** 实际排课日期优先；只有未提供日期时才使用校历。 */
     fun lessonDate(block: CourseBlock, termStart: LocalDate?): LocalDate? =

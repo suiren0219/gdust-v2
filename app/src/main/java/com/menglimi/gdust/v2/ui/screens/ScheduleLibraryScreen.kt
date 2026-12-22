@@ -229,7 +229,7 @@ private fun IndependentScheduleRow(
     Column {
         ScheduleSelectionRow(
             item.name,
-            "${item.schedule.courseCount} 门课程 · ${item.origin.label}${if (item.revision > 0) " · 云端 v${item.revision}" else ""}${item.schedule.remarks.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()}",
+            "${item.origin.label}${if (item.revision > 0) " · 云端 v${item.revision}" else ""}",
             selected = selected,
             enabled = enabled,
             onSelect = onSelect,

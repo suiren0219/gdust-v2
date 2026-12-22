@@ -141,6 +141,55 @@ class ScheduleLibraryTest {
         }
     }
 
+    @Test fun catalogSnapshotParsesOnlySelectedScheduleAndCachesItsParsedValue() {
+        val firstId = "first"
+        val secondId = "second"
+        var stored: String? = catalog(
+            firstId,
+            Triple(firstId, "第一张", document("第一张")),
+            Triple(secondId, "第二张", document("第二张")),
+        )
+        var parses = 0
+        var writes = 0
+        val library = ScheduleLibrary(
+            read = { stored },
+            write = { stored = it; writes++ },
+            parseSchedule = { parses++; ScheduleShareCodec.parse(it) },
+        )
+
+        val snapshot = library.snapshot()
+        assertEquals(1, parses)
+        assertEquals(listOf(firstId, secondId), snapshot.schedules.map { it.id })
+        assertEquals("第一张", snapshot.schedules.first().schedule.name)
+        assertEquals(1, parses)
+        assertEquals("第一张", snapshot.schedules.first().schedule.name)
+        assertEquals(1, parses)
+
+        library.select(secondId)
+        assertEquals(2, parses)
+        assertEquals(1, writes)
+        assertEquals(secondId, library.snapshot().selectedId)
+        assertEquals(2, parses)
+    }
+
+    @Test fun corruptUnselectedScheduleIsRejectedOnSelectionWithoutChangingCatalog() {
+        val badId = "corrupt"
+        var stored: String? = catalog(
+            ScheduleCatalog.SCHOOL,
+            Triple(badId, "损坏课表", "not-json"),
+            Triple("valid", "有效课表", document("有效课表")),
+        )
+        val before = stored
+        var writes = 0
+        val library = ScheduleLibrary({ stored }, { stored = it; writes++ })
+
+        assertEquals(ScheduleCatalog.SCHOOL, library.snapshot().selectedId)
+        assertThrows(Exception::class.java) { library.select(badId) }
+
+        assertEquals(before, stored)
+        assertEquals(0, writes)
+    }
+
     @Test fun selectedWeeksTakePrecedenceAndOriginalMetadataSurvives() {
         val root = JsonParser.parseString(document()).asJsonObject
         val course = root.getAsJsonArray("courses")[0].asJsonObject
@@ -154,6 +203,24 @@ class ScheduleLibraryTest {
         course.addProperty("startSection", 1.5)
         assertThrows(IllegalArgumentException::class.java) { ScheduleShareCodec.parse(root.toString()) }
     }
+
+    private fun catalog(selectedId: String, vararg schedules: Triple<String, String, String>): String =
+        com.google.gson.JsonObject().apply {
+            addProperty("version", 1)
+            addProperty("selectedId", selectedId)
+            add("schedules", com.google.gson.JsonArray().apply {
+                schedules.forEach { (id, name, document) ->
+                    add(com.google.gson.JsonObject().apply {
+                        addProperty("id", id)
+                        addProperty("name", name)
+                        addProperty("revision", 0)
+                        addProperty("savedAt", 1)
+                        addProperty("document", document)
+                        addProperty("origin", IndependentScheduleOrigin.LOCAL.name)
+                    })
+                }
+            })
+        }.toString()
 
     private fun document(name: String = "Synthetic") = ScheduleShareCodec.export(CalendarInfo(1, 4, "2026-09-07", "2026", "1"),
         listOf(CourseBlock(1, 1, 1, 1, "Synthetic", "Room", "Teacher", "2026-09-07")), name)

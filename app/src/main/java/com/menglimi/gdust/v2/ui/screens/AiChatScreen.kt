@@ -65,8 +65,13 @@ import com.haooz.nexioui.overscroll.overScrollVertical
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.text.NexioText as Text
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import com.menglimi.gdust.v2.data.AiChatLine
 import com.menglimi.gdust.v2.data.AiChatMessage
+import com.menglimi.gdust.v2.data.AiChatSession
 import com.menglimi.gdust.v2.data.CalendarInfo
+import com.menglimi.gdust.v2.data.archiveCurrentAiChat
+import com.menglimi.gdust.v2.data.restoreAiChat
+import com.menglimi.gdust.v2.data.restoreAiChatSessions
 import com.menglimi.gdust.v2.data.CourseBlock
 import com.menglimi.gdust.v2.data.Repository
 import com.menglimi.gdust.v2.data.LlmException
@@ -91,9 +96,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-/** Conversation rows are kept by AppRoot so changing tabs doesn't erase the current chat. */
-data class AiChatLine(val id: Long, val role: String, val content: String)
 
 private data class PendingAiRequest(
     val conversation: List<AiChatLine>,

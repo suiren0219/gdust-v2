@@ -8,21 +8,34 @@ internal enum class IndependentScheduleOrigin(val label: String) {
     LOCAL("本地新建"), CLOUD_IMPORT("个人云导入"), FILE_IMPORT("文件导入"),
 }
 
-internal data class IndependentSchedule(
+internal class IndependentSchedule(
     val id: String,
     val name: String,
     val revision: Long,
     val savedAt: Long,
-    val schedule: ScheduleShareCodec.ParsedSchedule,
+    private val document: String,
     val origin: IndependentScheduleOrigin = IndependentScheduleOrigin.CLOUD_IMPORT,
-)
+    private val parseSchedule: (String) -> ScheduleShareCodec.ParsedSchedule = ScheduleShareCodec::parse,
+    initialSchedule: ScheduleShareCodec.ParsedSchedule? = null,
+) {
+    val schedule: ScheduleShareCodec.ParsedSchedule by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        (initialSchedule ?: parseSchedule(document)).also { require(it.name == name) { "独立课表名称与内容不一致" } }
+    }
+
+    internal fun rawDocument(): String = document
+}
+
 internal data class ScheduleCatalog(val selectedId: String = SCHOOL, val schedules: List<IndependentSchedule> = emptyList()) {
     val selected: IndependentSchedule? get() = schedules.firstOrNull { it.id == selectedId }
     companion object { const val SCHOOL = "school" }
 }
 
 /** 单条原子写入：课程、作息/学期 JSON 与选中 id 一起保存；绝不写学校缓存键。 */
-internal class ScheduleLibrary(private val read: () -> String?, private val write: (String) -> Unit) {
+internal class ScheduleLibrary(
+    private val read: () -> String?,
+    private val write: (String) -> Unit,
+    private val parseSchedule: (String) -> ScheduleShareCodec.ParsedSchedule = ScheduleShareCodec::parse,
+) {
     private var cachedText: String? = null
     private var cachedCatalog: ScheduleCatalog? = null
 
@@ -45,8 +58,9 @@ internal class ScheduleLibrary(private val read: () -> String?, private val writ
             val name = McpJson.text(row, "name", MAX_NAME_LENGTH).trim()
                 .also { require(it.isNotEmpty()) { "课表名称无效" } }
             val revision = McpJson.long(row, "revision").also { require(it >= 0) { "课表版本无效" } }
-            IndependentSchedule(id, name, revision, McpJson.long(row, "savedAt"),
-                ScheduleShareCodec.parse(McpJson.text(row, "document", MAX_DOCUMENT_BYTES)), origin)
+            val document = McpJson.text(row, "document", MAX_DOCUMENT_BYTES)
+                .also { require(it.toByteArray().size <= MAX_DOCUMENT_BYTES) { "独立课表大小超限" } }
+            IndependentSchedule(id, name, revision, McpJson.long(row, "savedAt"), document, origin, parseSchedule)
         }
         require(schedules.map { it.id }.distinct().size == schedules.size)
         require(schedules.none { it.name == "学校课表" } && schedules.map { it.name }.distinct().size == schedules.size) {
@@ -54,7 +68,11 @@ internal class ScheduleLibrary(private val read: () -> String?, private val writ
         }
         val selected = McpJson.text(root, "selectedId", 80)
         require(selected == ScheduleCatalog.SCHOOL || schedules.any { it.id == selected })
-        ScheduleCatalog(selected, schedules).also { cachedText = text; cachedCatalog = it }
+        ScheduleCatalog(selected, schedules).also {
+            it.selected?.schedule
+            cachedText = text
+            cachedCatalog = it
+        }
     }
 
     fun import(
@@ -73,7 +91,10 @@ internal class ScheduleLibrary(private val read: () -> String?, private val writ
         val renamed = if (name == parsed.name) parsed else ScheduleShareCodec.parse(
             ScheduleShareCodec.withMetadata(parsed.document, name, parsed.remarks),
         )
-        val item = IndependentSchedule(UUID.randomUUID().toString(), name, revision, now, renamed, origin)
+        val item = IndependentSchedule(
+            UUID.randomUUID().toString(), name, revision, now, renamed.document, origin,
+            parseSchedule = parseSchedule, initialSchedule = renamed,
+        )
         persist(ScheduleCatalog(item.id, before.schedules + item))
         item
     }
@@ -84,8 +105,10 @@ internal class ScheduleLibrary(private val read: () -> String?, private val writ
         val cleanRemarks = validateRemarks(remarks)
         val uniqueName = uniqueName(name, before.schedules)
         val parsed = ScheduleShareCodec.parse(ScheduleShareCodec.createEmpty(uniqueName, cleanRemarks, calendar))
-        val item = IndependentSchedule(UUID.randomUUID().toString(), uniqueName, 0, now, parsed,
-            IndependentScheduleOrigin.LOCAL)
+        val item = IndependentSchedule(
+            UUID.randomUUID().toString(), uniqueName, 0, now, parsed.document,
+            IndependentScheduleOrigin.LOCAL, parseSchedule, parsed,
+        )
         persist(ScheduleCatalog(item.id, before.schedules + item))
         item
     }
@@ -99,7 +122,16 @@ internal class ScheduleLibrary(private val read: () -> String?, private val writ
         val parsed = ScheduleShareCodec.parse(ScheduleShareCodec.withMetadata(
             original.schedule.document, uniqueName, cleanRemarks,
         ))
-        val updated = original.copy(name = uniqueName, savedAt = now, schedule = parsed)
+        val updated = IndependentSchedule(
+            id = original.id,
+            name = uniqueName,
+            revision = original.revision,
+            savedAt = now,
+            document = parsed.document,
+            origin = original.origin,
+            parseSchedule = parseSchedule,
+            initialSchedule = parsed,
+        )
         persist(before.copy(schedules = before.schedules.map { if (it.id == id) updated else it }))
         updated
     }
@@ -117,7 +149,9 @@ internal class ScheduleLibrary(private val read: () -> String?, private val writ
 
     fun select(id: String) = synchronized(lock) {
         val before = snapshot()
-        require(id == ScheduleCatalog.SCHOOL || before.schedules.any { it.id == id }) { "课表不存在" }
+        val target = before.schedules.firstOrNull { it.id == id }
+        require(id == ScheduleCatalog.SCHOOL || target != null) { "课表不存在" }
+        target?.schedule
         if (before.selectedId != id) persist(before.copy(selectedId = id))
     }
 
@@ -152,7 +186,7 @@ internal class ScheduleLibrary(private val read: () -> String?, private val writ
             add("schedules", JsonArray().apply {
                 catalog.schedules.forEach { item -> add(JsonObject().apply {
                     addProperty("id", item.id); addProperty("name", item.name); addProperty("revision", item.revision)
-                    addProperty("savedAt", item.savedAt); addProperty("document", item.schedule.document)
+                    addProperty("savedAt", item.savedAt); addProperty("document", item.rawDocument())
                     addProperty("origin", item.origin.name)
                 }) }
             })

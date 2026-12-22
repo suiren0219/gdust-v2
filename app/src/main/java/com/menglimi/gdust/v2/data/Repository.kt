@@ -256,7 +256,7 @@ class Store(context: Context) {
     // ── 课表缓存 ──
     fun saveCalendar(cal: CalendarInfo) = plain.edit().putString("calendar", gson.toJson(cal)).apply()
     fun loadCalendar(): CalendarInfo? = selectedIndependentSchedule?.schedule?.calendar?.let { cal ->
-        val week = com.menglimi.gdust.v2.ui.schedule.ScheduleTimes.weekAt(java.time.LocalDate.parse(cal.startDate), java.time.LocalDate.now())
+        val week = SchoolScheduleClock.weekAt(java.time.LocalDate.parse(cal.startDate), java.time.LocalDate.now())
         cal.copy(week = week.coerceIn(1, cal.allWeek))
     } ?: loadSchoolCalendar()
     internal fun loadSchoolCalendar(): CalendarInfo? = plain.getString("calendar", null)?.let {
@@ -938,7 +938,7 @@ class Store(context: Context) {
         aiChatPersistence?.saveNow(json) ?: saveAiChatJsonDirect(json)
 
     internal fun saveAiChatJsonDirect(json: String): Boolean {
-        if (!com.menglimi.gdust.v2.ui.screens.isValidAiChatJson(json)) return false
+        if (!isValidAiChatJson(json)) return false
         val owner = localDataOwner(create = true) ?: return false
         return secure.edit().putString(snapshotKey("ai_chat", owner), json).commit()
     }
@@ -951,7 +951,7 @@ class Store(context: Context) {
 
     /** 无效 JSON 拒绝写入；每账号单独存储，遵循原对话快照的清理范围。 */
     fun saveAiChatHistoryJson(json: String): Boolean {
-        if (!com.menglimi.gdust.v2.ui.screens.isValidAiChatHistory(json)) return false
+        if (!isValidAiChatHistory(json)) return false
         val owner = localDataOwner(create = true) ?: return false
         return secure.edit().putString(snapshotKey("ai_chat_history", owner), json).commit()
     }
@@ -962,12 +962,12 @@ class Store(context: Context) {
             ?: archiveAiChatAndResetCurrentDirect(historyJson, loadAiChatJsonDirect())
 
     internal fun archiveAiChatAndResetCurrentDirect(historyJson: String, currentJson: String?): Boolean {
-        if (!com.menglimi.gdust.v2.ui.screens.isValidAiChatHistory(historyJson)) return false
+        if (!isValidAiChatHistory(historyJson)) return false
         val owner = localDataOwner(create = true) ?: return false
         val historyKey = snapshotKey("ai_chat_history", owner)
         val currentKey = snapshotKey("ai_chat", owner)
         val oldHistory = secure.getString(historyKey, null)
-        if (!com.menglimi.gdust.v2.ui.screens.isValidAiChatArchive(historyJson, currentJson, oldHistory)) return false
+        if (!isValidAiChatArchive(historyJson, currentJson, oldHistory)) return false
         return secure.edit().putString(historyKey, historyJson)
             .putString(currentKey, "[]")
             .commit()
@@ -1098,19 +1098,19 @@ class Store(context: Context) {
         (root["term_week"] as? Double)?.takeIf { it.isFinite() }?.let { edit.putInt("term_week", it.toInt().coerceIn(0, 52)) }
         (root["start_tab"] as? Double)?.takeIf { it.isFinite() }?.let { edit.putInt("start_tab", it.toInt().coerceIn(0, 3)) }
         (root["theme_mode"] as? String)?.let {
-            edit.putString("theme_mode", com.menglimi.gdust.v2.ui.AppThemeMode.fromKey(it).key)
+            edit.putString("theme_mode", AppearanceStorageContract.themeMode(it))
         }
         (root["ui_style"] as? String)?.let {
-            edit.putString("ui_style", com.menglimi.gdust.v2.ui.AppMaterialStyle.fromKey(it).key)
+            edit.putString("ui_style", AppearanceStorageContract.materialStyle(it))
         }
         (root["card_refraction"] as? String)?.let {
-            edit.putString("card_refraction", com.menglimi.gdust.v2.ui.CardRefractionLevel.fromKey(it).key)
+            edit.putString("card_refraction", AppearanceStorageContract.cardRefraction(it))
         }
         (root["card_edge_rim"] as? Boolean)?.let { edit.putBoolean("card_edge_rim", it) }
         (root["card_blur_px"] as? Number)?.let { edit.putFloat("card_blur_px", it.toFloat().coerceIn(0f, 24f)) }
         (root["card_surface_alpha"] as? Number)?.let { edit.putFloat("card_surface_alpha", it.toFloat().coerceIn(0.12f, 0.92f)) }
         (root["card_text_color"] as? String)?.let {
-            edit.putString("card_text_color", com.menglimi.gdust.v2.ui.CardTextColorMode.fromKey(it).key)
+            edit.putString("card_text_color", AppearanceStorageContract.cardTextColor(it))
         }
         (root["monet_enabled"] as? Boolean)?.let { edit.putBoolean("monet_enabled", it) }
         (root["sample_interval"] as? Double)?.let {

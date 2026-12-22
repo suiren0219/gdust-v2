@@ -53,6 +53,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.compose
 import com.google.gson.Gson
+import com.menglimi.gdust.v2.data.AiChatLine
 import com.menglimi.gdust.v2.data.CalendarInfo
 import com.menglimi.gdust.v2.data.ChxCourse
 import com.menglimi.gdust.v2.data.ChxCourseOverview
@@ -90,7 +91,6 @@ import com.menglimi.gdust.v2.ui.screens.chxCoursesDemoOverview
 import com.menglimi.gdust.v2.ui.screens.PageTitle
 import com.menglimi.gdust.v2.ui.screens.SectionHeader
 import com.menglimi.gdust.v2.ui.screens.nexioPagePadding
-import com.menglimi.gdust.v2.ui.screens.AiChatLine
 import com.menglimi.gdust.v2.ui.screens.AiChatScreen
 import com.menglimi.gdust.v2.ui.screens.AiServiceSettingsScreen
 import com.menglimi.gdust.v2.ui.screens.LoginScreen

@@ -43,7 +43,7 @@ enum class AppMaterialStyle(
 
     companion object {
         fun fromKey(key: String?): AppMaterialStyle =
-            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: SOFT
+            entries.first { it.key == com.menglimi.gdust.v2.data.AppearanceStorageContract.materialStyle(key) }
     }
 }
 
@@ -62,7 +62,7 @@ enum class CardRefractionLevel(
 
     companion object {
         fun fromKey(key: String?): CardRefractionLevel =
-            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: DEFAULT
+            entries.first { it.key == com.menglimi.gdust.v2.data.AppearanceStorageContract.cardRefraction(key) }
     }
 }
 
@@ -77,7 +77,7 @@ enum class CardTextColorMode(
 
     companion object {
         fun fromKey(key: String?): CardTextColorMode =
-            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: COLORFUL
+            entries.first { it.key == com.menglimi.gdust.v2.data.AppearanceStorageContract.cardTextColor(key) }
     }
 }
 
