@@ -1,0 +1,49 @@
+{
+    "schedule_name": "原文",
+    "schedule_remarks": "合成备注",
+    "settings": {
+        "class_start_time": "2026/09/07", "current_week": 16, "total_weeks": 16,
+        "smart_weekend": true, "show_non_current_week": true,
+        "morning_sections": 4, "afternoon_sections": 4, "evening_sections": 2,
+        "teaching_week_reorganizations": {"schema_version": 1, "rules": []}
+    },
+    "times": {
+        "morning": {"1": "08:30-09:15", "2": "09:20-10:05", "3": "10:25-11:10", "4": "11:15-12:00"},
+        "afternoon": {"1": "14:40-15:25", "2": "15:30-16:15", "3": "16:30-17:15", "4": "17:20-18:05"},
+        "evening": {"1": "19:30-20:15", "2": "20:20-21:05"},
+        "section_names": {}
+    },
+    "courses": [
+        {
+            "name": "合成数学", "classroom": "示例教室", "teacher": "示例教师",
+            "dayOfWeek": 1, "startSection": 5, "endSection": 6,
+            "isCustomTime": false, "customStartTime": "", "customEndTime": "", "colorRes": 4283215696,
+            "startWeek": 1, "endWeek": 3, "weekType": 1, "selectedWeeks": [1, 3]
+        },
+        {
+            "name": "合成物理", "classroom": "", "teacher": "",
+            "dayOfWeek": 7, "startSection": 9, "endSection": 10,
+            "isCustomTime": false, "customStartTime": "", "customEndTime": "", "colorRes": 4280391411,
+            "startWeek": 2, "endWeek": 2, "weekType": 2, "selectedWeeks": [2]
+        }
+    ],
+    "routines": [{
+        "id": 1, "name": "默认作息", "effectiveMonth": 1, "effectiveDay": 1,
+        "quickTimeEnabled": false, "classDuration": 45, "shortBreak": 10, "longBreakEnabled": false,
+        "longBreakMorning": 20, "longBreakAfternoon": 20, "longBreakEvening": 20,
+        "longBreakMorningSection": 2, "longBreakAfternoonSection": 2, "longBreakEveningSection": 2,
+        "morningStartHour": 8, "morningStartMinute": 0, "afternoonStartHour": 14, "afternoonStartMinute": 0,
+        "eveningStartHour": 18, "eveningStartMinute": 30,
+        "sectionTimes": {
+            "morning_1": "08:30-09:15", "morning_2": "09:20-10:05", "morning_3": "10:25-11:10", "morning_4": "11:15-12:00",
+            "afternoon_1": "14:40-15:25", "afternoon_2": "15:30-16:15", "afternoon_3": "16:30-17:15", "afternoon_4": "17:20-18:05",
+            "evening_1": "19:30-20:15", "evening_2": "20:20-21:05"
+        },
+        "sectionNames": {}, "specialBlocks": []
+    }],
+    "holiday": {
+        "holiday_entries": {},
+        "holiday_end_course_exclusion": {"schema_version": 1, "enabled": false, "startSection": 1, "endSection": 1},
+        "holiday_before_course_exclusion": {"schema_version": 1, "enabled": false, "startSection": 1, "endSection": 1}
+    }
+}

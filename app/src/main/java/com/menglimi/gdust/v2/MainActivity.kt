@@ -3,8 +3,10 @@ package com.menglimi.gdust.v2
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalInspectionMode
 import com.menglimi.gdust.v2.service.LocalMcpService
@@ -24,6 +27,7 @@ import com.menglimi.gdust.v2.ui.AppRoot
 import com.menglimi.gdust.v2.ui.AppTheme
 import com.menglimi.gdust.v2.ui.rememberSchoolLoginHost
 import com.menglimi.gdust.v2.ui.rememberWallpaperState
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val fileOpen: FileOpenViewModel by viewModels()
@@ -95,6 +99,11 @@ class MainActivity : ComponentActivity() {
             val focusedTodo = rememberSaveable { mutableStateOf<Long?>(null) }
             val navigationVersion = rememberSaveable { mutableIntStateOf(0) }
             val schoolLogin = rememberSchoolLoginHost(app.repo)
+            val scheduleExportReport by fileOpen.scheduleExportReport.collectAsState()
+            val scope = rememberCoroutineScope()
+            val scheduleExportLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("application/json"),
+            ) { uri -> fileOpen.finishScheduleExport(app.repo, uri) }
             LaunchedEffect(widgetRequestVersion.intValue) {
                 widgetRequest.value?.let { request ->
                     tab.intValue = request.tab
@@ -114,7 +123,15 @@ class MainActivity : ComponentActivity() {
                         AppRoot(app.repo, tab = tab, showSettings = showSettings, loggedIn = loggedIn,
                             checked = checked, schoolLogin = schoolLogin, aiMessages = aiMessages,
                             fileOpenState = incomingFileState, onFileConsumed = fileOpen::consume,
-                            onOpenFile = fileOpen::open, wallpaperState = wallpaperState)
+                            onOpenFile = fileOpen::open,
+                            onExportSchedule = {
+                                scope.launch {
+                                    fileOpen.prepareScheduleExport(app.repo) { scheduleExportLauncher.launch(it) }
+                                }
+                            },
+                            scheduleExportReport = scheduleExportReport,
+                            onDismissScheduleExportReport = fileOpen::dismissScheduleExportReport,
+                            wallpaperState = wallpaperState)
                     }
                 }
             }

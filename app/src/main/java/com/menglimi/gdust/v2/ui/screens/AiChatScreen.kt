@@ -174,6 +174,9 @@ fun AiChatScreen(
         scope.launch {
             try {
                 val file = readIncomingFile(context, uri)
+                if ((file.textContent?.length ?: 0) > com.menglimi.gdust.v2.data.MAX_INCOMING_TEXT_CHARS) {
+                    throw IncomingFileException("AI 附件超过 120000 字上限，请拆分文件后重试。")
+                }
                 if (latestActive && currentOwner(owner.third)) attachment = file
             } catch (cancelled: CancellationException) {
                 throw cancelled

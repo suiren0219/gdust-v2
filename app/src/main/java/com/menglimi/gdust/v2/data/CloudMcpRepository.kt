@@ -71,7 +71,7 @@ internal class CloudMcpRepository(
         require(current.hasSchedule) { "云端还没有课表" }
         if (result.has("format")) require(McpJson.text(result, "format", 32) == "nexio")
         val content = McpJson.text(result, "content", 2 * 1024 * 1024).also { require(it.isNotBlank()) }
-        val parsed = ScheduleShareCodec.parse(content)
+        val parsed = ScheduleShareCodec.parseExchange(content)
         return CloudDownloadPreview(current.revision, parsed.name, parsed.courseCount, parsed.document)
     }
 

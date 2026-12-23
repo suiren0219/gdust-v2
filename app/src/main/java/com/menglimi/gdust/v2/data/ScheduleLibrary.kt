@@ -81,9 +81,7 @@ internal class ScheduleLibrary(
         now: Long = System.currentTimeMillis(),
         origin: IndependentScheduleOrigin = IndependentScheduleOrigin.CLOUD_IMPORT,
     ): IndependentSchedule = synchronized(lock) {
-        val source = McpJson.objectFrom(document, MAX_DOCUMENT_BYTES)
-        require(!source.has("schedule_empty")) { "空白本地课表不可作为个人云课表导入" }
-        val parsed = ScheduleShareCodec.parse(document)
+        val parsed = ScheduleShareCodec.parseExchange(document)
         require(revision >= 0)
         val before = snapshot()
         require(before.schedules.size < MAX_SCHEDULES) { "独立课表数量已达上限" }

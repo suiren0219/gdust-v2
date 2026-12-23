@@ -150,6 +150,7 @@ fun SettingsScreen(
     onProfile: () -> Unit,
     onAbout: () -> Unit,
     onExportBackup: ManagedActivityResultLauncher<String, Uri?>,
+    onExportSchedule: () -> Unit = {},
     onImportBackup: (Uri) -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit,
@@ -604,8 +605,14 @@ fun SettingsScreen(
                 enabled = !preview, onClick = onImportFile,
             ),
             SettingsEntry(
-                id = "export", title = "导出备份", summary = "课表、待办、偏好与水电绑定", icon = NexioIcons.Backup,
-                keywords = "JSON 不含登录凭证 密码",
+                id = "exportSchedule", title = "导出通用课表 JSON（Nexio）",
+                summary = "在 Nexio 中选择「导入文件」即可打开，只含当前课表与校历",
+                icon = NexioIcons.Share, keywords = "JSON Nexio 导入课表 互通",
+                enabled = !preview, onClick = onExportSchedule,
+            ),
+            SettingsEntry(
+                id = "export", title = "导出应用备份", summary = "仅用于广科恢复，可能含待办和宿舍绑定；请勿作为课表分享", icon = NexioIcons.Backup,
+                keywords = "JSON 导出备份 不含登录凭证 密码",
                 onClick = { onExportBackup.launch("gdust-backup-${java.time.LocalDate.now()}.json") },
             ),
             SettingsEntry(
@@ -670,7 +677,7 @@ fun SettingsScreen(
     val allEntries = (listOf(accountEntry.copy(onClick = onProfile)) + entries + listOf(
         SettingsEntry("chxNotifications", "学习通通知待办", NexioIcons.Messages, summary = "授权本机通知读取", onClick = onChxNotifications),
         SettingsEntry("schedules", "课表切换", NexioIcons.Folder, summary = "学校课表与独立云端课表", enabled = !preview, onClick = onSchedules),
-        SettingsEntry("shareSchedule", "分享当前课表", NexioIcons.Share, summary = if (isIndependentSchedule) "导出当前独立课表供其他设备导入" else "请先切换到独立课表", enabled = !preview && isIndependentSchedule, onClick = onShareSchedule),
+        SettingsEntry("shareSchedule", "个人云分享课表", NexioIcons.Share, summary = if (isIndependentSchedule) "将当前独立课表上传到个人云" else "请先切换到独立课表", enabled = !preview && isIndependentSchedule, onClick = onShareSchedule),
     )).map { entry ->
         if (preview && entry.id !in setOf("permissions", "about")) {
             entry.copy(enabled = false, onClick = {}, onCheckedChange = {}, editor = null)
@@ -791,12 +798,7 @@ fun SettingsScreen(
                                 } else {
                                     visibleGroups.forEach { group ->
                                         if (subPage == "外观与数据" && search.isBlank()) {
-                                            val sections = listOf(
-                                                "主题与外观" to setOf("theme", "monet", "material", "wallpaper"),
-                                                "桌面与入口" to setOf("startTab", "desktop", "widgets"),
-                                                "备份与日志" to setOf("export", "import", "importFile", SettingsNavigation.ACTIVITY_LOG_ENTRY),
-                                            )
-                                            sections.forEach { (sectionTitle, ids) ->
+                                            SettingsNavigation.appearanceSections.forEach { (sectionTitle, ids) ->
                                                 val sectionEntries = group.entries.filter { it.id in ids }
                                                 if (sectionEntries.isNotEmpty()) {
                                                     key("外观-$sectionTitle") {

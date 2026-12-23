@@ -5,13 +5,13 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.menglimi.gdust.v2.data.CourseBlock
+import com.menglimi.gdust.v2.data.CourseColorPalette
 import com.menglimi.gdust.v2.data.SchoolScheduleClock
 import com.menglimi.gdust.v2.ui.AppMaterialStyle
 import com.menglimi.gdust.v2.ui.CardTextColorMode
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 /** 广科作息（第 1 节 08:30 起，共 10 节；额外节次保留刻度，不编造时间）。 */
 object ScheduleTimes {
@@ -46,18 +46,7 @@ object ScheduleTimes {
         return SectionPosition(section, progress)
     }
 
-    fun parseDate(value: String?): LocalDate? {
-        val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        // Keep the date stated by the portal; an offset must not shift a class into another day.
-        return runCatching {
-            if (text.length == 10) LocalDate.parse(text)
-            else {
-                // The portal also emits SQL-style yyyy-MM-dd HH:mm:ss values.
-                val iso = if (text.getOrNull(10) == ' ') text.replaceRange(10, 11, "T") else text
-                LocalDate.from(DateTimeFormatter.ISO_DATE_TIME.parse(iso))
-            }
-        }.getOrNull()
-    }
+    fun parseDate(value: String?): LocalDate? = SchoolScheduleClock.parseDate(value)
 
     fun dateAt(termStart: LocalDate?, week: Int, day: Int): LocalDate? =
         if (week > 0 && day in 1..7) termStart?.plusDays((week - 1L) * 7 + day - 1L) else null
@@ -117,15 +106,7 @@ object ScheduleTimes {
  * Course names supply stable colors because GDUST CourseBlock has no colorRes field.
  */
 object CourseColors {
-    private val palette = listOf(
-        0xFF4CAF50, 0xFF2196F3, 0xFFFF9800, 0xFFF44336, 0xFFE6B422,
-        0xFFE91E63, 0xFF00BCD4, 0xFF3F51B5, 0xFFAB47BC, 0xFF009688, 0xFF673AB7,
-    )
-
-    fun tint(name: String): Color {
-        val index = Math.floorMod(name.sumOf { it.code }, palette.size)
-        return Color(palette[index])
-    }
+    fun tint(name: String): Color = Color(CourseColorPalette.argb(name))
 
     @Suppress("UNUSED_PARAMETER")
     fun bg(name: String, isDark: Boolean): Color = tint(name).copy(alpha = 0.12f)
