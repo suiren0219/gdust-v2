@@ -56,13 +56,27 @@ internal data class CellLesson(
 private fun sameCell(a: CourseBlock, b: CourseBlock): Boolean =
     a.day == b.day && a.startSection <= b.endSection && a.endSection >= b.startSection
 
+/** selected 来自本学期课表。传递重叠链中第一个不同的课程必与原时段相交，角标无需构造详情。 */
+internal fun hasMultipleCellLessons(selected: CourseBlock, dayBlocks: List<CourseBlock>): Boolean =
+    dayBlocks.any { other ->
+        sameCell(selected, other) && (selected.startSection != other.startSection ||
+            selected.endSection != other.endSection || selected.name != other.name ||
+            selected.room != other.room || selected.teacher != other.teacher)
+    }
+
 /** Input is a single day of a single week; adjacent, non-overlapping lessons stay separate. */
 internal fun groupOverlappingLessons(blocks: List<CourseBlock>): List<List<CourseBlock>> {
     val groups = mutableListOf<MutableList<CourseBlock>>()
+    var groupEnd = 0
     for (block in blocks.sortedBy { it.startSection }) {
         val last = groups.lastOrNull()
-        if (last != null && block.startSection <= last.maxOf { it.endSection }) last.add(block)
-        else groups.add(mutableListOf(block))
+        if (last != null && block.startSection <= groupEnd) {
+            last.add(block)
+            groupEnd = maxOf(groupEnd, block.endSection)
+        } else {
+            groups.add(mutableListOf(block))
+            groupEnd = block.endSection
+        }
     }
     return groups
 }

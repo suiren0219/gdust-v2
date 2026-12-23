@@ -129,6 +129,63 @@ class ScheduleLessonsTest {
     }
 
     @Test
+    fun badgesMatchDetailsForRepeatedWeeksAndConnectedOverlaps() {
+        val first = lesson()
+        val repeat = first.copy(week = 3, date = "2026-09-21", weekParity = 1)
+        val adjacent = lesson(start = 3, end = 4)
+        val bridge = lesson(week = 2, start = 2, end = 3)
+        val variants = listOf(first.copy(name = "物理"), first.copy(room = "B202"), first.copy(teacher = "李老师"))
+        val cases = listOf(
+            listOf(first, repeat, first, adjacent, first.copy(day = 2, name = "英语")),
+            listOf(adjacent, first, bridge),
+            listOf(adjacent, bridge.copy(week = 1), first, lesson(start = 4, end = 5)),
+            listOf(first, lesson(start = 1, end = 6), adjacent, lesson(start = 5, end = 6)),
+        ) + variants.map { listOf(first, it.copy(week = 2)) }
+        for (blocks in cases) {
+            val byDay = blocks.groupBy { it.day }
+            for (block in blocks) {
+                assertEquals(aggregateCellLessons(block, blocks).size > 1,
+                    hasMultipleCellLessons(block, byDay.getValue(block.day)))
+            }
+        }
+    }
+
+    @Test
+    fun badgesUseTheSamePositionedBlocksAsTheDetailSheet() {
+        val start = LocalDate.of(2026, 9, 7)
+        val monday = lesson(day = 5, week = 9).copy(date = "2026-09-07")
+        val blocks = scheduleDisplayBlocks(listOf(
+            monday, lesson(), lesson(day = 1, name = "无效", start = 0),
+            lesson(day = 1, name = "英语").copy(date = "2026-09-08"),
+            lesson(day = 6, name = "物理").copy(date = "2026-09-14"),
+        ), start)
+        val byDay = blocks.groupBy { it.day }
+        val first = blocks.first()
+        assertEquals(1, first.week)
+        assertEquals(1, first.day)
+        assertEquals(2, byDay.getValue(1).distinctBy { it.name }.size)
+        for (block in blocks) {
+            assertEquals(aggregateCellLessons(block, blocks).size > 1,
+                hasMultipleCellLessons(block, byDay.getValue(block.day)))
+        }
+        assertFalse(hasMultipleCellLessons(byDay.getValue(2).single(), byDay.getValue(2)))
+    }
+
+    @Test
+    fun badgeStopsAfterFirstDistinctOverlap() {
+        val first = lesson()
+        val blocks = object : AbstractList<CourseBlock>() {
+            override val size = 1000
+            override fun get(index: Int) = when (index) {
+                0 -> first
+                1 -> first.copy(room = "B202")
+                else -> error("不应继续扫描后面的课程")
+            }
+        }
+        assertTrue(hasMultipleCellLessons(first, blocks))
+    }
+
+    @Test
     fun groupingHandlesUnsortedAndTransitiveOverlapsButNotAdjacentSlots() {
         val first = lesson(name = "甲", start = 1, end = 2)
         val bridge = lesson(name = "乙", start = 2, end = 4)
