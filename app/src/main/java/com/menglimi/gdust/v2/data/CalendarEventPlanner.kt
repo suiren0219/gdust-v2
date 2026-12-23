@@ -32,9 +32,14 @@ internal fun calendarIdentity(applicationId: String) = LocalCalendarIdentity(
     name = "$applicationId.schedule",
 )
 
-internal fun ownedCalendarIds(applicationId: String, calendars: List<LocalCalendarRecord>): List<Long> =
-    calendars.filter { it.id > 0 && it.identity == calendarIdentity(applicationId) }
-        .map { it.id }.distinct().sorted()
+internal fun ownedCalendarIds(applicationId: String, calendars: List<LocalCalendarRecord>): List<Long> {
+    val identity = calendarIdentity(applicationId)
+    val ids = HashSet<Long>()
+    calendars.forEach { calendar ->
+        if (calendar.id > 0 && calendar.identity == identity) ids += calendar.id
+    }
+    return ids.sorted()
+}
 
 /** sectionTimes 由宿主传入 ScheduleTimes.slots，保持与课表、提醒共用一份作息。 */
 internal fun planCalendarEvents(

@@ -1,6 +1,12 @@
 # 广科课程表：功能、待完善项与接口清单
 
-## 当前维护记录（2026-12-22）
+## 当前维护记录（2026-12-23）
+
+### 专用日历 ID 收集（本次 PR）
+
+基于 `main @ 7487426`，[CalendarEventPlanner.kt](../app/src/main/java/com/menglimi/gdust/v2/data/CalendarEventPlanner.kt) 每次只构造一次归属标识，单次遍历收集匹配的正 ID，去重后升序返回。已核对 F26：归属条件、日历替换范围、权限与接口均未改变，无需调整功能状态和计划。
+
+[CalendarEventPlannerTest.kt](../app/src/test/java/com/menglimi/gdust/v2/data/CalendarEventPlannerTest.kt) 补充零和负 ID 用例；`ProductionDebug` 与 `PreviewDebug` 定向单测各 8 项通过。未重跑全量测试、Release 构建或设备验证，未测量实际耗时。
 
 ### 数据边界与独立课表按需解析（PR #39 已合并，版本 `20261222-082824` / `versionCode = 20261225`）
 

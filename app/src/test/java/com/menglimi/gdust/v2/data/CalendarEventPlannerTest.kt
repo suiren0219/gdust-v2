@@ -73,6 +73,7 @@ class CalendarEventPlannerTest {
             LocalCalendarRecord(4, identity.copy(accountName = "personal")),
             LocalCalendarRecord(5, identity.copy(name = "personal")),
             LocalCalendarRecord(6, calendarIdentity("$owner.preview")),
+            LocalCalendarRecord(0, identity), LocalCalendarRecord(-1, identity),
             LocalCalendarRecord(9, identity),
         )
         assertEquals(listOf(3L, 9L), ownedCalendarIds(owner, records))
