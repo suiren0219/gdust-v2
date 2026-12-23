@@ -226,8 +226,9 @@ fun ScheduleScreen(
         val jumpToWeek: (Int) -> Unit = { week ->
             scope.launch { pager.animateScrollToPage((week - 1).coerceIn(0, totalWeeks - 1)) }
         }
-        val weekCounts = remember(validBlocks) { validBlocks.groupingBy { it.week }.eachCount() }
         val blocksByWeek = remember(validBlocks) { validBlocks.groupBy { it.week } }
+        val weekCounts = remember(blocksByWeek) { blocksByWeek.mapValues { it.value.size } }
+        val termBlocksByDay = remember(validBlocks) { validBlocks.groupBy { it.day } }
         val ds = LocalDs.current
         val scheduleBackdrop = rememberAppBackdrop(ds.bg)
         val density = LocalDensity.current
@@ -270,7 +271,7 @@ fun ScheduleScreen(
                             totalWeeks = totalWeeks,
                             termStart = termStart,
                             blocks = weekBlocks,
-                            allBlocks = validBlocks,
+                            termBlocksByDay = termBlocksByDay,
                             now = now,
                             textScale = textScale,
                             showTeacher = showTeacher,
@@ -387,7 +388,7 @@ private fun WeekGrid(
     totalWeeks: Int,
     termStart: LocalDate?,
     blocks: List<CourseBlock>,
-    allBlocks: List<CourseBlock>,
+    termBlocksByDay: Map<Int, List<CourseBlock>>,
     now: LocalDateTime,
     textScale: Float,
     showTeacher: Boolean,
@@ -450,11 +451,8 @@ private fun WeekGrid(
             )
         }
     }
-    val blocksByDay = remember(blocks) {
-        blocks.groupBy { it.day }.mapValues { (_, list) -> list.sortedBy { it.startSection } }
-    }
-    val dayLanesByDay = remember(blocksByDay) {
-        blocksByDay.mapValues { (_, dayBlocks) ->
+    val dayLanesByDay = remember(blocks) {
+        blocks.groupBy { it.day }.mapValues { (_, dayBlocks) ->
             groupOverlappingLessons(dayBlocks).map { group -> lessonLanes(group) }
         }
     }
@@ -568,6 +566,7 @@ private fun WeekGrid(
                         ScheduleSectionColumn(totalSections, currentSection, rowHeight, gridHeight, sectionWidth)
                         days.forEach { day ->
                             val dayGroups = dayLanesByDay[day].orEmpty()
+                            val termDay = termBlocksByDay[day].orEmpty()
                             Box(Modifier.weight(1f).height(gridHeight)) {
                                 // Keep every real section span. Only exactly matching slots share a card;
                                 // partial overlaps get separate lanes rather than extending a representative.
@@ -578,7 +577,7 @@ private fun WeekGrid(
                                             Box(Modifier.weight(1f).height(gridHeight)) {
                                                 lane.forEach { slot ->
                                                     val block = slot.firstOrNull { ScheduleTimes.isOngoing(it, termStart, now) } ?: slot.first()
-                                                    val relatedCount = remember(block, allBlocks) { aggregateCellLessons(block, allBlocks).size }
+                                                    val multiple = remember(block, termDay) { hasMultipleCellLessons(block, termDay) }
                                                     val segments = remember(block.startSection, block.endSection) {
                                                         ScheduleTimes.segments(block.startSection, block.endSection)
                                                     }
@@ -591,7 +590,7 @@ private fun WeekGrid(
                                                             isOngoing = slot.any {
                                                                 ScheduleTimes.isOngoing(it.copy(startSection = segment.first, endSection = segment.last), termStart, now)
                                                             },
-                                                            hasMultipleCourses = index == 0 && relatedCount > 1,
+                                                            hasMultipleCourses = index == 0 && multiple,
                                                             textScale = textScale,
                                                             showTeacher = showTeacher,
                                                             showClassroom = showClassroom,
