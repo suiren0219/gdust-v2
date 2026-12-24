@@ -4,7 +4,7 @@
 
 ### gdust / Nexio 普通课表 JSON 互通（本次整合中的改动）
 
-基线为 `origin/main @ 748742695013d4dcaf6f16c54051692eefba291d`（包含 PR #39 数据边界与 PR #40 发布文档）；本次仅改广科侧，独立 Nexio 源码未修改。课表文件对齐 Nexio 普通分享格式，广科应用备份及个人云分享保持独立。
+基线为 `origin/main @ 748742695013d4dcaf6f16c54051692eefba291d`（包含 PR #39 数据边界与 PR #40 发布文档）；本次仅改广科侧，独立 Nexio 源码未修改。候选版本 `20261224-192101`／`versionCode 20261226`，尚未打 tag 或发布。课表文件对齐 Nexio 普通分享格式，广科应用备份及个人云分享保持独立。
 
 - **导出与导入**：设置 → 外观与数据 → 备份与日志 →「导出通用课表 JSON（Nexio）」生成 `gdust-schedule-日期.json`。支持当前非空独立表，或来源为 `zf_term` 的整学期学校表；门户周快照、旧缓存和未知来源拒绝。Nexio 反向普通分享文件可在广科预览后导入为 `FILE_IMPORT` 独立表，不覆盖学校表。
 - **交换边界**：周一开学、1–30 周、广科 4+4+2 标准作息；保留稀疏周次、单双周、颜色、课程备注与按周备注。有效教学周重组、有效假期例外、多套作息、自定义时间、单日调课、跨时段连堂及不支持的节次名称会拒绝，不静默丢弃；单份课表文件上限 2 MiB。
@@ -460,7 +460,7 @@ AI 地址会清理末尾斜杠并规范化根路径；无路径时默认 `/v1`�
 - **广科回归**：执行 `:app:testProductionDebugUnitTest --rerun`、`:app:testPreviewDebugUnitTest --rerun`、`:app:assembleProductionDebug`。两个变体各 107 套／1059 项，0 失败／错误／跳过；`ScheduleShareCodecTest` 15、`ScheduleLibraryTest` 12、`FileImportSupportTest` 6、`SettingsNavigationTest` 8 项通过。新增拒绝顶层及作息内非空自定义节次名称的回归。
 - **原版 Nexio 实际落库**：探针直接调用 Nexio 原版 `parseFullScheduleJson`、`applyScheduleData` 和 SQLite 行存储。广科文件写入后另开 `SqliteCourseRowStore` 实例读取，得到 2 门课、4 次排课；日期 `2026-09-07`／`2026-09-20`／`2026-09-21`、1/3/7 周与第 2 周、课程节次和时段作息均匹配。原版 Nexio 再导出 → 广科预览并写入 `FILE_IMPORT` 独立表 → 广科再导出 → 原版 Nexio 再保存，课程内容、颜色、备注与按周备注往返一致。
 - **故障对照与边界**：旧空数组在原版 Nexio 实际落库时报 `Invalid teaching-week reorganization backup`、0 门课；版本化空规则对象成功。30 周可保存，31／60 周拒绝；145881 字符的 600 门合成课表由原版 Nexio 实际保存 600 门。该验证使用合成数据和内存 SQLite，不代表 Android SAF 页面验收。
-- **产物与未覆盖项**：Debug APK 包名为 `cn.edu.gdust.suiren.mcptest`，版本 `20261222-082824-mcp-debug` / code `20261225`；只构建，未安装。未在 Nexio Android UI、真机或正式签名包验证，未连真实学校账号或个人云，也未发布。
+- **产物与未覆盖项**：版本已更新为候选 `20261224-192101` / code `20261226`；该提交的重跑产物为隔离 Debug APK（包名带 `.mcptest`），只构建、未安装。未在 Nexio Android UI、真机或正式签名包验证，未连真实学校账号或个人云；当前仍未打 tag／发布。
 
 ### 教务周次校历直查与空课表候选回退（2026-12-19，已合并 PR #33）
 
