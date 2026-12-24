@@ -2,6 +2,15 @@
 
 ## 当前维护记录（2026-12-24）
 
+### Nexio 正方教评 SDK（本次 PR，未接入产品 UI）
+
+基于 `origin/main @ 18af5847448066e5c782dc49a6e0f899ceeb7dc4`，在 `nexio/core` 增加跨平台正方教评领域 SDK：
+- 新增 `EvaluationClient`、教评数据模型、HTML 动态问卷解析、动态表单构造与答案校验；支持分页列表、读取模板、保存草稿和提交动作。
+- 新增 `HttpServiceEvaluationTransport`，由宿主注入现有教务会话 HTTP 服务及 URL 白名单回调；SDK 不存储账号、密码或 Cookie。表单提交要求完整答案，UI 示例要求用户确认后才调用提交。
+- 协议端点参照公开客户端代码实现；由于本校教务账号未能成功登录，真实服务器端列表、详情和提交端点仍待联调，不能视为设备／线上验证完成。
+- 当前仓库没有生产调用点；`nexio/core` 是 Nexio 子工程，本 PR 只添加 SDK 源码、离线单元测试和集成文档，不改根构建注册、学校登录流程或 `app` 模块。
+- 已验证：在 `nexio` 子工程执行 `gradle :core:jvmTest` 与 `gradle :core:check`（Gradle 9.7.1）通过，`core` 全部 716 项测试失败／错误／跳过为 0，其中教评新增测试 14 项在 JVM 与 Android 宿主目标各跑一遍共 28 项通过；未连接真实教务服务端，真实登录态联调与设备验证未完成。
+
 ### gdust / Nexio 普通课表 JSON 互通（本次整合中的改动）
 
 基线为 `origin/main @ 748742695013d4dcaf6f16c54051692eefba291d`（包含 PR #39 数据边界与 PR #40 发布文档）；本次仅改广科侧，独立 Nexio 源码未修改。候选版本 `20261224-192101`／`versionCode 20261226`，尚未打 tag 或发布。课表文件对齐 Nexio 普通分享格式，广科应用备份及个人云分享保持独立。
@@ -320,6 +329,7 @@ PR 与 tag 发布准备（2026-12-09）：基线 `main@be61db9ea0e9d8fc15e8d06bc
 | G06 | 整合与最终发布范围核对 | 已完成本版范围核对、云端构建及正式发布验包 | `20261210-164000` / code `20261216` 由 PR #29 合并，tag 指向 `3be7fa5b83f60e1a5792d53c90a0e43742a6a0c6`；范围为日志、可选学校维护、会话与首页修复，加 12 份卡片统一与 3 份公告降噪源码／测试。精确 tag run `48517909440` 成功，双 App 各 866 项、核心库 120 项零失败／错误／跳过；正式附件已发布，签名和升级验收见 G08。真实服务、日志与开启提示 GUI、通知送达及完整视觉仍待验证 | 第 1 节源码基线与当前维护记录；第 6 节验证范围 | 本版发布范围核对已完成；后续按具体改动重新核验 |
 | G07 | 真实学习通验证、夜间执行与恢复 | 待验证 | 脱敏离线测试覆盖 0910/9010、验证码、429、共享闸门、scope、时间窗口、游标和跨 owner 隔离；本轮补充静默续租网页 429 的 Retry-After／Date 锁存、导航前复查暂停及旧身份响应拒收。真实空页未知结构可能阻塞夜间轮转；真实后台执行、重启后暂停／冷却、人工验证恢复和失效时停止请求／提交尚未实测 | [ChxRequestControlTest.kt](../app/src/test/java/com/menglimi/gdust/v2/data/ChxRequestControlTest.kt)；[ChxNightBatchTest.kt](../app/src/test/java/com/menglimi/gdust/v2/data/ChxNightBatchTest.kt)；[CHAOXING_ASSIGNMENT_FLOW.md](CHAOXING_ASSIGNMENT_FLOW.md) | P1 |
 | G08 | APK 签名兼容和安装升级验证 | 正式签名、覆盖升级与冷启动已验证；已登录业务数据迁移待验 | `20261210-164000` / `20261216` 正式包来自精确 tag 云端产物；包名与版本、原正式证书 v3 签名、16 KiB 页／4 字节 ZIP 对齐及签名前后 950 个文件内容一致均已核对。限定模拟器从 `20261210-002354 / 20261212` 覆盖升级成功，首次安装时间保持，COLD 总耗时 567ms；设备实际 APK、交付包与 GitHub 回下载 APK 的 SHA-256 一致。此前 productionDebug 的 11025ms 结果仅绑定调试包；本地检查点旧包结果仍按历史保留。已登录业务数据迁移尚未验证 | 文首当前维护记录；第 6 节当前验证与各历史批次 | 补验带真实登录数据的迁移 |
+| G09 | 正方教评 SDK 接入 | 领域层与离线测试已实现；未接入产品 UI，真实教务联调未验证 | 在 `nexio/core` 新增 `EvaluationClient`、动态问卷 HTML 解析、答案校验与保存/提交请求构造；通过宿主注入的 `HttpServiceEvaluationTransport` 及 URL 白名单访问正方 `xspjgl` 列表、详情、保存、提交四个端点（路径按公开客户端参考，本校服务器未登录验证）。当前无生产调用点，未读写教务 Cookie，不包含自动选分或批量提交 UI；接入前需补齐会话传输、禁重定向策略及 UI 用户确认 | [EvaluationClient.kt](../nexio/core/src/commonMain/kotlin/com/haooz/chedule/data/evaluation/EvaluationClient.kt)；[EvaluationHtmlParser.kt](../nexio/core/src/commonMain/kotlin/com/haooz/chedule/data/evaluation/EvaluationHtmlParser.kt)；[EvaluationTransport.kt](../nexio/core/src/commonMain/kotlin/com/haooz/chedule/data/evaluation/EvaluationTransport.kt)；[TEACHING_EVALUATION_SDK.md](TEACHING_EVALUATION_SDK.md) | P2（待会话接入与真实联调） |
 
 ### 旧问题核对结论
 
