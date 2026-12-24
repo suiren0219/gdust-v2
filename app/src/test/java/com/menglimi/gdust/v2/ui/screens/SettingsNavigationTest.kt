@@ -8,12 +8,14 @@ class SettingsNavigationTest {
         val expected = setOf("profile", "grades", "schoolNotices", "fiveEducation", "chx", "term", "weekend",
             "autoSync", "maintenanceStatus", "maintenanceReminder", "maintenance", "sync", "webImport", "cachedCourses", "calendar", "schedules", "shareSchedule", "reminder",
             "permissions", "todoReminder", "backgroundGuide", "chxNotifications", "warn", "interval", "desktop", "startTab", "widgets", "export", "import",
-            "llm", "summary", "mcp", "about", "activityLog", "importFile", "calendarSync",
+            "llm", "summary", "mcp", "about", "activityLog", "exportSchedule", "importFile", "calendarSync",
             "theme", "monet", "material", "wallpaper")
         val entries = SettingsNavigation.categories.flatMap { it.entries }
         assertEquals(expected, entries.toSet())
         assertEquals(entries.size, entries.distinct().size)
         assertEquals(8, SettingsNavigation.categories.size)
+        assertEquals("外观与数据", SettingsNavigation.categoryFor("exportSchedule").title)
+        assertEquals("备份与日志", SettingsNavigation.appearanceSections.single { "exportSchedule" in it.second }.first)
         assertEquals("AI 与 MCP", SettingsNavigation.categoryFor("mcp").title)
         assertEquals("课表与同步", SettingsNavigation.categoryFor("schedules").title)
         assertEquals("学习通", SettingsNavigation.categoryFor("chx").title)

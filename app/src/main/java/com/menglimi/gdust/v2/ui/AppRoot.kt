@@ -117,6 +117,9 @@ fun AppRoot(
     fileOpenState: FileOpenState = FileOpenState(),
     onFileConsumed: () -> Unit = {},
     onOpenFile: (android.net.Uri) -> Unit = {},
+    onExportSchedule: () -> Unit = {},
+    scheduleExportReport: String? = null,
+    onDismissScheduleExportReport: () -> Unit = {},
     wallpaperState: WallpaperState? = null,
 ) {
     if (BuildConfig.PREVIEW_TARGET) return
@@ -957,6 +960,7 @@ fun AppRoot(
                             onProfile = { showProfile = true },
                             onAbout = { showAbout = true },
                             onExportBackup = exportLauncher,
+                            onExportSchedule = onExportSchedule,
                             onImportBackup = { uri -> onOpenFile(uri) },
                             onImportFile = ::chooseFile,
                             onSyncCalendar = { if (!syncingCalendar) confirmCalendar = true },
@@ -1100,7 +1104,7 @@ fun AppRoot(
             }
             com.menglimi.gdust.v2.ui.screens.BirthdayCelebration(repo,
                 enabled = loggedIn.value && !loggingOut && !disclaimerShown && !showBackgroundGuide && schoolLoginMessage == null &&
-                    webImportReport == null && importReport == null && exportReport == null && termSwitchNotice == null &&
+                    webImportReport == null && importReport == null && exportReport == null && scheduleExportReport == null && termSwitchNotice == null &&
                     syncError == null && !showWebImport)
             NexioConfirmDialog(
                 show = schoolLoginMessage != null && !showBackgroundGuide && !disclaimerShown,
@@ -1122,6 +1126,7 @@ fun AppRoot(
                 InfoDialog("文件导入结果", importReport!!, onDismiss = { importReport = null })
             }
             exportReport?.let { InfoDialog("备份导出", it, onDismiss = { exportReport = null }) }
+            scheduleExportReport?.let { InfoDialog("通用课表 JSON", it, onDismiss = onDismissScheduleExportReport) }
             termSwitchNotice?.let { InfoDialog("切换学期", it, onDismiss = { termSwitchNotice = null }) }
             if (disclaimerShown) {
                 InfoDialog(

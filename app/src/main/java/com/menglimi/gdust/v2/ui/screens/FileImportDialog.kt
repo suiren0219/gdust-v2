@@ -44,13 +44,15 @@ internal fun FileImportDialog(
                 onClick = onImport,
             )
         }
-        SettingActionText(
-            text = "带入 AI 新对话",
-            enabled = !busy,
-            onClick = onAi,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        NexioDialogText("带入 AI 后会建立附件草稿；点击发送时才会将内容发给你配置的 AI 服务。")
+        if ((file.textContent?.length ?: 0) <= com.menglimi.gdust.v2.data.MAX_INCOMING_TEXT_CHARS) {
+            SettingActionText(
+                text = "带入 AI 新对话",
+                enabled = !busy,
+                onClick = onAi,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            NexioDialogText("带入 AI 后会建立附件草稿；点击发送时才会将内容发给你配置的 AI 服务。")
+        } else NexioDialogText("文件超过 AI 附件的 120000 字上限，仅支持本机导入。")
         SettingActionText(
             text = "取消",
             enabled = !busy,

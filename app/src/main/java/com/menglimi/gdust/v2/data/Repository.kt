@@ -137,8 +137,12 @@ class Store(context: Context) {
         document, 0, origin = IndependentScheduleOrigin.FILE_IMPORT,
     )
     internal fun selectSchedule(id: String) = schedules.select(id)
-    internal fun exportCurrentSchedule(): String = selectedIndependentSchedule?.schedule?.document
+    internal fun exportCurrentSchedule(): String = selectedIndependentSchedule?.schedule?.let(ScheduleShareCodec::exportIndependent)
         ?: error("请先切换到独立课表，再上传个人云")
+
+    /** 只读一次偏好快照，避免切表或后台同步期间混用两份课程和校历。 */
+    internal fun exportScheduleFile(): String = ScheduleShareCodec.exportSnapshot(plain.all)
+
     internal var automaticSyncNeedsLogin: Boolean
         get() = plain.getBoolean("auto_sync_needs_login", false)
         set(value) {

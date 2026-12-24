@@ -33,7 +33,7 @@ internal fun inspectImportFile(file: IncomingFile): FileImportPreview {
                             "识别到本应用备份。恢复会覆盖备份中包含的学校课表、待办、偏好与水电绑定，请先导出当前备份。独立课表与 AI 历史不在此备份范围。")
                     }
                     root.has("schedule_name") && root.has("courses") -> {
-                        val parsed = ScheduleShareCodec.parse(text)
+                        val parsed = ScheduleShareCodec.parseExchange(text)
                         FileImportPreview(FileImportPlan.Schedule(text, parsed.name, parsed.courseCount),
                             "课表「${parsed.name}」· ${parsed.courseCount} 门课程 · ${parsed.blocks.size} 次排课。\n将新增并切换到独立课表，已有课表保留。")
                     }
@@ -43,7 +43,8 @@ internal fun inspectImportFile(file: IncomingFile): FileImportPreview {
             else -> FileImportPreview(null, "此文件可带入 AI 新对话。直接导入支持兼容课表 JSON、本应用备份 JSON 和 ICS 日历。")
         }
     } catch (error: Exception) {
-        FileImportPreview(null, "无法直接导入：${error.message ?: "文件格式不受支持"}。仍可带入 AI 阅读。")
+        val hint = if (text.length <= MAX_INCOMING_TEXT_CHARS) "。仍可带入 AI 阅读。" else "。"
+        FileImportPreview(null, "无法直接导入：${error.message ?: "文件格式不受支持"}$hint")
     }
 }
 

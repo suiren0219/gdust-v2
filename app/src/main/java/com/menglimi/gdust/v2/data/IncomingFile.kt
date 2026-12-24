@@ -99,7 +99,7 @@ suspend fun readIncomingFile(context: Context, uri: Uri): IncomingFile = withCon
                     "application/pdf" -> extractIncomingPdf(context, bytes) { coroutine.ensureActive() }
                     else -> decodeIncomingText(bytes)
                 }
-                IncomingFile(name, kind, textContent = checkedIncomingText(text), sizeBytes = bytes.size.toLong())
+                IncomingFile(name, kind, textContent = text, sizeBytes = bytes.size.toLong())
             }
         }
     } catch (cancelled: CancellationException) {
@@ -190,11 +190,17 @@ internal fun decodeIncomingText(bytes: ByteArray): String {
         try { decode(Charset.forName("GB18030")) }
         catch (_: Exception) { throw IncomingFileException("文件不是可读文本，请另存为 UTF-8 或 GB18030 后重试。") }
     }
+    if (text.length > MAX_INCOMING_TEXT_CHARS && text.trimStart().startsWith('{')) {
+        val root = runCatching { McpJson.objectFrom(text, MAX_INCOMING_FILE_BYTES) }.getOrNull()
+        if (root != null && root.has("schedule_name") && root.has("courses")) {
+            return checkedIncomingText(text, MAX_INCOMING_FILE_BYTES)
+        }
+    }
     return checkedIncomingText(text)
 }
 
-internal fun checkedIncomingText(text: String): String {
-    if (text.length > MAX_INCOMING_TEXT_CHARS) throw textTooLarge()
+internal fun checkedIncomingText(text: String, limit: Int = MAX_INCOMING_TEXT_CHARS): String {
+    if (text.length > limit) throw textTooLarge()
     if (text.any { (it.isISOControl() && it !in "\n\r\t") || it == '\ufffd' }) {
         throw IncomingFileException("文件包含二进制或无法识别的字符，未添加附件，请转换为纯文本后重试。")
     }
